@@ -75,6 +75,7 @@ struct Pending {
 struct State {
     std::mutex mutex;
     std::condition_variable wake;
+    std::condition_variable idle;
     std::vector<Pending> pending;
     std::vector<Program> done;
     std::vector<Program> done_vu0;
@@ -89,6 +90,8 @@ struct State {
     bool worker = false;
     bool busy = false;
     std::atomic<bool> working{false};  // the worker makes a library (set under mutex)
+    bool building = false;
+    bool build_failed = false;
     fs::path cache;
     fs::path compiler;
     std::uint64_t stamp = 0;
@@ -262,6 +265,7 @@ void worker() {
             });
             const std::size_t take = std::min(g->pending.size(), g->first_taken ? g->chunk : std::min(g->chunk, g->first_chunk));
             g->first_taken = true;
+            g->building = true;
             batch.assign(std::make_move_iterator(g->pending.begin()), std::make_move_iterator(g->pending.begin() + static_cast<std::ptrdiff_t>(take)));
             g->pending.erase(g->pending.begin(), g->pending.begin() + static_cast<std::ptrdiff_t>(take));
             for (const Pending &p : batch) g->calls.erase(unit_key(p.unit, p.key));
@@ -278,6 +282,9 @@ void worker() {
         const bool ok = build(batch, id, timing, programs);
         {
             std::lock_guard lock(g->mutex);
+            g->building = false;
+            g->build_failed |= !ok;
+            g->idle.notify_all();
             if (g->stopping) {
                 g->working = false;
                 return;
@@ -291,6 +298,7 @@ void worker() {
             std::lock_guard lock(g->mutex);
             g->worker = false;
             g->pending.clear();
+            g->idle.notify_all();
             g->working = false;
             return;
         }
@@ -375,6 +383,7 @@ void start(const std::string &cache) {
             say("cannot write into %s: no vector programs are built", ps2::os::utf8(g->cache).c_str());
             std::lock_guard lock(g->mutex);
             g->worker = false;
+            g->idle.notify_all();
             return;
         }
         worker();
@@ -382,6 +391,15 @@ void start(const std::string &cache) {
 }
 
 bool active() { return g && g->worker; }
+
+bool drain() {
+    if (!g) return false;
+    std::unique_lock lock(g->mutex);
+    const bool ready = g->idle.wait_for(lock, std::chrono::seconds(90), [] {
+        return !g->worker || (!g->building && g->pending.empty());
+    });
+    return ready && g->worker && !g->build_failed;
+}
 
 void note_call(std::uint64_t key, int unit) {
     if (!g) return;

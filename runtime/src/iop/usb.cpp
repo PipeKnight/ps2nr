@@ -9,6 +9,7 @@
 // Without a switch the controller is the register stub this file replaced: it answers, it has no device, it never raises an interrupt, so
 // no other game sees a change. A switch set to 0 is off.
 #include "usb.hpp"
+#include "wheel_usb.hpp"
 
 #include "hw.hpp"
 #include "iop.hpp"
@@ -67,6 +68,7 @@ struct Dev {
 Hc g_hc;
 Dev g_dev;
 std::uint32_t g_stub[0x18];  // the unplugged controller: plain registers, as before the converter existed
+wheel_usb::Controller wheel_bus{g_stub, g_ram, kRamSize};
 
 // a switch is on when it is set to something other than 0
 bool is_set(const char *name) {
@@ -504,8 +506,13 @@ void step_frame() {
     if (switch_on()) process_frame();
 }
 
+void poll_wheel(std::uint64_t time) {
+    if (wheel_usb::enabled() && !switch_on() && wheel_bus.tick(time)) hw::raise_interrupt(22);
+}
+
 void reset() {
     std::memset(g_stub, 0, sizeof g_stub);
+    if (wheel_usb::enabled() && !switch_on()) wheel_bus.reset();
     // Without the converter too: a save state made with it may still hold one of these events.
     kernel::register_job(kernel::kJobUsbFrame, [](const kernel::Job &j) {
         if (switch_on() && j.a == g_hc.gen && g_hc.ticking) frame_tick();
@@ -529,6 +536,7 @@ void reset() {
 void soft_reset() {
     if (!switch_on()) {
         std::memset(g_stub, 0, sizeof g_stub);
+        if (wheel_usb::enabled()) wheel_bus.reset();
         return;
     }
     const std::uint32_t gen = g_hc.gen;
@@ -539,6 +547,7 @@ void soft_reset() {
 std::uint32_t read(std::uint32_t a) {
     const std::uint32_t reg = (a - 0x1F801600u) >> 2;
     if (!switch_on()) {
+        if (wheel_usb::enabled() && (reg == 13 || reg == 14 || reg == 21 || reg == 22)) return wheel_bus.read(reg);
         switch (reg) {
         case 0x00: return 0x110u;
         case 0x02: return g_stub[reg] & ~1u;
@@ -582,6 +591,10 @@ void write(std::uint32_t a, std::uint32_t v) {
     const std::uint32_t reg = (a - 0x1F801600u) >> 2;
     if (!switch_on()) {
         if (reg >= 0x18) return;
+        if (wheel_usb::enabled()) {
+            wheel_bus.write(reg, v);
+            if (reg == 2 || reg == 21 || reg == 22) return;
+        }
         if (reg == 0x03) g_stub[reg] &= ~v;
         else if (reg == 0x05) g_stub[0x04] &= ~v;
         else if (reg == 0x04) g_stub[reg] |= v;
@@ -685,6 +698,7 @@ void plug_into(const std::uint32_t (&regs)[0x18]) {
 void state(ps2::state::Stream &s) {
     if (s.transient()) {  // run-ahead: the same process and the same switch
         s.pod(g_stub);
+        if (s.loading() && !switch_on() && wheel_usb::enabled()) wheel_bus.restore();
         s.pod(g_hc);
         s.pod(g_dev);
         return;
@@ -723,6 +737,7 @@ void state(ps2::state::Stream &s) {
         regs[0x00] = regs[0x17] = 0;
     }
     if (!on) std::memcpy(g_stub, regs, sizeof g_stub);  // the converter of such a state is unplugged: the game hears nothing more from it
+    if (s.loading() && !on && wheel_usb::enabled()) wheel_bus.restore();
     else if (with_device) {
         g_hc = hc;
         g_dev = dev;

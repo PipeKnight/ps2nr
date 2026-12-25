@@ -23,6 +23,7 @@
 #include "ps2/memory.hpp"
 #include "ps2/hide_home.hpp"
 #include "ps2/os.hpp"
+#include "ps2/ppm.hpp"
 #include "ps2/pace.hpp"
 #include "ps2/state.hpp"
 #include "ps2/snapshot.hpp"
@@ -80,10 +81,11 @@ constexpr int kPads = 4;  // the host's controllers; the second pair fills a mul
 struct PadSample {
     std::uint16_t buttons = 0;
     std::uint8_t axes[4] = {0x80, 0x80, 0x80, 0x80};  // right x, right y, left x, left y (as set_pad_axis numbers them)
-    std::uint8_t l2 = 0xFF, r2 = 0xFF;                // pressure of L2 and R2
+    std::uint8_t l2 = 0xFF, r2 = 0xFF, cross = 0xFF, square = 0xFF;
     bool connected = false;
     bool operator==(const PadSample &o) const {
-        return buttons == o.buttons && std::memcmp(axes, o.axes, 4) == 0 && l2 == o.l2 && r2 == o.r2 && connected == o.connected;
+        return buttons == o.buttons && std::memcmp(axes, o.axes, 4) == 0 && l2 == o.l2 && r2 == o.r2 &&
+               cross == o.cross && square == o.square && connected == o.connected;
     }
 };
 
@@ -191,12 +193,8 @@ void dump_frame() {
     std::snprintf(name, sizeof name, "/frame_%05llu.ppm", static_cast<unsigned long long>(g_frames));
     std::FILE *f = os::open(g_options.frames_dir + name, "wb");
     if (!f) return;
-    std::fprintf(f, "P6\n%u %u\n255\n", w, h);
-    for (std::uint32_t p : rgba) {
-        const std::uint8_t px[3] = {static_cast<std::uint8_t>(p), static_cast<std::uint8_t>(p >> 8), static_cast<std::uint8_t>(p >> 16)};
-        std::fwrite(px, 1, 3, f);
-    }
-    std::fclose(f);
+    const bool written = ps2::ppm::write(f, rgba.data(), w, h);
+    if (std::fclose(f) != 0 || !written) std::fprintf(stderr, "[capture] Failed to write %s\n", name);
 }
 
 void apply_presses() {
@@ -260,6 +258,8 @@ void latch_pads() {
         for (int a = 0; a < 4; ++a) iop::sio2::set_axis(p, a, pads[p].axes[a]);
         iop::sio2::set_pressure(p, 8, pads[p].l2);
         iop::sio2::set_pressure(p, 9, pads[p].r2);
+        iop::sio2::set_pressure(p, 14, pads[p].cross);
+        iop::sio2::set_pressure(p, 15, pads[p].square);
         iop::sio2::set_connected(p, pads[p].connected);
     }
 }
@@ -795,6 +795,7 @@ bool load_state(const std::uint8_t *data, std::size_t size) {
     try {
         state::Reader r(data, size);
         machine_state(r);
+        achievements_restored = true;
         program_after_load();
         // The state's memory may come from a build with other patches (a cave's data words, a table): put the patches that hold
         // every frame back now, before the first frame runs, not at its end.
@@ -1704,10 +1705,18 @@ void set_pad_axis(int axis, std::uint8_t value, int pad) {
     g_pad_in[pad].axes[axis] = value;
 }
 void set_pad_pressure(int button, std::uint8_t value, int pad) {
-    if (pad < 0 || pad >= kPads || (button != 8 && button != 9)) return;
+    if (pad < 0 || pad >= kPads || (button != 8 && button != 9 && button != 14 && button != 15)) return;
     std::lock_guard<std::mutex> hold(g_pad_lock);
     pad_init();
-    std::uint8_t &slot = button == 8 ? g_pad_in[pad].l2 : g_pad_in[pad].r2;
+    PadSample &input = g_pad_in[pad];
+    std::uint8_t *pressure;
+    switch (button) {
+    case 8: pressure = &input.l2; break;
+    case 9: pressure = &input.r2; break;
+    case 14: pressure = &input.cross; break;
+    default: pressure = &input.square; break;
+    }
+    std::uint8_t &slot = *pressure;
     if (slot != value) g_pad_dirty |= 1u << pad;
     slot = value;
 }

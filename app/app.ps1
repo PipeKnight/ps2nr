@@ -999,7 +999,7 @@ function Test-GameRunning([string]$exe) {
 # git hash of every file; the app hashes its own files the same way, .md files and .github left out), and when they are equal the
 # file is written. The zip of a commit carries the commit id as its zip comment, which is how a downloaded zip is checked.
 
-$UpdateRepo = 'exoteric33/ps2-native-recomp'
+$UpdateRepo = 'PipeKnight/ps2-native-recomp'
 $UpdateApi = "https://api.github.com/repos/$UpdateRepo"
 $UpdateArchive = "https://github.com/$UpdateRepo/archive"
 # For tests only (docs\app.md): a local test server instead of GitHub. Anything but a local address is ignored.
@@ -1032,6 +1032,7 @@ function Get-InstalledVersion {
 
 # A clone made with git is updated with git, and a developer can switch the lookup off.
 function Test-UpdateAllowed {
+    if ($UpdateApi -notmatch '^http://(127\.0\.0\.1|localhost):\d+/api$') { return $false }
     if ($env:PS2APP_NO_UPDATE_CHECK -eq '1') { return $false }
     if (Test-Path -LiteralPath (Join-Path $Root '.git')) { return $false }
     $true
@@ -1655,7 +1656,7 @@ $U.gamesEmpty = Add-Label $w 'gamesEmpty' 'Nothing built yet. A game you build s
 $U.installProblem = Add-Label $w 'installProblem' '' 40 288 720 150 (New-Font 11.5 $true) $C.Danger
 $U.start = Add-Button $w 'Start' 'Add a game' 240 507 320 54 'primary' 17
 $U.sendReport = Add-Button $w 'SendReport' 'Send a report' 40 512 180 44 'secondary' 11
-$U.privacy = Add-Label $w 'privacy' "Your games are never uploaded: everything stays in this app's folder (about 2 GB of disk space is needed).`nMIT License. Source: github.com/exoteric33/ps2-native-recomp" 40 562 720 36 (New-Font 9) $C.Muted 'TopCenter'
+    $U.privacy = Add-Label $w 'privacy' "Your games are never uploaded: everything stays in this app's folder (about 2 GB of disk space is needed).`nMIT License. Private build: PipeKnight/ps2-native-recomp" 40 562 720 36 (New-Font 9) $C.Muted 'TopCenter'
 # The games built before: one row each (Play, Extras, and Make it faster while vector programs wait to be compiled). Every built
 # game gets a row. Three rows fit; with more, the rows (gamesContent) move behind the clipping panel (again) when the mouse wheel
 # turns over the list or the scroll bar at its right edge is used, and a row that gets keyboard focus scrolls into view.

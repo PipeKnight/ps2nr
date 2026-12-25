@@ -676,11 +676,27 @@ bool vu0_calls(const Program &p, const std::vector<std::uint32_t> &own, const st
     };
     bool calls = false;
     for (std::uint32_t pc : own) {
-        if (!plain(p.code, pc)) return false;
         std::uint32_t lo, hi;
         if (lower_of(p.code, pc, lo, hi) && (lo >> 25) == 0x25u) calls = true;
     }
-    if (!calls) return false;
+    if (!calls) {
+        // Direct BAL targets already belong to the recorded program.
+        // Include only local return addresses in the dynamic stall graph.
+        // Unknown destinations take the same full-state fallback as JALR.
+        for (std::uint32_t pc : own) {
+            std::uint32_t lo, hi;
+            if (!lower_of(p.code, pc, lo, hi) || (lo >> 25) != 0x21u) continue;
+            const auto back = (pc + 16u) & m;
+            if (std::find(own.begin(), own.end(), back) == own.end()) return false;
+            c.returns.push_back(back);
+        }
+        if (c.returns.empty()) return false;
+        c.code = p.code;
+        c.pcs = own;
+        c.targets = c.returns;
+        return true;
+    }
+    for (std::uint32_t pc : own) if (!plain(p.code, pc)) return false;
     c.code = p.code;
     std::vector<std::uint8_t> used(512, 0), mine(512, 0);
     for (std::uint32_t pc : own) used[pc >> 3] = mine[pc >> 3] = 1;

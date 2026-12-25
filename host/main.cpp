@@ -4,6 +4,7 @@
 #include "ps2/disc_bundle.hpp"
 #include "ps2/hide_home.hpp"
 #include "ps2/os.hpp"
+#include "ps2/ppm.hpp"
 #include "ps2/system.hpp"
 #include "ps2/ee_live.hpp"
 #include "ps2/iop_live.hpp"
@@ -724,12 +725,8 @@ static int run_threads_headless(const std::function<int()> &emulate) {
         char name[48];
         std::snprintf(name, sizeof name, "/frame_%05u.ppm", ps2::picture_frame());
         if (std::FILE *f = ps2::os::open(pictures + name, "wb")) {
-            std::fprintf(f, "P6\n%u %u\n255\n", width, height);
-            for (std::uint32_t i = 0; i < width * height; ++i) {
-                const std::uint8_t px[3] = {static_cast<std::uint8_t>(rgba[i]), static_cast<std::uint8_t>(rgba[i] >> 8), static_cast<std::uint8_t>(rgba[i] >> 16)};
-                std::fwrite(px, 1, 3, f);
-            }
-            std::fclose(f);
+            const bool written = ps2::ppm::write(f, rgba, width, height);
+            if (std::fclose(f) != 0 || !written) std::fprintf(stderr, "[capture] Failed to write %s\n", name);
         }
     };
     while (!done.load())
@@ -1145,11 +1142,13 @@ int main(int argc, char **argv) {
 #endif
     // PS2_THREADS=1: a headless run with the three threads of a window run (emulation, vector units, drawing) so that replays and
     // tests can cover the path a player's window takes (docs/sh2.md).
-    if (!ps2::g_options.run_ahead && ps2::os::env("PS2_THREADS") == "1") {
-        log_machine();
-        return run_threads_headless(emulate);
+    const bool threaded = !ps2::g_options.run_ahead && ps2::os::env("PS2_THREADS") == "1";
+    if (threaded) log_machine();
+    int result = threaded ? run_threads_headless(emulate) : emulate();
+    if (!result && ps2::os::env("PS2_VU_LIVE_DRAIN") == "1" && !ps2::vu::live::drain()) {
+        std::fprintf(stderr, "[vu-live] setup did not finish compiling the queued programs\n");
+        result = 1;
     }
-    const int result = emulate();
 #ifdef PS2_GS_PCSX2
     ps2::gs::close_backend();  // PCSX2's renderer lets go of its device before the live translations are stopped
 #endif

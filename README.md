@@ -2,6 +2,34 @@
 
 # ps2-native-recomp
 
+## PipeKnight private branch
+
+This independent repository starts from the owner's `ps2-native-recomp-main` snapshot
+(`7349ee8a71aecd87d2d889a4670c3dee7cf4c423`). Credit to exoteric33 for ps2-native-recomp,
+Samir Nuri for ps2-web-recomp and the contributors credited below. The original MIT license
+and component notices remain in place. The original documentation below describes the
+imported project; its compatibility claims and support channels belong to that project.
+
+Use Git to update this checkout. The private build disables online app updates and report
+delivery and restores executable permissions on the shell scripts. Keep game discs,
+translations generated from them, saves and credentials outside version control.
+
+The desktop racing support comes from PipeKnight's local Tourist Trophy and R: Racing
+Evolution patch sets (MIT). It adapts the pressure and wheel paths to four controller
+slots and the new USB controller, adds virtual device checks, and carries over audio,
+presentation, shader cache, input recording, achievements and VU compilation changes.
+The optional RetroAchievements integration pins rcheevos at
+`1376722fa59c223a7e7e79edc978e1c5fb6f74aa` (see `host/rcheevos-LICENSE.txt`).
+Set `RECOMP_NO_RA=1` to configure offline without that optional library.
+
+`python scripts/export_backend.py GAME FULL_COMMIT OUTPUT.zip` exports a private,
+title-specific SDK using committed files only. The game projects pin its SHA-256.
+Profiles are adapted from the MIT patches in PipeKnight's local game projects named
+by their file stems. Auto Modellista includes the US garage hooks adapted by PipeKnight
+from [Cyberbonzo's Ally](https://github.com/Cyberbonzo/auto-modellista-ally)
+(`3cc031d35821cab71db39c08e11c13099311262a`, MIT; `ally/LICENSE` in the export).
+Keep source bundles and installers that embed them private.
+
 Turns a PS2 game disc you own into a native Windows or Linux program by static recompilation: the code of the PS2's
 main processor is translated to C++ and compiled, and the rest of the console is emulated. 95 games work as far as they
 have been tested, 35 of them out of the box, with no game-specific code in the runtime. God of War II has been played from start to

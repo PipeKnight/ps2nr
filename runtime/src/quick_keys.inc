@@ -414,9 +414,14 @@ void pads_hook(PadSample (&pads)[kPads], unsigned &apply) {
         if (!g_rec.first && pads[p] == g_rec.last[p]) continue;
         g_rec.last[p] = pads[p];
         const PadSample &s = pads[p];
-        std::snprintf(line, sizeof line, "p%d %llu %04X %u %u %u %u %u %u %d\n", p + 1, static_cast<unsigned long long>(g_frames), s.buttons, s.axes[0], s.axes[1],
+        std::snprintf(line, sizeof line, "p%d %llu %04X %u %u %u %u %u %u %d", p + 1, static_cast<unsigned long long>(g_frames), s.buttons, s.axes[0], s.axes[1],
                       s.axes[2], s.axes[3], s.l2, s.r2, s.connected ? 1 : 0);
         g_rec.buffer += line;
+        if (s.cross != 0xFF || s.square != 0xFF) {
+            std::snprintf(line, sizeof line, " %u %u", s.cross, s.square);
+            g_rec.buffer += line;
+        }
+        g_rec.buffer += '\n';
     }
     g_rec.first = false;
 }
@@ -1069,11 +1074,11 @@ bool replay_begin() {
     pace::Setting held{1};  // a recording without a 'pace' line was made before the picture pace existed: off
     while (std::fgets(line, sizeof line, f)) {
         unsigned long long frame = 0, begin = 0;
-        unsigned buttons, a0, a1, a2, a3, l2, r2, conn;
+        unsigned buttons, a0, a1, a2, a3, l2, r2, conn, cross = 0xFF, square = 0xFF;
         char name[200];
         int port = 0;
         if (std::strncmp(line, "ps2-inputs 1", 12) == 0) magic = true;
-        else if (std::sscanf(line, "p%d %llu %x %u %u %u %u %u %u %u", &port, &frame, &buttons, &a0, &a1, &a2, &a3, &l2, &r2, &conn) == 10 && (port >= 1 && port <= 4)) {
+        else if (std::sscanf(line, "p%d %llu %x %u %u %u %u %u %u %u %u %u", &port, &frame, &buttons, &a0, &a1, &a2, &a3, &l2, &r2, &conn, &cross, &square) >= 10 && (port >= 1 && port <= 4)) {
             PadSample s;
             s.buttons = static_cast<std::uint16_t>(buttons);
             s.axes[0] = static_cast<std::uint8_t>(a0);
@@ -1082,6 +1087,8 @@ bool replay_begin() {
             s.axes[3] = static_cast<std::uint8_t>(a3);
             s.l2 = static_cast<std::uint8_t>(l2);
             s.r2 = static_cast<std::uint8_t>(r2);
+            s.cross = static_cast<std::uint8_t>(std::min(cross, 255u));
+            s.square = static_cast<std::uint8_t>(std::min(square, 255u));
             s.connected = conn != 0;
             r.pads[frame].emplace_back(port - 1, s);
             r.end = std::max<std::uint64_t>(r.end, frame);

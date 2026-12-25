@@ -12,6 +12,8 @@ class Stream;
 // installs with set_capture(); without one, the device sends silence.
 namespace ps2::iop::usb {
 
+void poll_wheel(std::uint64_t time);
+
 // The host program fills `frames` stereo frames (left = player 1, right = player 2, signed 16-bit, 48000 Hz) into `dst` and returns how many it
 // had; the rest is silence. Called on the thread that runs the game; set it before that thread starts and take it away after it has ended.
 using CaptureFn = int (*)(std::int16_t *dst, int frames);

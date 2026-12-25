@@ -11,7 +11,7 @@ foreach ($name in 'Get-BlobSha', 'ConvertTo-Lf', 'Compare-TreeToFiles') {
     if (-not $m.Success) { throw "function $name not found in app.ps1" }
     . ([scriptblock]::Create($m.Value))
 }
-$api = 'https://api.github.com/repos/exoteric33/ps2-native-recomp'
+$api = 'https://api.github.com/repos/PipeKnight/ps2-native-recomp'
 $h = @{ 'User-Agent' = 'ps2-native-recomp-app' }
 $sha = (Invoke-RestMethod "$api/commits/main" -Headers $h).sha
 $tree = Invoke-RestMethod "$api/git/trees/${sha}?recursive=1" -Headers $h

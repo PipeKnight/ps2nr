@@ -1,4 +1,5 @@
 #include "kernel.hpp"
+#include "usb.hpp"
 
 #include "hw.hpp"
 #include "io.hpp"
@@ -798,6 +799,7 @@ std::uint64_t cycles() { return kernel::g_now; }
 void run(std::uint64_t ee_cycles) {
     using namespace kernel;
     const cost::Timer whole(cost::kIopRun);
+    usb::poll_wheel(g_now);
     g_ee_remainder += ee_cycles;
     g_target += g_ee_remainder / kClockDivider;
     g_ee_remainder %= kClockDivider;

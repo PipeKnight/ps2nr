@@ -18,6 +18,8 @@
 #include "window.hpp"
 
 #include <SDL.h>
+#include "ps2/os.hpp"
+#include "wheel.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -145,7 +147,7 @@ void axis(int n, SDL_GameControllerAxis a, int value) {
 }
 
 // a trigger value as the game controller layer gives it (0..32767) set on the virtual joystick's whole range
-void trigger(int n, SDL_GameControllerAxis a, int value) { axis(n, a, std::min(value * 2 - 32768, 32767)); }
+void trigger(int n, SDL_GameControllerAxis a, int value) { axis(n, a, value >= 32767 ? 32767 : std::max(value, 0) * 2 - 32768); }
 
 struct Expect {
     SDL_GameControllerButton sdl;
@@ -173,6 +175,107 @@ constexpr Expect kButtons[] = {
 
 }
 
+int test_wheel() {
+    // Isolate calibration files from the player's profile.
+    auto file = std::filesystem::temp_directory_path() /
+        ("ps2padtest-" + std::to_string(SDL_GetPerformanceCounter()) + ".ini");
+    wheel::load(file);
+    int wi = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_WHEEL, 2, 6, 0);
+    int pi = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_THROTTLE, 2, 0, 0);
+    auto *w = SDL_JoystickOpen(wi), *p = SDL_JoystickOpen(pi);
+    if (!w || !p) { std::printf("Virtual device failure: %s\n", SDL_GetError()); return 1; }
+    auto move = [](SDL_Joystick *j, int index, int value) {
+        SDL_JoystickSetVirtualAxis(j, index, static_cast<Sint16>(value));
+        pump();
+    };
+    auto key = [](SDL_Scancode code = SDL_SCANCODE_F6) {
+        SDL_Event e{};
+        e.type = SDL_KEYDOWN;
+        e.key.keysym.scancode = code;
+        SDL_PushEvent(&e);
+        pump();
+    };
+    auto calibrate = [&]() {
+        key();
+        key();
+        move(w, 0, 32767); key();
+        move(w, 0, -32768); key();
+        move(w, 0, 0);
+    };
+    pump();
+    set_up_pad(0);
+    move(p, 0, 32767);
+    move(p, 1, -32768);
+    check(buttons(poll_state(0)) == 0, "unconfigured wheel is neutral");
+    calibrate();
+    move(p, 0, -32768); key();
+    move(p, 0, 32767);
+    move(p, 1, 32767); key();
+    for (int i = 0; i < 5; ++i) {
+        SDL_JoystickSetVirtualButton(w, i, 1); pump();
+        SDL_JoystickSetVirtualButton(w, i, 0); pump();
+    }
+    check(wheel::step < 0 && wheel::ready && !wheel::armed, "wizard saved, held brake disarms input");
+    move(p, 1, -32768);
+    wheel::load(file);
+    pump();
+    check(wheel::armed && poll_state(0)[7] == 128, "reloaded calibration, center and idle");
+    move(w, 0, 600);
+    check(poll_state(0)[7] == 128, "dead zone");
+    move(w, 0, 32767);
+    check(poll_state(0)[7] == 0, "inverted steering left");
+    move(w, 0, -32768);
+    check(poll_state(0)[7] == 255, "inverted steering right");
+    move(w, 0, 0);
+    move(p, 0, 0);
+    move(p, 1, 0);
+    auto a = poll_state(0);
+    check(a[1] == 0x79 && buttons(a) == 0xc000 && a[15] == 124 && a[16] == 124 &&
+          !a[19] && !a[20], "simultaneous half pressure, no L2/R2: %d %d", a[15], a[16]);
+    SDL_JoystickSetVirtualButton(w, 3, 1); pump();
+    check(poll_state(0)[15] == 255 && poll_state(0)[16] == 124, "digital Cross wins over pedal");
+    SDL_JoystickSetVirtualButton(w, 3, 0); pump();
+    check(poll_state(0)[15] == 124, "analog pressure resumes");
+    move(p, 0, -32768);
+    move(p, 1, 32767);
+    check(poll_state(0)[15] == 255 && poll_state(0)[16] == 255, "full pedal pressure");
+    move(p, 0, 32767);
+    move(p, 1, -32768);
+    a = poll_state(0);
+    check(!buttons(a) && !a[15] && !a[16], "released pedals");
+    for (int i = 0; i < 5; ++i) {
+        const int bits[] = {10,11,13,14,3};
+        SDL_JoystickSetVirtualButton(w, i, 1); pump();
+        check(buttons(poll_state(0)) == (1 << bits[i]), "wheel button %d", i);
+        SDL_JoystickSetVirtualButton(w, i, 0); pump();
+    }
+    key(); key(); key();
+    check(wheel::step == 1, "reject stationary axis");
+    key(SDL_SCANCODE_ESCAPE);
+    check(wheel::step == -1 && wheel::ready, "cancel keeps calibration");
+    move(p, 0, -32768);
+    SDL_JoystickClose(p);
+    SDL_JoystickDetachVirtual(pi); pump();
+    check(!buttons(poll_state(0)) && !wheel::armed, "unplugging pedals releases throttle");
+    calibrate();
+    move(w, 1, 32767); key();
+    move(w, 1, -32768); key();
+    for (int i = 0; i < 5; ++i) key();
+    move(w, 1, 0);
+    move(w, 1, 32767);
+    check(buttons(poll_state(0)) == 0x4000 && poll_state(0)[15] == 255, "combined throttle");
+    move(w, 1, -32768);
+    check(buttons(poll_state(0)) == 0x8000 && poll_state(0)[16] == 255, "combined brake");
+    SDL_JoystickClose(w);
+    SDL_JoystickDetachVirtual(wi); pump();
+    check(!buttons(poll_state(0)) && poll_state(0)[7] == 128, "wheel unplug neutral");
+    wheel::close();
+    std::filesystem::remove(file);
+    SDL_Quit();
+    std::printf("wheel test: %d checks, %d failed\n", g_checks, g_failed);
+    return g_failed ? 1 : 0;
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SDL_SetMainReady();
@@ -186,6 +289,7 @@ int main() {
     for (int i = 0; i < SDL_NumJoysticks(); ++i)
         std::printf("note: a real controller is connected (%s); the checks below assume it is idle\n", SDL_JoystickNameForIndex(i));
     ps2::iop::sio2::reset();
+    if (wheel::enabled()) return test_wheel();
     pump();
 
     std::printf("port 1 with no controller (the keyboard drives it)\n");
@@ -241,19 +345,35 @@ int main() {
     button(0, SDL_CONTROLLER_BUTTON_GUIDE, true);
     button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);
 
-    std::printf("triggers (L2, R2) with pressure\n");
-    for (const auto &[sdl, name, bit, index] : {std::tuple{SDL_CONTROLLER_AXIS_TRIGGERLEFT, "LT -> L2", 8, 19}, std::tuple{SDL_CONTROLLER_AXIS_TRIGGERRIGHT, "RT -> R2", 9, 20}}) {
+    const char *profile = SDL_getenv("PS2_PAD_PROFILE");
+    const bool racing = profile && std::string(profile) == "racing-triggers";
+    std::printf("triggers with pressure (%s layout)\n", racing ? "racing" : "classic");
+    for (const auto &[sdl, name, bit, index] : {
+             std::tuple{SDL_CONTROLLER_AXIS_TRIGGERLEFT, racing ? "LT -> square" : "LT -> L2", racing ? 15 : 8, racing ? 16 : 19},
+             std::tuple{SDL_CONTROLLER_AXIS_TRIGGERRIGHT, racing ? "RT -> cross" : "RT -> R2", racing ? 14 : 9, racing ? 15 : 20}}) {
         for (const int value : {1000, 8192, 16384, 32767}) {
             trigger(0, sdl, value);
             const auto a = poll_state(0);
             const bool down = value > 2000;
             const int want = down ? std::max(1, value * 255 / 32767) : 0;
             const int got = a[index];
-            check(((buttons(a) >> bit) & 1u) == (down ? 1u : 0u) && std::abs(got - want) <= 2, "%s at %5d: %s, pressure %3d (expected about %d)", name, value,
+            check(buttons(a) == (down ? (1u << bit) : 0u) && (value == 32767 ? got == 255 : std::abs(got - want) <= 2), "%s at %5d: %s, pressure %3d (expected about %d)", name, value,
                   (buttons(a) >> bit) & 1u ? "pressed" : "not pressed", got, want);
         }
         trigger(0, sdl, 0);
-        check(buttons(poll_state(0)) == 0, "%s released", name);
+        const auto released = poll_state(0);
+        check(buttons(released) == 0 && released[index] == 0, "%s released", name);
+    }
+
+    if (racing) {
+        trigger(0, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 16384);
+        button(0, SDL_CONTROLLER_BUTTON_A, true);
+        const auto combined = poll_state(0);
+        check(buttons(combined) == (1u << 14) && combined[15] == 255, "face button takes precedence over partial trigger");
+        button(0, SDL_CONTROLLER_BUTTON_A, false);
+        const auto trigger_only = poll_state(0);
+        check(buttons(trigger_only) == (1u << 14) && std::abs(trigger_only[15] - 127) <= 2, "releasing face button restores trigger pressure");
+        trigger(0, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 0);
     }
 
     std::printf("sticks\n");
@@ -278,6 +398,33 @@ int main() {
         }
         axis(0, s.sdl, 0);
         check(ok, "%-14s from full left/up to full right/down:%s (expected 00 40 80 C0 FF, the others stay 80)", s.name, seen.c_str());
+    }
+
+    if (racing) {
+        // Keep throttle and brake pressure independent of the original shoulder actions.
+        for (const auto &[bumper, bit, index] : {
+                 std::tuple{SDL_CONTROLLER_BUTTON_LEFTSHOULDER, 8, 19},
+                 std::tuple{SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, 9, 20}}) {
+            trigger(0, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 16384);
+            button(0, SDL_CONTROLLER_BUTTON_BACK, true);
+            button(0, bumper, true);
+            const auto chord = poll_state(0);
+            check(buttons(chord) == ((1u << bit) | (1u << 14)) && chord[index] == 255 &&
+                  std::abs(chord[15] - 127) <= 2, "Back + bumper sends pressure on bit %d while driving", bit);
+            button(0, SDL_CONTROLLER_BUTTON_BACK, false);
+            check(buttons(poll_state(0)) == ((1u << bit) | (1u << 14)), "Back released first keeps bit %d", bit);
+            button(0, bumper, false);
+            trigger(0, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 0);
+            check(buttons(poll_state(0)) == 0, "no delayed Select or shift after bit %d", bit);
+        }
+        button(0, SDL_CONTROLLER_BUTTON_BACK, true);
+        button(0, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, true);
+        button(0, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, false);
+        SDL_Delay(325);
+        pump();
+        check(buttons(poll_state(0)) == 0, "releasing RB first consumes held Back");
+        button(0, SDL_CONTROLLER_BUTTON_BACK, false);
+        check(buttons(poll_state(0)) == 0, "no delayed Select after releasing Back last");
     }
 
     std::printf("rumble\n");

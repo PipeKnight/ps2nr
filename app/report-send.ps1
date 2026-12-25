@@ -5,7 +5,7 @@
 # the app version, and the player's note and contact only if they typed them. Nothing else: no files, no pictures.
 # The inbox keeps no address of the sender (only a salted hash of it for one day, for the limit of 5 reports a day).
 
-$ReportInboxUrl = 'https://ps2-reports.vituspfeiffer0.workers.dev/report'
+$ReportInboxUrl = ''
 # For tests only: PS2APP_REPORT_TEST=http://127.0.0.1:<port>/... sends to a stand-in inbox (or a dead one) on this PC. Anything but a
 # local address is ignored, so the switch can never send a player's report somewhere else.
 if ($env:PS2APP_REPORT_TEST -match '^http://(127\.0\.0\.1|localhost):\d+(/[A-Za-z0-9/_-]*)?$') { $ReportInboxUrl = $env:PS2APP_REPORT_TEST }
@@ -16,6 +16,7 @@ $ReportSendFile = $PSCommandPath                 # for Start-ReportOnline's back
 # Sends one report. $report is New-ProblemReport's table (Name, Code, Text). Returns @{ Id = 'K7M2QX9D' } when it arrived, or
 # @{ Error = 'a plain sentence for the player' }. Waits 15 seconds at most; runs on the caller's thread (Start-ReportOnline does not).
 function Send-ReportOnline($report, [string]$note = '', [string]$contact = '', [string]$url = $ReportInboxUrl, [switch]$Test) {
+    if (!$url) { return @{ Id = ''; Error = 'Online reports are disabled in this private build.' } }
     try {
         $text = [string]$report.Text
         if (-not $text.Trim()) { return @{ Id = ''; Error = 'The report is empty, so there is nothing to send.' } }

@@ -114,6 +114,8 @@ public:
     bool full() const { return queued_ms() > pace_limit_ms_; }
     // The tempo now: 1 plays as made, 0.5 twice as slow.
     double tempo() const { return tempo_.load(std::memory_order_relaxed); }
+    // Stop consuming queued samples only while the producer waits for the menu.
+    void hold_menu_audio(bool held) { menu_hold_.store(held, std::memory_order_release); }
     // Any thread, also while the sound plays: PipeConfig::stretch from the device's next block on.
     void set_stretch(bool on) { stretch_.store(on, std::memory_order_relaxed); }
     bool stretch() const { return stretch_.load(std::memory_order_relaxed); }
@@ -129,6 +131,7 @@ public:
     Tap device_tap, heard_tap;
 
 private:
+    std::atomic<bool> menu_hold_{false};
     double choose_tempo(double now, double waiting_ms);
     void fade(std::int16_t *lr, std::size_t frames, bool in);
 

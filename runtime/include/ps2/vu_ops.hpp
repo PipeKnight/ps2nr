@@ -1722,8 +1722,8 @@ inline std::uint32_t efu_squares(const Reg128 &v) {
     const auto word = __builtin_bit_cast(v4u, v);
     const Double4 value = __builtin_convertvector((v4f)word, Double4), square = value * value;
     // Bits 15 to 22 of the product are bits 20 to 27 or 21 to 28 here. A number with 16 zero bits at its end has an exact product.
-    const Long4 near = ((Long4)square & 0x0FE00000) == 0, whole = __builtin_convertvector((v4i)((word & 0xFFFFu) == 0), Long4);
-    if (!__builtin_reduce_or(near & ~whole & Long4{-1, -1, -1, 0})) {
+    const Long4 near_cut = ((Long4)square & 0x0FE00000) == 0, whole = __builtin_convertvector((v4i)((word & 0xFFFFu) == 0), Long4);
+    if (!__builtin_reduce_or(near_cut & ~whole & Long4{-1, -1, -1, 0})) {
         const auto cut = [](Double2 x) { return (Double2)((Long2)x & kCut); };
         const Double2 xy = cut(__builtin_shufflevector(square, square, 0, 1)), z = cut(__builtin_shufflevector(square, square, 2, 3));
         const auto sum = ((Long2)cut(cut(xy + __builtin_shufflevector(xy, xy, 1, 1)) + z))[0];
