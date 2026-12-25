@@ -255,7 +255,47 @@
  #include "gs.hpp"
  
  #include "backend.hpp"
-@@ -1083,10 +1084,35 @@
+@@ -884,6 +885,39 @@
+ }
+ 
+ // Draw trace, to find which draws make a part of the picture (docs/gow2-shadows.md, "The draw trace"):
++// Zero submits its counters as half-height, nearest-filtered sprites. A single
++// interlaced field otherwise loses the even rows of the digit strokes.
++static Context *txrz_text_filter(State &s) {
++    static const bool enabled = [] {
++        const auto *v = std::getenv("PS2_TXRZ_HUD");
++        return v && v[0] == '1';
++    }();
++    if (!enabled) return nullptr;
++    const auto attr = (s.prmodecont & 1u) ? s.prim : s.prmode;
++    if ((attr & 0x1f8u) != 0x110u) return nullptr; // fixed UV, opaque, unlit
++    auto &c = s.ctx[(attr >> 9) & 1u];
++    if (((c.tex0 >> 20) & 63u) != PSMT4 || (c.tex1 & 0x1fcu) || (c.clamp & 15u) != 10u)
++        return nullptr;
++    auto &a = s.queue[0];
++    auto &b = s.queue[1];
++    if (a.z || b.z || ((a.y - (c.xyoffset >> 32)) & 15u) != 8u ||
++        b.y <= a.y || b.v <= a.v || b.x <= a.x || b.u <= a.u) return nullptr;
++    const auto height = b.y - a.y;
++    if (b.v - a.v != height * 2 + 1 || b.u - a.u != b.x - a.x) return nullptr;
++    const auto atlas = (c.tex0 >> 26) & 255u;
++    if (!((atlas == 0x56 && height == 255) || (atlas == 0x76 && height == 63) ||
++          (atlas == 0x37 && height == 63) || (atlas == 0x47 && height == 127) ||
++          (atlas == 0x77 && (height == 127 || height == 255)))) return nullptr;
++
++    // Sample at horizontal texel centres and blend the two vertical rows.
++    // Sprite vertices are consumed together. Restore TEX1 immediately after drawing.
++    a.u += 8;
++    b.u += 8;
++    c.tex1 |= 0x60u;
++    ++g_setup_generation;
++    return &c;
++}
++
+ // PS2_TRACE_DRAWS=<frame>[,<count>] prints the GS draws of <count> frames (default 1) from <frame> on, to stderr. A frame
+ // is the time from one vertical blank to the next, numbered like the --frames-dir pictures and --press (the numbers go on
+ // after --load-state); the draws of frame N first show in the picture of frame N+1 or later. Primitives in a row that draw
+@@ -1083,10 +1117,37 @@
      if (s.count < needed) return;
      if (draw) {
          if (!trace::any() || trace::draw(s, needed)) {
@@ -263,6 +303,7 @@
 -#ifdef PS2_GPU
 -            if (gpu_on()) gpu::draw(s, s.queue, needed);
 -#endif
++            Context *hud = prim == 6 ? txrz_text_filter(s) : nullptr;
 +            Vertex adjusted[3];
 +             const Vertex *vertices = s.queue;
 +             Context *clipped = nullptr;
@@ -292,6 +333,7 @@
 +            if (gpu_on()) gpu::draw(s, vertices, needed);
 +#endif
 +            if (clipped) { clipped->scissor = saved; ++g_setup_generation; }
++            if (hud) { hud->tex1 &= ~0x60ull; ++g_setup_generation; }
          }
          ++g_primitives;
      }
