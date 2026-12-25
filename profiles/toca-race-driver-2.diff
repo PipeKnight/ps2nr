@@ -1,0 +1,1310 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -15,6 +15,7 @@
+ 
+ set(PS2_GENERATED "" CACHE PATH "Folder with the C++ generated for a game")
+ set(PS2_RUNTIME_LIB "" CACHE FILEPATH "libps2runtime.a built earlier from this source tree (scripts/runtime.sh); a game links it instead of compiling the runtime again")
++set(PS2_LIBCHDR_DIR "" CACHE PATH "Optional libchdr source directory for native DVD CHD support")
+ 
+ # ps2run.exe with no DLL next to it (SDL2 and winpthread linked in): the single-file pack (scripts/extract_disc.py bundle). The normal Windows build
+ # keeps SDL2.dll beside the program.
+@@ -180,7 +181,7 @@
+         # (runtime/src/ee_live.cpp, docs/ee-live.md): the translator is the one of the eerecomp tool, and the headers its output includes
+         # are embedded in the runner as well.
+         target_sources(ps2runtime PRIVATE recomp/eerecomp_gen.cpp recomp/codegen.cpp recomp/analysis.cpp recomp/elf.cpp recomp/snr2.cpp)
+-        foreach(entry "cpu:Cpu" "fpu:Fpu" "vu:Vu" "vu_ops:VuOps" "memory:Memory" "mmi:Mmi" "generated:Generated" "ee_live_abi:EeLiveAbi")
++        foreach(entry "cpu:Cpu" "fpu:Fpu" "vu:Vu" "vu_ops:VuOps" "memory:Memory" "mmi:Mmi" "generated:Generated" "ee_live_abi:EeLiveAbi" "wide:Wide")
+             string(REPLACE ":" ";" pair "${entry}")
+             list(GET pair 0 hdr)
+             list(GET pair 1 sym)
+@@ -198,6 +199,22 @@
+     target_link_libraries(ps2runtime ${PS2_API} ${CMAKE_DL_LIBS})  # vu_live.cpp loads libraries with dlopen
+ endif()
+ target_include_directories(ps2runtime ${PS2_API} "${CMAKE_CURRENT_SOURCE_DIR}/runtime/include")
++if(PS2_LIBCHDR_DIR AND NOT EMSCRIPTEN)
++    enable_language(C)
++    add_subdirectory("${PS2_LIBCHDR_DIR}" libchdr EXCLUDE_FROM_ALL)
++    add_executable(ps2dvdread EXCLUDE_FROM_ALL host/dvd_read.cpp)
++    target_include_directories(ps2dvdread PRIVATE runtime/include runtime/src)
++    target_link_libraries(ps2dvdread PRIVATE chdr-static)
++    if(WIN32)
++        target_link_options(ps2dvdread PRIVATE -municode)
++    endif()
++    if(PS2_PREBUILT)
++        target_link_libraries(ps2runtime INTERFACE "$<LINK_ONLY:chdr-static>")
++    else()
++        target_link_libraries(ps2runtime PRIVATE chdr-static)
++        set_property(SOURCE runtime/src/disc.cpp APPEND PROPERTY COMPILE_DEFINITIONS PS2_DVD_CHD)
++    endif()
++endif()
+ 
+ if(NOT EMSCRIPTEN)
+     # Rewritten EE instructions after FlushCache/iFlushCache, no game needed.
+@@ -1111,6 +1128,9 @@
+ 
+     add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
+     target_link_libraries(ps2run PRIVATE ps2game ps2runtime)
++    if(PS2_LIBCHDR_DIR)
++        set_property(SOURCE host/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS PS2_DVD_CHD)
++    endif()
+     if(PS2_GS_PCSX2)
+         ps2_link_pcsx2_gs(ps2run)
+         target_compile_definitions(ps2run PRIVATE PS2_GS_PCSX2)  # host/main.cpp offers it to the runtime; PS2_GS=pcsx2 takes it
+--- /dev/null
++++ b/host/dvd_read.cpp
+@@ -0,0 +1,48 @@
++#include "dvd_chd.hpp"
++
++#ifdef _WIN32
++#include <fcntl.h>
++#endif
++
++namespace {
++
++constexpr std::size_t kReadLimit = 4 * 1024 * 1024;
++
++// Setup reads from one open image. The first line is the decoded size. Each
++// request is a byte offset and count, followed by exactly that many bytes.
++int serve(const std::string &path) {
++    ps2::disc::DvdChd dvd;
++    if (!dvd.open(path)) return 2;
++    if (std::printf("%llu\n", static_cast<unsigned long long>(dvd.size())) < 0 ||
++        std::fflush(stdout) != 0) return 2;
++
++    std::vector<std::uint8_t> buffer(kReadLimit);
++    char line[96];
++    while (std::fgets(line, sizeof line, stdin)) {
++        unsigned long long offset = 0;
++        unsigned long long count = 0;
++        char trailing;
++        if (std::sscanf(line, "%llu %llu %c", &offset, &count, &trailing) != 2 ||
++            count == 0 || count > kReadLimit || offset > dvd.size() || count > dvd.size() - offset) return 2;
++        const auto size = static_cast<std::size_t>(count);
++        if (dvd.read(offset, buffer.data(), size) != size) {
++            std::fprintf(stderr, "[disc] %s: cannot read DVD data at byte %llu\n", path.c_str(), offset);
++            return 2;
++        }
++        if (std::fwrite(buffer.data(), 1, size, stdout) != size || std::fflush(stdout) != 0) return 2;
++    }
++    return std::ferror(stdin) ? 2 : 0;
++}
++
++}
++
++#ifdef _WIN32
++int wmain(int argc, wchar_t **argv) {
++    if (argc != 2 || _setmode(_fileno(stdout), _O_BINARY) == -1) return 2;
++    return serve(ps2::os::utf8(argv[1]));
++}
++#else
++int main(int argc, char **argv) {
++    return argc == 2 ? serve(argv[1]) : 2;
++}
++#endif
+--- a/host/main.cpp
++++ b/host/main.cpp
+@@ -782,6 +782,18 @@
+         argv = utf8_argv.data();
+     }
+ #endif
++    if (argc > 1 && std::string_view(argv[1]) == "--decode-dvd-chd") {
++        if (argc != 3) return 2;
++#ifdef PS2_DVD_CHD
++#ifdef _WIN32
++        if (_setmode(_fileno(stdout), _O_BINARY) == -1) return 2;
++#endif
++        return ps2::disc::write_dvd_chd(argv[2], stdout) ? 0 : 2;
++#else
++        std::fprintf(stderr, "[disc] This runner was built without DVD CHD support.\n");
++        return 3;
++#endif
++    }
+     // A game packed into this very file (tools/ps2_disc_toolkit bundle) starts with no program: the disc comes from
+     // the file itself and the saves go beside it. Any option after the name still works (--frames, --window, ...).
+     ps2::disc::SelfBundleInfo bundle_info;
+--- a/host/wheel.hpp
++++ b/host/wheel.hpp
+@@ -192,7 +192,7 @@
+     if (window) SDL_SetWindowTitle(window, title().c_str());
+     return true;
+ }
+-inline void read(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &brake, std::uint8_t &gas) {
++inline void read(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &brake, std::uint8_t &gas, std::uint16_t *keys = nullptr) {
+     if (!ready || step >= 0 || !connected()) { armed = false; return; }
+     auto axis = [](int i) {
+         const auto &b = active.map[i];
+@@ -212,6 +212,12 @@
+         if (auto *d = find(b); d && b.index < SDL_JoystickNumButtons(d->handle) &&
+             SDL_JoystickGetButton(d->handle, b.index)) pressed |= 1u << bits[i-4];
+     }
++    if (keys) {
++        *keys = pressed;
++        auto *device = find(active.map[0]);
++        if (device && SDL_JoystickNumHats(device->handle) > 0)
++            *keys |= (SDL_JoystickGetHat(device->handle, 0) & 15) << 4;
++    }
+     if (throttle && !(pressed & 0x4000)) { gas = throttle; pressed |= 0x4000; }
+     if (stop && !(pressed & 0x8000)) { brake = stop; pressed |= 0x8000; }
+ }
+--- a/host/wheel_force.hpp
++++ b/host/wheel_force.hpp
+@@ -115,13 +115,13 @@
+     }
+     return true;
+ }
+-inline void poll(SDL_Window *w, bool blocked, std::uint16_t pressed, int lx, int gas, int brake) {
++inline void poll(SDL_Window *w, bool blocked, std::uint16_t pressed, int lx, int gas, int brake, std::uint16_t keys = 0) {
+     if (!usb::enabled())
+         return;
+     if (blocked || !focused(w))
+         return stop();
+     const int x = lx > 128 ? 511 + (lx - 128) * 512 / 127 : lx * 511 / 128;
+-    usb::input = usb::axes(x, (pressed & 0x4000) ? gas : 0, (pressed & 0x8000) ? brake : 0);
++    usb::input = usb::axes(x, (pressed & 0x4000) ? gas : 0, (pressed & 0x8000) ? brake : 0) | usb::buttons(keys);
+     if (pressed & 8)
+         motor.close();
+     motor.drive(usb::millis());
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -2,6 +2,7 @@
+ #include "big_stack_thread.hpp"
+ #include "stick_map.hpp"
+ 
++#include "ps2/wide.hpp"
+ #include "ps2/system.hpp"
+ 
+ #ifdef _WIN32
+@@ -235,6 +236,16 @@
+ }
+ 
+ bool create_renderer() {
++    // Keep GS rendering on the GPU. Only the last copy to the window uses SDL.
++    if (ps2::os::env("PS2_TOCA_SDL_PRESENT") == "1") {
++        g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_SOFTWARE);
++        if (!g_renderer) {
++            std::fprintf(stderr, "[window] SDL software presentation unavailable: %s\n", SDL_GetError());
++            return false;
++        }
++        std::fprintf(stderr, "[window] SDL software presentation enabled\n");
++        return true;
++    }
+     g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_ACCELERATED);
+     if (!g_renderer) g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_SOFTWARE);
+     if (!g_renderer) {
+@@ -253,7 +264,7 @@
+ #endif
+ 
+ bool attach_gpu() {
+-    if (std::getenv("PS2_SDL_RENDERER")) return false;
++    if (std::getenv("PS2_SDL_RENDERER") || ps2::os::env("PS2_TOCA_SDL_PRESENT") == "1") return false;
+     SDL_SysWMinfo info;
+     SDL_VERSION(&info.version);
+     if (!SDL_GetWindowWMInfo(g_window, &info)) return false;
+@@ -1081,17 +1092,25 @@
+         stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
+         stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
+     }
+-    if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
++    const bool usbWheel = port == 0 && ps2::wheel_usb::enabled();
++    std::uint16_t wheelPressed = 0, wheelKeys = 0;
++    std::uint8_t steering = 128, brake = 0, gas = 0;
++    if (usbWheel)
++        wheel::read(wheelPressed, steering, brake, gas, &wheelKeys);
++    else if (port == 0 && wheel::enabled())
++        wheel::read(pressed, lx, l2, r2);
+     if (g_menu.is_open() || wheel::step >= 0) g_block_input[port] = true;
+     if (g_block_input[port]) {
+-        if (!pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
++        if (!pressed && !wheelPressed && !wheelKeys) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
+         pressed = 0;
+         lx = ly = rx = ry = 0x80;
+         l2 = r2 = 0xFF;
+     } else {
+         rumble(port);  // while the game waits its rumble is not sent again, so it stops after 200 ms
+     }
+-    if (port == 0) wheel_force::poll(g_window, g_menu.is_open() || g_block_input[port], pressed, lx, r2, l2);
++    if (usbWheel)
++        wheel_force::poll(g_window, g_menu.is_open() || g_block_input[port],
++                          wheelPressed | (pressed & 8), steering, gas, brake, wheelKeys | (pressed & 0xf0));
+     static std::uint64_t last[4] = {~0ull, ~0ull, ~0ull, ~0ull};
+     const std::uint64_t state = pressed | (static_cast<std::uint64_t>(rx) << 16) | (static_cast<std::uint64_t>(ry) << 24) | (static_cast<std::uint64_t>(lx) << 32) |
+                                 (static_cast<std::uint64_t>(ly) << 40) | (static_cast<std::uint64_t>(l2) << 48) | (static_cast<std::uint64_t>(r2) << 56);
+@@ -2023,6 +2042,8 @@
+             else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
+             else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
+         }
++        if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
++            ps2::wide::resize(e.window.data1, e.window.data2);
+         if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
+             int w = 0, h = 0;
+             SDL_GetWindowSizeInPixels(g_window, &w, &h);
+@@ -2095,6 +2116,12 @@
+         SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w) * (tex_wide ? 9 : 3) / (tex_wide ? 16 : 4));
+         g_tex_w = w;
+         g_tex_h = h;
++    }
++    if (ps2::wide::enabled()) {
++        int lw, lh;
++        SDL_RenderGetLogicalSize(g_renderer, &lw, &lh);
++        const int height = static_cast<int>(w / ps2::wide::aspect(false) + 0.5f);
++        if (lw != static_cast<int>(w) || lh != height) SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), height);
+     }
+     SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
+     SDL_RenderClear(g_renderer);
+@@ -2808,6 +2835,7 @@
+     if (g_window) {
+         int actual_w = 0, actual_h = 0;
+         SDL_GetWindowSize(g_window, &actual_w, &actual_h);
++        ps2::wide::resize(actual_w, actual_h);
+         std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
+                      fullscreen ? "desktop fullscreen" : "windowed");
+     }
+--- a/recomp/codegen.cpp
++++ b/recomp/codegen.cpp
+@@ -320,7 +320,7 @@
+         prepare_unit_soft_spans(end);
+ 
+         std::ostringstream head;
+-        head << "#include \"units.hpp\"\n\nnamespace gen {\n\nusing namespace ps2;\n\n";
++        head << "#include \"units.hpp\"\n#include \"ps2/wide.hpp\"\n\nnamespace gen {\n\nusing namespace ps2;\n\n";
+         head << "const std::uint16_t " << table_name(u) << "[" << (layout_.size() / 4) << "] = {";
+         std::vector<std::uint16_t> dense(layout_.size() / 4, 0);
+         for (const auto &[a, id] : ids_[u]) dense[(a - base_) >> 2] = id;
+@@ -1421,7 +1421,20 @@
+         case Lw: if (rt) line(std::format("set32(c.r[{}], ld32({}));", rt, address(i))); else line(std::format("(void)ld32({});", address(i))); break;
+         case Lwu: if (rt) line(std::format("c.r[{}].d[0] = ld32({});", rt, address(i))); else line(std::format("(void)ld32({});", address(i))); break;
+         case Ld: if (rt) line(std::format("c.r[{}].d[0] = ld64({});", rt, address(i))); else line(std::format("(void)ld64({});", address(i))); break;
+-        case Lwc1: line(std::format("{} = ld32({});", f(i.ft()), address(i))); break;
++        case Lwc1: {
++            // The course and the cars each have a separate horizontal scale.
++            // Ignore relocated data addresses, but verify the surrounding math.
++            const auto word = [&](int n) { return image_.word(i.pc + n * 4).value_or(0u); };
++            const bool horizontal = !relocatable_ && (
++                ((word(0) >> 16) == 0xc463 && word(-1) == 0x46002103u &&
++                 word(1) == 0x3c014000u &&
++                 (word(2) == 0x44813800u || word(2) == 0x44813000u) && word(3) == 0x46000847u) ||
++                ((word(0) >> 16) == 0xc441 && word(-2) == 0x44811800u && word(1) == 0 &&
++                 word(2) == 0 && word(3) == 0x46040003u && word(4) == 0x3c0140fcu));
++            if (horizontal) line(std::format("{} = wide::projection(ld32({}));", f(i.ft()), address(i)));
++            else line(std::format("{} = ld32({});", f(i.ft()), address(i)));
++            break;
++        }
+         case Lqc2:
+             if (i.ft()) line(std::format("ld128({} & ~15u, {});", address(i), vf(i.ft())));
+             else line(std::format("{{ Reg128 scratch; ld128({} & ~15u, scratch); }}", address(i)));
+--- a/runtime/include/ps2/disc.hpp
++++ b/runtime/include/ps2/disc.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <cstddef>
++#include <cstdio>
+ #include <cstdint>
+ #include <functional>
+ #include <optional>
+@@ -21,6 +22,9 @@
+ using Probe = std::function<bool(std::uint64_t offset, std::size_t size)>;
+ 
+ bool open(const std::string &path);
++#ifdef PS2_DVD_CHD
++bool write_dvd_chd(const std::string &path, std::FILE *output);
++#endif
+ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe = {});
+ bool is_open();
+ bool read(std::uint32_t sector, std::uint32_t count, void *out);
+--- a/runtime/include/ps2/wheel_feedback.hpp
++++ b/runtime/include/ps2/wheel_feedback.hpp
+@@ -36,11 +36,25 @@
+ constexpr std::uint32_t axes(int x, Byte gas, Byte brake) {
+     return std::uint32_t(x) | (std::uint32_t(gas) << 16) | (std::uint32_t(brake) << 24);
+ }
+-constexpr Report report(std::uint32_t v) {
++// Keep the calibrated wheel buttons separate from the pedal pressure
++// bits in the pad layout. Throttle must never synthesize USB Cross.
++constexpr std::uint64_t buttons(std::uint16_t pad) {
++    return std::uint64_t(pad) << 32;
++}
++constexpr Report report(std::uint64_t v) {
++    const std::uint16_t pad = v >> 32;
++    constexpr Byte hats[] = {8, 0, 2, 1, 4, 8, 3, 8, 6, 7, 8, 8, 5, 8, 8, 8};
++    const Byte hat = hats[(pad >> 4) & 15];
++    // Driving Force buttons start at bit 10, immediately after steering.
++    const Byte keys = ((pad & 0x4000) ? 0x04 : 0) |  // Cross
++                      ((pad & 0x2000) ? 0x10 : 0) |  // Circle
++                      ((pad & 0x0800) ? 0x40 : 0) |  // R1
++                      ((pad & 0x0400) ? 0x80 : 0);   // L1
++    const Byte start = (pad & 8) ? 8 : 0;
+     Byte gas = v >> 16, brake = v >> 24;
+-    return {Byte(v), Byte((v >> 8) & 3), 0, 255, 8, Byte(255 - gas), Byte(255 - brake)};
++    return {Byte(v), Byte(((v >> 8) & 3) | keys), start, 255, hat, Byte(255 - gas), Byte(255 - brake)};
+ }
+-inline std::atomic<std::uint32_t> input{axes(511, 0, 0)};
++inline std::atomic<std::uint64_t> input{axes(511, 0, 0)};
+ inline std::atomic<std::uint64_t> output{0};
+ inline std::atomic<unsigned> generation{0};
+ inline std::atomic<bool> ready{false};
+--- /dev/null
++++ b/runtime/include/ps2/wide.hpp
+@@ -0,0 +1,76 @@
++#pragma once
++#include <atomic>
++#include <cstdint>
++#include <cstdlib>
++#include <cstring>
++
++namespace ps2::wide {
++constexpr float original = 4.f / 3.f;
++
++inline bool enabled() {
++    static const bool on = [] {
++        const char *value = std::getenv("PS2_WIDE_CAMERA");
++        return value && std::strcmp(value, "1") == 0;
++    }();
++    return on;
++}
++
++// The window, EE and renderer may all run on different threads.
++inline std::atomic<float> target{original};
++inline std::atomic<float> active{original};
++inline unsigned remaining = 0; // EE thread only
++
++inline void resize(int width, int height) {
++    if (!enabled() || width <= 0 || height <= 0) return;
++    const float ratio = static_cast<float>(width) / height;
++    target.store(ratio < original ? original : ratio > 32.f / 9.f ? 32.f / 9.f : ratio, std::memory_order_relaxed);
++}
++
++inline void tick() {
++    // Allow interlaced fields and a short gap between camera updates.
++    if (remaining && !--remaining) active.store(original, std::memory_order_relaxed);
++}
++
++inline float aspect(bool legacy) {
++    if (!enabled()) return legacy ? 16.f / 9.f : original;
++    return active.load(std::memory_order_relaxed);
++}
++
++inline float scalar(std::uint32_t bits) {
++    float x;
++    std::memcpy(&x, &bits, sizeof(x));
++    return x;
++}
++
++inline std::uint32_t projection(std::uint32_t bits) {
++    if (!enabled()) return bits;
++    const float ratio = target.load(std::memory_order_relaxed);
++    const float x = scalar(bits);
++    if (ratio <= original || !(x > 0.f && x < 8192.f)) return bits;
++    const float corrected = x * (original / ratio);
++    std::memcpy(&bits, &corrected, sizeof(bits));
++    remaining = 6;
++    active.store(ratio, std::memory_order_relaxed);
++    return bits;
++}
++
++template<class Vertex>
++inline bool instruments(Vertex *out, const Vertex *in, int count, unsigned attr,
++                        std::uint64_t xyoffset, std::uint64_t test, std::uint64_t frame, std::uint64_t scissor) {
++    const bool hud = ((test >> 17) & 3u) == 1u && (attr & 64u) &&
++        (in[0].z == 0xfffffu || in[0].z == 0xffffffu ||
++         ((attr & 7u) == 3u && in[0].z > 0xfffffu));
++    const bool map = (scissor & 2047u) > 0 && ((scissor >> 16) & 2047u) < 200u &&
++                     ((scissor >> 32) & 2047u) > 220u;
++    if (((frame >> 16) & 63u) != 8u || (!map && !hud)) return false;
++    const float ratio = active.load(std::memory_order_relaxed);
++    if (ratio <= original) return false;
++    const int center = static_cast<int>(xyoffset & 65535u) + 256 * 16;
++    for (int i = 0; i < count; ++i) {
++        out[i] = in[i];
++        const float corrected = center + (static_cast<int>(in[i].x) - center) * (original / ratio);
++        out[i].x = static_cast<unsigned>(corrected + 0.5f);
++    }
++    return true;
++}
++}  // namespace ps2::wide
+--- a/runtime/src/disc.cpp
++++ b/runtime/src/disc.cpp
+@@ -1,3 +1,7 @@
++#ifdef PS2_DVD_CHD
++#include "dvd_chd.hpp"
++#endif
++#include <memory>
+ #include "ps2/disc.hpp"
+ #include "ps2/disc_bundle.hpp"
+ #include "ps2/hitch.hpp"
+@@ -18,7 +22,6 @@
+ 
+ namespace {
+ 
+-std::FILE *g_file = nullptr;
+ Reader g_reader;
+ Probe g_probe;
+ std::uint64_t g_size = 0;
+@@ -112,41 +115,59 @@
+ }
+ 
+ bool open(const std::string &path) {
+-    if ((path == kBundleSentinel && open_bundle(path)) || open_folder(path) || open_bundle(path)) {
+-        if (g_file) {
+-            std::fclose(g_file);
+-            g_file = nullptr;
+-        }
+-        return true;
+-    }
+-    std::FILE *file = os::open(path, "rb");
++    if (path == kBundleSentinel && open_bundle(path)) return true;
++#ifdef PS2_DVD_CHD
++    if (upper(os::utf8(os::path(path).extension())) == ".CHD") {
++        auto image = std::make_shared<DvdChd>();
++        if (!image->open(path)) return false;
++        return open(path, image->size(), [image](std::uint64_t offset, void *out, std::size_t bytes) {
++            return image->read(offset, out, bytes);
++        });
++    }
++#endif
++    const std::shared_ptr<std::FILE> file(os::open(path, "rb"), [](std::FILE *handle) {
++        if (handle) std::fclose(handle);
++    });
+     if (!file) return false;
+ #if defined(_WIN32)
+-    const long long end = _fseeki64(file, 0, SEEK_END) == 0 ? _ftelli64(file) : -1;
++    const long long end = _fseeki64(file.get(), 0, SEEK_END) == 0 ? _ftelli64(file.get()) : -1;
+ #else
+-    const long long end = fseeko(file, 0, SEEK_END) == 0 ? static_cast<long long>(ftello(file)) : -1;
++    const long long end = fseeko(file.get(), 0, SEEK_END) == 0 ? static_cast<long long>(ftello(file.get())) : -1;
+ #endif
+     if (end < 0) {
+         std::fprintf(stderr, "[disc] %s: cannot find the size of the image\n", path.c_str());
+-        std::fclose(file);
+         return false;
+     }
+     // A second image (a disc swap) replaces the first: its file is closed once the reader no longer uses it, so it is neither
+     // leaked nor kept locked.
+-    std::FILE *previous = g_file;
+-    g_file = file;
+-    const bool opened = open(path, static_cast<std::uint64_t>(end), [file](std::uint64_t offset, void *out, std::size_t bytes) -> std::size_t {
++    return open(path, static_cast<std::uint64_t>(end), [file](std::uint64_t offset, void *out, std::size_t bytes) -> std::size_t {
+         // A failed seek reads nothing (read() then says "short read") instead of the sectors at the old position.
+ #if defined(_WIN32)
+-        if (_fseeki64(file, static_cast<long long>(offset), SEEK_SET) != 0) return 0;
++        if (_fseeki64(file.get(), static_cast<long long>(offset), SEEK_SET) != 0) return 0;
+ #else
+-        if (fseeko(file, static_cast<off_t>(offset), SEEK_SET) != 0) return 0;
+-#endif
+-        return std::fread(out, 1, bytes, file);
++        if (fseeko(file.get(), static_cast<off_t>(offset), SEEK_SET) != 0) return 0;
++#endif
++        return std::fread(out, 1, bytes, file.get());
+     });
+-    if (previous) std::fclose(previous);
+-    return opened;
+-}
++}
++
++#ifdef PS2_DVD_CHD
++bool write_dvd_chd(const std::string &path, std::FILE *output) {
++    DvdChd image;
++    if (!image.open(path)) return false;
++    std::vector<std::uint8_t> chunk(1024 * 1024);
++    for (std::uint64_t offset = 0; offset < image.size(); offset += chunk.size()) {
++        const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(chunk.size(), image.size() - offset));
++        if (image.read(offset, chunk.data(), count) != count) {
++            std::fprintf(stderr, "[disc] %s: cannot decode the DVD at byte %llu\n", path.c_str(),
++                         static_cast<unsigned long long>(offset));
++            return false;
++        }
++        if (std::fwrite(chunk.data(), 1, count, output) != count) return false;
++    }
++    return std::fflush(output) == 0;
++}
++#endif
+ 
+ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe) {
+     g_reader = std::move(reader);
+--- /dev/null
++++ b/runtime/src/dvd_chd.hpp
+@@ -0,0 +1,82 @@
++#pragma once
++
++#include "ps2/disc.hpp"
++#include "ps2/os.hpp"
++
++#include <libchdr/chd.h>
++
++#include <algorithm>
++#include <cstring>
++#include <limits>
++#include <memory>
++
++namespace ps2::disc {
++
++class DvdChd {
++public:
++    bool open(const std::string &path) {
++        file_.reset(os::open(path, "rb"));
++        if (!file_) return fail(path, "cannot open file");
++
++        chd_file *image = nullptr;
++        const auto open_error = chd_open_file(file_.get(), CHD_OPEN_READ, nullptr, &image);
++        if (open_error != CHDERR_NONE) return fail(path, "cannot open CHD", open_error);
++        image_.reset(image);
++
++        const auto &header = *chd_get_header(image_.get());
++        constexpr std::uint32_t max_hunk_size = 512 * 1024;
++        constexpr std::uint64_t max_dvd_size = 9'000'000'000;
++        if (header.version != 5 || header.unitbytes != kSector ||
++            !header.logicalbytes || header.logicalbytes > max_dvd_size ||
++            header.logicalbytes % kSector || header.hunkbytes % kSector ||
++            !header.hunkbytes || header.hunkbytes > max_hunk_size)
++            return fail(path, "expected a CHDv5 DVD image with 2048-byte sectors");
++
++        char dvd_metadata = 0;
++        if (chd_get_metadata(image_.get(), DVD_METADATA_TAG, 0, &dvd_metadata, sizeof dvd_metadata,
++                             nullptr, nullptr, nullptr) != CHDERR_NONE)
++            return fail(path, "missing DVD metadata");
++
++        size_ = header.logicalbytes;
++        hunk_.resize(header.hunkbytes);
++        return true;
++    }
++
++    std::uint64_t size() const { return size_; }
++
++    std::size_t read(std::uint64_t offset, void *output, std::size_t count) {
++        if (offset >= size_) return 0;
++        const auto wanted = static_cast<std::size_t>(std::min<std::uint64_t>(count, size_ - offset));
++        auto *out = static_cast<std::uint8_t *>(output);
++        std::size_t copied = 0;
++        while (copied < wanted) {
++            const auto position = offset + copied;
++            const auto index = static_cast<std::uint32_t>(position / hunk_.size());
++            if (cached_index_ != index) {
++                cached_index_ = std::numeric_limits<std::uint32_t>::max();
++                if (chd_read(image_.get(), index, hunk_.data()) != CHDERR_NONE) return copied;
++                cached_index_ = index;
++            }
++            const auto start = static_cast<std::size_t>(position % hunk_.size());
++            const auto step = std::min(wanted - copied, hunk_.size() - start);
++            std::memcpy(out + copied, hunk_.data() + start, step);
++            copied += step;
++        }
++        return copied;
++    }
++
++private:
++    static bool fail(const std::string &path, const char *why, chd_error detail = CHDERR_NONE) {
++        std::fprintf(stderr, "[disc] %s: %s%s%s\n", path.c_str(), why,
++                     detail == CHDERR_NONE ? "" : ": ", detail == CHDERR_NONE ? "" : chd_error_string(detail));
++        return false;
++    }
++
++    std::unique_ptr<std::FILE, decltype(&std::fclose)> file_{nullptr, std::fclose};
++    std::unique_ptr<chd_file, decltype(&chd_close)> image_{nullptr, chd_close};
++    std::vector<std::uint8_t> hunk_;
++    std::uint64_t size_ = 0;
++    std::uint32_t cached_index_ = std::numeric_limits<std::uint32_t>::max();
++};
++
++}
+--- a/runtime/src/ee_live.cpp
++++ b/runtime/src/ee_live.cpp
+@@ -59,7 +59,7 @@
+ 
+ // The headers the generated code includes, embedded in the runner (cmake/embed.cmake) so the library is compiled against exactly the
+ // layouts this runner has, whatever sits next to it.
+-extern const char kLiveHdrCpu[], kLiveHdrFpu[], kLiveHdrVu[], kLiveHdrMemory[], kLiveHdrMmi[], kLiveHdrGenerated[], kLiveHdrEeLiveAbi[];
++extern const char kLiveHdrCpu[], kLiveHdrFpu[], kLiveHdrVu[], kLiveHdrMemory[], kLiveHdrMmi[], kLiveHdrGenerated[], kLiveHdrEeLiveAbi[], kLiveHdrWide[];
+ 
+ namespace lb = ::ps2::live;
+ namespace fs = std::filesystem;
+@@ -663,7 +663,7 @@
+     fs::create_directories(src, error);
+     {
+         std::lock_guard lock(g->prep_mutex);
+-        if (error || !(g->headers = g->headers || lb::write_headers(g->cache / "include", {{"cpu.hpp", kLiveHdrCpu}, {"fpu.hpp", kLiveHdrFpu}, {"vu.hpp", kLiveHdrVu}, {"memory.hpp", kLiveHdrMemory}, {"mmi.hpp", kLiveHdrMmi}, {"generated.hpp", kLiveHdrGenerated}, {"ee_live_abi.hpp", kLiveHdrEeLiveAbi}}))) {
++        if (error || !(g->headers = g->headers || lb::write_headers(g->cache / "include", {{"cpu.hpp", kLiveHdrCpu}, {"fpu.hpp", kLiveHdrFpu}, {"vu.hpp", kLiveHdrVu}, {"memory.hpp", kLiveHdrMemory}, {"mmi.hpp", kLiveHdrMmi}, {"generated.hpp", kLiveHdrGenerated}, {"ee_live_abi.hpp", kLiveHdrEeLiveAbi}, {"wide.hpp", kLiveHdrWide}}))) {
+             b.why = "cannot write into " + ps2::os::utf8(g->cache);
+             return b;
+         }
+@@ -2188,7 +2188,7 @@
+     // The stamp says which libraries this runner may load: the translator, the headers, the flags and the program they were made for.
+     std::uint64_t h = 0xCBF29CE484222325ull;
+     h = lb::fnv(h, kGeneratorVersion, std::strlen(kGeneratorVersion));
+-    for (const char *text : {kLiveHdrCpu, kLiveHdrFpu, kLiveHdrVu, kLiveHdrMemory, kLiveHdrMmi, kLiveHdrGenerated, kLiveHdrEeLiveAbi})
++    for (const char *text : {kLiveHdrCpu, kLiveHdrFpu, kLiveHdrVu, kLiveHdrMemory, kLiveHdrMmi, kLiveHdrGenerated, kLiveHdrEeLiveAbi, kLiveHdrWide})
+         h = lb::fnv(h, text, std::strlen(text));
+     for (const std::string &f : g->flags)
+         if (f.rfind("-O", 0) != 0) h = lb::fnv(h, f.data(), f.size() + 1);   // the level of optimisation does not change what a library computes
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -1,3 +1,4 @@
++#include "ps2/wide.hpp"
+ #include "gpu.hpp"
+ #include "hwdraw.hpp"
+ #include "overlay.hpp"
+@@ -252,6 +253,9 @@
+ } g_bench;
+ std::vector<BenchInfo> g_bench_info;
+ std::uint64_t g_vblanks = 0;
++// A slow one-page FIFO read may recur after the next large render target.
++bool g_early_fifo = false;
++std::uint32_t g_fifo_window = 0, g_fifo_hold = 0;
+ 
+ // PS2_BATCH_LOG=1: once per frame, why the drawing batches ended (docs/speed.md, "The arena dip")
+ enum Why { kWhyKey, kWhyTexel, kWhyUnder, kWhyOverlap, kWhyZ, kWhyUpload, kWhyClut, kWhyCopy, kWhySize, kWhyFlush,
+@@ -4543,14 +4547,14 @@
+     rd.timestampWrites = timestamps;
+     WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
+     const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = wide::aspect(g_options.widescreen);
+     const float vw = std::min(w, h * aspect), vh = vw / aspect;
+     wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
+     // Log the viewport actually submitted, including changes after resizing.
+     static thread_local float last_w = 0, last_h = 0, last_aspect = 0;
+     if (last_w != w || last_h != h || last_aspect != aspect) {
+         std::fprintf(stderr, "[video] surface %.0fx%.0f, viewport %.2fx%.2f at %.2f,%.2f, aspect %s\n",
+-                     w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, g_options.widescreen ? "16:9" : "4:3");
++                     w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, wide::enabled() ? (aspect > wide::original ? "wide-camera" : "4:3") : (g_options.widescreen ? "16:9" : "4:3"));
+         last_w = w;
+         last_h = h;
+         last_aspect = aspect;
+@@ -6207,6 +6211,10 @@
+     if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 2u);
+     g_scale_edges = os::env("PS2_SCALE_EDGES") != "0";
+     if (const int tile = std::atoi(os::env("PS2_TILE").c_str()); tile == 4 || tile == 8 || tile == 16) g_tile = tile;
++    const std::string early = os::env("PS2_EARLY_FIFO");
++    g_early_fifo = early.empty() ? (g_dx12_compiler && g_vendor_id == 0x10de) : early == "1";
++    g_fifo_window = g_fifo_hold = 0;
++    if (g_early_fifo) std::fprintf(stderr, "[gpu] Adaptive 1x FIFO scheduling enabled\n");
+     g_strips = os::env("PS2_GPU_STRIPS") == "1";
+     // PS2_GPU_STRIPS_RATIO: a batch gets lists per strip when they hold at most this many times the entries of its lists per tile (4 or more: always)
+     const std::string strip_ratio = os::env("PS2_GPU_STRIPS_RATIO");
+@@ -6625,8 +6633,16 @@
+     const auto [may_write_z, may_write_colour_without_z] = setup_writes(setup, flags);
+     const std::uint64_t key = cache.key;
+     if (b.key != ~0ull && b.key != key) {
++        const bool start_early = g_fifo_window && g_scale == 1 &&
++            b.prims.size() / kPrimWords >= 1600 &&
++            !g_live && !hw::enabled() && !g_bench.capturing && !g_profile_out;
+         g_why = kWhyKey;
+         emit_all();
++        if (start_early) {
++            // Preserve the existing batch boundary and original FIFO order.
++            g_fifo_window = 0;
++            submit();
++        }
+     }
+     // When frame and depth buffers alias, flush_batch defers depth writes to kZMerge after rasterisation. Flush pending depth writes
+     // before a shape that may write colour without depth into physical pages holding pending depth writes so kZMerge does not overwrite the new colour.
+@@ -7308,6 +7324,7 @@
+         g_exact.tests = g_exact.merged = g_exact.hazards = g_exact.refused = g_exact.zhazards = 0;
+         g_exact.ns[0] = g_exact.ns[1] = 0;
+     }
++    if (g_fifo_window && !--g_fifo_window) g_fifo_hold = 0;
+     if (!g_bench.configured || g_bench.done) return;
+     ++g_vblanks;
+     if (g_bench.capturing) bench_run();
+@@ -7416,7 +7433,8 @@
+         if (p.busy && p.serial == serial) target = &p;
+     if (!target) return false;
+     const bool diagnose = readback_log_enabled();
+-    const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
++    const bool sample = g_early_fifo && g_scale == 1 && target->bytes == 8192;
++    const auto started = (diagnose || sample) ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+     wt::Scope s(wt::kWait);
+     const auto waiting = [&] {
+         for (const PendingDownload &p : g_pending)
+@@ -7427,6 +7445,12 @@
+     if (diagnose && log_slow_readback(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count())) std::fprintf(stderr, "[readback] async frame %llu serial %u bytes %u: wait %.3f ms\n",
+         static_cast<unsigned long long>(frame_count()), serial, target->bytes,
+         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
++    // Require a substantial stall. Keep the next few transfers in this mode
++    // so a shorter wait after a successful overlap does not immediately undo it.
++    if (!sample || !target->ready) g_fifo_hold = 0;
++    else if (std::chrono::steady_clock::now() - started >= std::chrono::milliseconds(5)) g_fifo_hold = 4;
++    else if (g_fifo_hold) --g_fifo_hold;
++    g_fifo_window = g_fifo_hold ? 2 : 0;
+     const bool done = target->busy && target->ready;
+     collect_download();
+     return done;
+@@ -8022,7 +8046,7 @@
+         const std::uint32_t param = display_params(g_last_src, current);
+         push_display(g_last_src, current, param);
+         const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-        const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++        const float aspect = wide::aspect(g_options.widescreen);
+         const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+         const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+         wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
+@@ -8123,7 +8147,7 @@
+     const std::uint32_t param = display_params(src, current);
+     push_display(src, current, param);
+     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = wide::aspect(g_options.widescreen);
+     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+     const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+     post::drain();  // the last picture is presented before this one's acquire
+@@ -8333,7 +8357,7 @@
+     // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
+     // window's size, the picture look and the Deinterlace choice of now
+     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = wide::aspect(g_options.widescreen);
+     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+     const std::uint32_t tail[4] = {blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+     wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
+--- a/runtime/src/gs/gpu/gs.wgsl
++++ b/runtime/src/gs/gpu/gs.wgsl
+@@ -1667,7 +1667,14 @@
+             let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
+             let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
+             // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
+-            let point = has(s, F_TME) && !is_hd_override && (!has(s, F_BILINEAR) || (direct && !upscaled_source)) && !mip_levels(s);
++            // A minified indexed HUD can store several texels per native
++            // pixel. Snapping every subpixel to that pixel loses whole digit
++            // strokes. Keep subpixel coordinates within the existing edge
++            // clamp. Leave 1:1 sprites, direct copies and mip chains alone.
++            let refine = SCALE > 1u && SHARP != 0u && !direct && !upscaled_source && !is_hd_override &&
++                abs(dx) <= 256.0 && abs(dy) <= 256.0 && !mip_levels(s) &&
++                (abs(du) > abs(dx) * 1.01 || abs(dv) > abs(dy) * 1.01);
++            let point = !refine && has(s, F_TME) && !is_hd_override && (!has(s, F_BILINEAR) || (direct && !upscaled_source)) && !mip_levels(s);
+             let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
+             let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
+             let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
+--- a/runtime/src/gs/gs.cpp
++++ b/runtime/src/gs/gs.cpp
+@@ -1,3 +1,4 @@
++#include "ps2/wide.hpp"
+ #include "gs.hpp"
+ 
+ #include "backend.hpp"
+@@ -1083,10 +1084,35 @@
+     if (s.count < needed) return;
+     if (draw) {
+         if (!trace::any() || trace::draw(s, needed)) {
+-            if (cpu_raster()) raster::draw(s, s.queue, needed);
+-#ifdef PS2_GPU
+-            if (gpu_on()) gpu::draw(s, s.queue, needed);
+-#endif
++            Vertex adjusted[3];
++             const Vertex *vertices = s.queue;
++             Context *clipped = nullptr;
++             std::uint64_t saved = 0;
++             if (wide::enabled()) {
++                 const auto attr = static_cast<unsigned>(s.prmodecont & 1u ? s.prim : (s.prim & 7u) | (s.prmode & ~7ull));
++                 auto &ctx = s.ctx[(attr >> 9) & 1u];
++                 if (wide::instruments(adjusted, s.queue, needed, attr, ctx.xyoffset, ctx.test, ctx.frame, ctx.scissor)) {
++                     vertices = adjusted;
++                     const unsigned left = ctx.scissor & 2047u;
++                     const unsigned right = (ctx.scissor >> 16) & 2047u;
++                     if (right > left && right < 200) {
++                         // Mini-map clips use physical pixels, just like vertices.
++                         const float scale = wide::original / wide::aspect(false);
++                         auto fit = [scale](float x) {
++                             return static_cast<unsigned>(256.5f + (x - 256.f) * scale);
++                         };
++                         saved = ctx.scissor;
++                         clipped = &ctx;
++                         ctx.scissor = (saved & ~0x07ff07ffull) | fit(left) | ((fit(right + 1) - 1) << 16);
++                         ++g_setup_generation;
++                     }
++                 }
++             }
++             if (cpu_raster()) raster::draw(s, vertices, needed);
++#ifdef PS2_GPU
++            if (gpu_on()) gpu::draw(s, vertices, needed);
++#endif
++            if (clipped) { clipped->scissor = saved; ++g_setup_generation; }
+         }
+         ++g_primitives;
+     }
+--- a/runtime/src/iop/sio2.cpp
++++ b/runtime/src/iop/sio2.cpp
+@@ -19,6 +19,9 @@
+ #include <deque>
+ #include <filesystem>
+ #include <fstream>
++#ifndef __EMSCRIPTEN__
++#include <future>
++#endif
+ #include <map>
+ #include <mutex>
+ #include <string>
+@@ -76,10 +79,16 @@
+     std::size_t address = 0;
+     std::uint8_t term = 0x55;
+     // The emulation thread changes the card; the window thread (window closed) or a console handler (Ctrl+C) may write the file
+-    // while that goes on, so a card command and a file write exclude each other.
++    // while that goes on. Hold the lock for snapshots and final writes only.
+     std::mutex lock;
+     std::atomic<bool> dirty{false};
+     std::atomic<std::uint32_t> quiet{0};  // frames since the last change; the file is written after 50
++#ifndef __EMSCRIPTEN__
++    // Only the card lock owner touches the future. The worker uses its own immutable image
++    // and exclusively owns the backup state until get() returns. Destroy it before the card.
++    std::atomic<bool> pending{false};
++    std::future<bool> writer;
++#endif
+     std::uint64_t reads = 0, writes = 0, erases = 0, reported = 0;  // pages read, pages written, blocks erased (one line at the end of the run)
+ };
+ 
+@@ -472,7 +481,7 @@
+ }
+ 
+ // Copies the card file as it is now into its backups folder (see above). `must`: whatever the time since the last copy (the card
+-// about to be written fails the check, so the file there may be the last whole card). Called with the card lock held, before the
++// about to be written fails the check, so the file there may be the last whole card). Called by the sole writer before the
+ // file is replaced; a copy that cannot be made is said once and does not stop the card write.
+ void back_up(Card &c, bool must) {
+ #ifdef __EMSCRIPTEN__
+@@ -848,13 +857,24 @@
+ // run ends while the game is in the middle of a save, or something went wrong) is still written, since it is what the game has,
+ // but only after the file it replaces was copied, whatever the time since the last copy: so a whole card is never replaced by a
+ // broken one without a copy, and the next run finds the file damaged and goes back to that copy.
+-bool write_card_file(Card &c, bool hurry) {
+-    const std::string problem = card_problem(c.data.data(), c.data.size());
++bool write_card_file(Card &c, const std::vector<std::uint8_t> &image, bool hurry) {
++    using Clock = std::chrono::steady_clock;
++    const auto start = Clock::now();
++    const std::string problem = card_problem(image.data(), image.size());
++    const auto checked = Clock::now();
+     static bool said = false;
+     if (!problem.empty() && !said) std::fprintf(stderr, "[mc] warning: the card the game has now fails the check (%s); the card file is copied before it is replaced\n", problem.c_str());
+     said = said || !problem.empty();
+     if (!hurry || !problem.empty()) back_up(c, !problem.empty());
+-    return os::replace_file(c.file, c.data.data(), c.data.size());
++    const auto backed = Clock::now();
++    const bool ok = os::replace_file(c.file, image.data(), image.size());
++    const auto end = Clock::now();
++    if (end - start >= std::chrono::milliseconds(20) || !os::env("PS2_CARD_TIMING").empty()) {
++        auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
++        std::fprintf(stderr, "[mc] persistence: check %.2f ms, backup %.2f ms, replace %.2f ms (%s)\n",
++                     ms(checked - start), ms(backed - checked), ms(end - backed), ok ? "ok" : "failed");
++    }
++    return ok;
+ }
+ 
+ // PS2_TEST_CARD_DIRTY=<frame>[,stop][,hold][,crash] is a switch for scripts/test_memcard.py, not for players. At that frame a marker text is
+@@ -888,12 +908,24 @@
+     }
+ }
+ 
+-// Writes the card file if the game changed the card since the last write. In a hurry (Ctrl+C, the console or terminal closing)
+-// the card lock is waited for only a moment; a card command that still holds it is in the middle of changing a page, so then
+-// the file is not written at all and keeps the last whole card.
+-void write_card(bool hurry) {
++// Completion is reported by the caller so callbacks stay on their original thread.
++void card_result(Card &c, bool success) {
++    if (!success) {
++        static bool complained = false;
++        if (!complained) std::fprintf(stderr, "[mc] cannot write %s (the card stays in memory and is tried again)\n", c.file.c_str());
++        complained = true;
++        c.dirty = true;
++        return;
++    }
++    std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
++    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
++}
++
++// One outstanding snapshot per card. A save made during disk I/O starts its own quiet
++// period and never gets cleared by the completion of an older snapshot.
++void write_card(bool hurry, bool periodic = false) {
+     Card &c = g_card;
+-    if (!c.present || !c.dirty || c.file.empty()) return;
++    if (!c.present || c.file.empty()) return;
+     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
+     if (!hurry) hold.lock();
+     else
+@@ -902,28 +934,53 @@
+         std::fprintf(stderr, "[mc] the card is busy, so %s is not written now; it keeps the card written last\n", c.file.c_str());
+         return;
+     }
+-    if (!c.dirty.exchange(false)) return;  // another thread wrote it in the meantime
++#ifndef __EMSCRIPTEN__
++    if (c.writer.valid()) {
++        if (periodic && c.writer.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
++        bool ok = false;
++        try {
++            ok = c.writer.get();
++        } catch (...) {
++            std::fprintf(stderr, "[mc] background write failed\n");
++        }
++        card_result(c, ok);
++        c.pending = false;
++        if (periodic && !ok) return;
++    }
++#endif
++    if (!c.dirty || (periodic && c.quiet < 50)) return;
+     c.quiet = 0;
+-    if (!write_card_file(c, hurry)) {
+-        static bool complained = false;
+-        if (!complained) std::fprintf(stderr, "[mc] cannot write %s (the card stays in memory and is tried again)\n", c.file.c_str());
+-        complained = true;
+-        c.dirty = true;
+-        return;
+-    }
+-    std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
+-    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
+-}
+-
+-}
+-
+-// every frame: the file is written 50 frames after the card was last changed (a game writes it in many small steps)
++#ifndef __EMSCRIPTEN__
++    if (periodic) {
++        try {
++            c.writer = std::async(std::launch::async, [card = &c, image = c.data]() {
++                return write_card_file(*card, image, false);
++            });
++            c.pending = true;
++            c.dirty = false;
++            return;
++        } catch (...) {
++            std::fprintf(stderr, "[mc] cannot start card writer, saving synchronously\n");
++        }
++    }
++#endif
++    const bool ok = write_card_file(c, c.data, hurry);
++    if (ok) c.dirty = false;
++    card_result(c, ok);
++}
++
++}
++
++// Give the game 50 quiet frames to finish a save. Also collect the result on idle frames.
+ void flush_cards() {
+     if (snapshot::speculating()) return;
+     Card &c = g_card;
+     test_hook(c);
+-    if (!c.dirty || c.quiet.fetch_add(1) + 1 < 50) return;
+-    write_card(false);
++    bool due = c.dirty && c.quiet.fetch_add(1) + 1 >= 50;
++#ifndef __EMSCRIPTEN__
++    due = due || c.pending;
++#endif
++    if (due) write_card(false, true);
+ }
+ 
+ // the end of the run (the window was closed, the frame limit was reached, the game stopped, Ctrl+C): the card file is written now
+@@ -949,7 +1006,12 @@
+ // the copy could not be written.
+ int save_card_after_crash(const char **where) {
+     Card &c = g_card;
+-    if (!c.present || !c.dirty || c.crash_file.empty()) return 0;
++    if (!c.present || c.crash_file.empty()) return 0;
++#ifndef __EMSCRIPTEN__
++    if (!c.dirty && !c.pending) return 0;
++#else
++    if (!c.dirty) return 0;
++#endif
+     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
+     for (int i = 0; i < 100 && !hold.try_lock(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+     if (!hold.owns_lock()) return 2;
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -1,3 +1,4 @@
++#include "ps2/wide.hpp"
+ #include "dmac.hpp"
+ #include "dispatch_cache.hpp"
+ #include "gs/gif.hpp"
+@@ -418,6 +419,7 @@
+         return;
+     }
+     crash::test_poll(crash::Thread::Game);
++    wide::tick();
+     // Offline EE cache preparation: capture only explicitly requested frames.
+     // Disabled for normal runs; the filenames retain the frame and address so
+     // a headless preparer can associate each image with the scripted input.
+--- a/scripts/disc.py
++++ b/scripts/disc.py
+@@ -1,8 +1,10 @@
+ import argparse
+ import fnmatch
++import hashlib
+ import os
+ import shutil
+ import struct
++import subprocess
+ import sys
+ import zipfile
+ 
+@@ -24,6 +26,59 @@
+     base = os.path.realpath(destination)
+     target = os.path.realpath(os.path.join(base, path))
+     return os.path.commonpath([base, target]) == base
++
++
++class ChdFile:
++    """A read-only view of the decoded DVD, backed by the native CHD reader."""
++
++    max_read = 4 * 1024 * 1024
++
++    def __init__(self, path):
++        reader = os.environ.get('PS2_DVD_READER')
++        if not reader:
++            raise OSError('DVD CHD input requires PS2_DVD_READER')
++        self.path = path
++        self.pos = 0
++        self.process = subprocess.Popen([reader, path], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
++        try:
++            self.size = int(self.process.stdout.readline(32))
++            if self.size <= 0:
++                raise ValueError('invalid DVD size')
++        except ValueError as error:
++            self.close()
++            raise OSError(f'{path}: could not open DVD CHD') from error
++
++    def seek(self, offset):
++        if offset < 0:
++            raise ValueError('negative DVD seek')
++        self.pos = offset
++
++    def read(self, size):
++        remaining = min(size, self.size - self.pos)
++        data = bytearray()
++        while remaining > 0:
++            count = min(remaining, self.max_read)
++            try:
++                self.process.stdin.write(f'{self.pos} {count}\n'.encode('ascii'))
++                self.process.stdin.flush()
++                chunk = self.process.stdout.read(count)
++                if len(chunk) != count:
++                    raise OSError('short read from DVD reader')
++            except OSError as error:
++                raise OSError(f'{self.path}: cannot decode DVD at byte {self.pos}') from error
++            data.extend(chunk)
++            self.pos += count
++            remaining -= count
++        return data
++
++    def close(self):
++        try:
++            self.process.stdin.close()
++        except BrokenPipeError:
++            pass
++        finally:
++            self.process.stdout.close()
++            self.process.wait()
+ 
+ 
+ class Layer:
+@@ -38,14 +93,22 @@
+ class Image:
+     def __init__(self, path):
+         self.path = path
+-        self.file = open(path, 'rb')
+-        self.size = os.path.getsize(path)
+-        self.layers = [Layer(0, 0, self.pvd(16))]
+-        first = self.layers[0].sectors
+-        for sector in range(first, min(first + 64, self.size // SECTOR)):
+-            if self.read(sector, 1)[:6] == b'\x01CD001':
+-                self.layers.append(Layer(1, sector - 16, self.read(sector, 1)))
+-                break
++        if path.lower().endswith('.chd'):
++            self.file = ChdFile(path)
++            self.size = self.file.size
++        else:
++            self.file = open(path, 'rb')
++            self.size = os.fstat(self.file.fileno()).st_size
++        try:
++            self.layers = [Layer(0, 0, self.pvd(16))]
++            first = self.layers[0].sectors
++            for sector in range(first, min(first + 64, self.size // SECTOR)):
++                if self.read(sector, 1)[:6] == b'\x01CD001':
++                    self.layers.append(Layer(1, sector - 16, self.read(sector, 1)))
++                    break
++        except BaseException:
++            self.file.close()
++            raise
+ 
+     def read(self, sector, count):
+         self.file.seek(sector * SECTOR)
+@@ -244,7 +307,7 @@
+ def main():
+     sys.stdout.reconfigure(newline='\n')
+     parser = argparse.ArgumentParser(description='Read files from PS2 CD and DVD images, including both layers of a DVD9.')
+-    parser.add_argument('command', choices=['info', 'list', 'extract', 'modules', 'iso'])
++    parser.add_argument('command', choices=['info', 'list', 'extract', 'modules', 'iso', 'sha256'])
+     parser.add_argument('image')
+     parser.add_argument('destination', nargs='?')
+     parser.add_argument('patterns', nargs='*', help='paths or globs to extract, everything below --limit if omitted')
+@@ -256,19 +319,31 @@
+             parser.error('iso needs the .iso file to write')
+         to_iso(args.image, args.destination)
+         return
+-    image = Image(args.image)
+-    if args.command == 'info':
+-        info(image)
+-    elif args.command == 'list':
+-        listing(image)
+-    elif args.command == 'modules':
+-        if not args.destination:
+-            parser.error('modules needs a destination folder')
+-        modules(image, args.destination)
+-    else:
+-        if not args.destination:
+-            parser.error('extract needs a destination folder')
+-        extract(image, args.destination, args.patterns, args.limit << 20)
++    try:
++        image = Image(args.image)
++        try:
++            if args.command == 'sha256':
++                image.file.seek(0)
++                digest = hashlib.sha256()
++                for chunk in iter(lambda: image.file.read(4 * 1024 * 1024), b''):
++                    digest.update(chunk)
++                print(digest.hexdigest())
++            elif args.command == 'info':
++                info(image)
++            elif args.command == 'list':
++                listing(image)
++            elif args.command == 'modules':
++                if not args.destination:
++                    parser.error('modules needs a destination folder')
++                modules(image, args.destination)
++            else:
++                if not args.destination:
++                    parser.error('extract needs a destination folder')
++                extract(image, args.destination, args.patterns, args.limit << 20)
++        finally:
++            image.file.close()
++    except OSError as error:
++        sys.exit(f'disc.py: {error}')
+ 
+ 
+ if __name__ == '__main__':
+--- a/scripts/port.sh
++++ b/scripts/port.sh
+@@ -27,7 +27,7 @@
+ 
+ usage() {
+   cat <<'EOF'
+-usage: scripts/port.sh <name> <game.iso | game.bin | game.cue | game.zip | game.7z | game.chd> [options]
++usage: scripts/port.sh <name> <game.iso | game.chd | game.bin | game.cue | game.zip | game.7z> [options]
+ 
+ Turns a PS2 disc image you own into a browser build in build/web-<name> and a
+ native one in build/native-<name>. It reads the boot program named in
+@@ -42,6 +42,8 @@
+   --rounds N         exploring runs at most (default 8)
+   --no-explore       translate and build without running the game
+   --native-only      skip the browser build and the Emscripten SDK it needs
++  --chd-sha256 HASH  verify the decoded DVD before extracting the boot program
++                     (.chd needs --native-only and PS2_LIBCHDR_DIR)
+   --pnach FILE       apply a PCSX2 patch file, repeatable; patches that land in
+                      the executable are translated with it, the rest are
+                      written into memory at boot or every frame
+@@ -60,7 +62,7 @@
+ if ! [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || [[ "$name" == .* ]]; then
+   echo "game name '$name': use letters, digits, . _ and - only, not starting with a dot" >&2; exit 2
+ fi
+-frames=3600; rounds=8; explore=1; web=1; presses=(); pnach=(); wide=()
++frames=3600; rounds=8; explore=1; web=1; presses=(); pnach=(); wide=(); chd_sha256=
+ while [ $# -gt 0 ]; do
+   case "$1" in
+     --frames) frames="$2"; shift ;;
+@@ -68,6 +70,10 @@
+     --rounds) rounds="$2"; shift ;;
+     --no-explore) explore=0 ;;
+     --native-only) web=0 ;;
++    --chd-sha256)
++      chd_sha256="${2:-}"
++      [[ "$chd_sha256" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "--chd-sha256 needs a 64-digit hex digest" >&2; exit 2; }
++      shift ;;
+     --pnach) [ -f "$2" ] || { echo "$2: no such file" >&2; exit 1; }; pnach+=("$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"); shift ;;
+     --pnach-section) pnach=(--section "$2" "${pnach[@]}"); shift ;;
+     --widescreen) wide=(--widescreen) ;;
+@@ -96,7 +102,57 @@
+ native="$ROOT/build/native-$name"
+ tools="$ROOT/build/tools"
+ export EMSDK="${EMSDK:-$ROOT/tools/emsdk}"
+-[ -e "$source_path" ] || [ -e "$game/disc.iso" ] || { echo "$source_path: no such file" >&2; exit 1; }
++chd=0
++chd_flags=()
++case "${source_path,,}" in
++  *.chd)
++    chd=1
++    [ "$web" = 0 ] || { echo "DVD CHD setup requires --native-only" >&2; exit 2; }
++    [ -f "$source_path" ] || { echo "$source_path: no such file" >&2; exit 2; }
++    [ -n "${PS2_LIBCHDR_DIR:-}" ] && [ -f "$PS2_LIBCHDR_DIR/CMakeLists.txt" ] ||
++      { echo "DVD CHD setup requires PS2_LIBCHDR_DIR to name the libchdr source directory" >&2; exit 2; }
++    chd_flags=(-DPS2_LIBCHDR_DIR="$(cd "$PS2_LIBCHDR_DIR" && pwd)")
++    if [ "$windows" = 1 ] && [ -z "${CC:-}" ]; then
++      clang_c=$(command -v clang.exe) || { echo "Set CC to the C compiler paired with the Windows clang++ toolchain" >&2; exit 2; }
++      chd_flags+=(-DCMAKE_C_COMPILER="$clang_c")
++    fi
++    ;;
++  *)
++    [ -z "$chd_sha256" ] || { echo "--chd-sha256 requires a DVD CHD" >&2; exit 2; }
++    [ -e "$source_path" ] || [ -e "$game/disc.iso" ] || { echo "$source_path: no such file" >&2; exit 1; }
++    ;;
++esac
++# An ISO-built runner can also launch a CHD with the same boot executable.
++if [ "$chd" = 0 ] && [ -n "${PS2_LIBCHDR_DIR:-}" ]; then
++  [ -f "$PS2_LIBCHDR_DIR/CMakeLists.txt" ] || { echo "PS2_LIBCHDR_DIR must name the libchdr source directory" >&2; exit 2; }
++  chd_flags=(-DPS2_LIBCHDR_DIR="$(cd "$PS2_LIBCHDR_DIR" && pwd)")
++  if [ "$windows" = 1 ] && [ -z "${CC:-}" ]; then chd_flags+=(-DCMAKE_C_COMPILER="$(command -v clang.exe)"); fi
++fi
++
++ninja_jobs=
++if [ -n "${PS2_JOBS:-}" ]; then
++  case "$PS2_JOBS" in ''|*[!0-9]*|0*) echo "PS2_JOBS=$PS2_JOBS: expected a positive number" >&2; exit 2 ;; esac
++  ninja_jobs="-j$PS2_JOBS"
++fi
++if [ "$chd" = 1 ]; then
++  # The reader builds before any game-specific files exist.
++  . "$here/cxx.sh"
++  reader_build="$ROOT/build/dvd-reader"
++  cmake -S "$ROOT" -B "$reader_build" -G Ninja -DCMAKE_BUILD_TYPE=Release "${cxx_flags[@]}" "${chd_flags[@]}" > /dev/null
++  ninja -C "$reader_build" ${ninja_jobs:-} ps2dvdread
++  if [ "$windows" = 1 ]; then
++    PS2_DVD_READER="$(cd "$reader_build" && pwd -W)/ps2dvdread.exe"
++  else
++    PS2_DVD_READER="$reader_build/ps2dvdread"
++  fi
++  export PS2_DVD_READER
++  [ "${PS2_PORT_DVD_READER_ONLY:-0}" != 1 ] || exit 0
++  if [ -n "$chd_sha256" ]; then
++    actual=$("${py[@]}" -I "$here/disc.py" sha256 "$source_path") || exit 2
++    [ "$actual" = "${chd_sha256,,}" ] || { echo "$source_path: decoded DVD SHA-256 is $actual, expected ${chd_sha256,,}" >&2; exit 2; }
++    echo "Verified decoded DVD SHA-256 $actual"
++  fi
++fi
+ 
+ . "$here/configure.sh"
+ 
+@@ -149,7 +205,12 @@
+ 
+ echo "== [1/6] disc"
+ iso="$game/disc.iso"
+-if [ -e "$iso" ]; then
++if [ "$chd" = 1 ]; then
++  if [ "$windows" = 0 ]; then dir=$(cd "$(dirname "$source_path")" && pwd); else dir=$(cd "$(dirname "$source_path")" && pwd -W); fi
++  iso="$dir/$(basename "$source_path")"
++elif [ "${PS2_PORT_DIRECT_ISO:-0}" = 1 ] && [[ "${source_path,,}" == *.iso ]]; then
++  iso="$source_path"
++elif [ -e "$iso" ]; then
+   echo "already in place"
+ else
+   case "${source_path,,}" in
+@@ -285,11 +346,6 @@
+ touch "$game/entries.txt"
+ translate
+ 
+-ninja_jobs=
+-if [ -n "${PS2_JOBS:-}" ]; then
+-  case "$PS2_JOBS" in ''|*[!0-9]*|0*) echo "PS2_JOBS=$PS2_JOBS: expected a positive number" >&2; exit 2 ;; esac
+-  ninja_jobs="-j$PS2_JOBS"
+-fi
+ . "$here/runtime.sh"
+ . "$here/build_units.sh"
+ 
+@@ -297,6 +353,7 @@
+ # compiled once for all games (scripts/runtime.sh); PS2_GS_PCSX2=0 leaves it out.
+ build_native() {
+   . "$here/cxx.sh"
++  cxx_flags+=("${chd_flags[@]}")
+   shared_runtime
+   shared_renderer
+   build_runner || { renderer_drop "$native" && build_runner; } || exit 1

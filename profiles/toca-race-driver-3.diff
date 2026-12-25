@@ -1,0 +1,2752 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -15,6 +15,8 @@
+ 
+ set(PS2_GENERATED "" CACHE PATH "Folder with the C++ generated for a game")
+ set(PS2_RUNTIME_LIB "" CACHE FILEPATH "libps2runtime.a built earlier from this source tree (scripts/runtime.sh); a game links it instead of compiling the runtime again")
++set(PS2_LIBCHDR_DIR "" CACHE PATH "Optional libchdr source directory for native DVD CHD support")
++option(PS2_EMBED_COMPILER_PATH "Use the build compiler path as a live compiler fallback" ON)
+ 
+ # ps2run.exe with no DLL next to it (SDL2 and winpthread linked in): the single-file pack (scripts/extract_disc.py bundle). The normal Windows build
+ # keeps SDL2.dll beside the program.
+@@ -180,7 +182,7 @@
+         # (runtime/src/ee_live.cpp, docs/ee-live.md): the translator is the one of the eerecomp tool, and the headers its output includes
+         # are embedded in the runner as well.
+         target_sources(ps2runtime PRIVATE recomp/eerecomp_gen.cpp recomp/codegen.cpp recomp/analysis.cpp recomp/elf.cpp recomp/snr2.cpp)
+-        foreach(entry "cpu:Cpu" "fpu:Fpu" "vu:Vu" "vu_ops:VuOps" "memory:Memory" "mmi:Mmi" "generated:Generated" "ee_live_abi:EeLiveAbi")
++        foreach(entry "cpu:Cpu" "fpu:Fpu" "vu:Vu" "vu_ops:VuOps" "memory:Memory" "mmi:Mmi" "generated:Generated" "ee_live_abi:EeLiveAbi" "wide:Wide")
+             string(REPLACE ":" ";" pair "${entry}")
+             list(GET pair 0 hdr)
+             list(GET pair 1 sym)
+@@ -190,14 +192,35 @@
+                 DEPENDS runtime/include/ps2/${hdr}.hpp cmake/embed.cmake VERBATIM)
+             target_sources(ps2runtime PRIVATE "${live_hdr}")
+         endforeach()
+-        # the compiler this runner was built with is the last place vu_live.cpp looks for one
+-        set_property(SOURCE runtime/src/live_build.cpp APPEND PROPERTY COMPILE_DEFINITIONS "PS2_LIVE_DEFAULT_CXX=\"${CMAKE_CXX_COMPILER}\"")
++        if(PS2_EMBED_COMPILER_PATH)
++            # The build compiler is a fallback when developer tools are still available.
++            set_property(SOURCE runtime/src/live_build.cpp APPEND PROPERTY COMPILE_DEFINITIONS "PS2_LIVE_DEFAULT_CXX=\"${CMAKE_CXX_COMPILER}\"")
++        endif()
+     endif()
+ endif()
+ if(NOT WIN32 AND NOT EMSCRIPTEN)
+     target_link_libraries(ps2runtime ${PS2_API} ${CMAKE_DL_LIBS})  # vu_live.cpp loads libraries with dlopen
+ endif()
+ target_include_directories(ps2runtime ${PS2_API} "${CMAKE_CURRENT_SOURCE_DIR}/runtime/include")
++if(NOT EMSCRIPTEN)
++    add_executable(ps2dvdread EXCLUDE_FROM_ALL host/dvd_read.cpp)
++    target_include_directories(ps2dvdread PRIVATE runtime/include runtime/src)
++    if(WIN32)
++        target_link_options(ps2dvdread PRIVATE -municode)
++    endif()
++endif()
++if(PS2_LIBCHDR_DIR AND NOT EMSCRIPTEN)
++    enable_language(C)
++    add_subdirectory("${PS2_LIBCHDR_DIR}" libchdr EXCLUDE_FROM_ALL)
++    target_link_libraries(ps2dvdread PRIVATE chdr-static)
++    target_compile_definitions(ps2dvdread PRIVATE PS2_DVD_CHD)
++    if(PS2_PREBUILT)
++        target_link_libraries(ps2runtime INTERFACE "$<LINK_ONLY:chdr-static>")
++    else()
++        target_link_libraries(ps2runtime PRIVATE chdr-static)
++        set_property(SOURCE runtime/src/disc.cpp APPEND PROPERTY COMPILE_DEFINITIONS PS2_DVD_CHD)
++    endif()
++endif()
+ 
+ if(NOT EMSCRIPTEN)
+     # Rewritten EE instructions after FlushCache/iFlushCache, no game needed.
+@@ -1111,6 +1134,9 @@
+ 
+     add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
+     target_link_libraries(ps2run PRIVATE ps2game ps2runtime)
++    if(PS2_LIBCHDR_DIR)
++        set_property(SOURCE host/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS PS2_DVD_CHD)
++    endif()
+     if(PS2_GS_PCSX2)
+         ps2_link_pcsx2_gs(ps2run)
+         target_compile_definitions(ps2run PRIVATE PS2_GS_PCSX2)  # host/main.cpp offers it to the runtime; PS2_GS=pcsx2 takes it
+--- /dev/null
++++ b/host/dvd_read.cpp
+@@ -0,0 +1,64 @@
++#include "toca_dvd_directory.hpp"
++#ifdef PS2_DVD_CHD
++#include "dvd_chd.hpp"
++#endif
++
++#ifdef _WIN32
++#include <fcntl.h>
++#endif
++
++namespace {
++
++constexpr std::size_t kReadLimit = 4 * 1024 * 1024;
++
++// Setup reads from one open image. The first line is the decoded size. Each
++// request is a byte offset and count, followed by exactly that many bytes.
++template <class Dvd>
++int serve_image(const std::string &path) {
++    Dvd dvd;
++    if (!dvd.open(path)) return 2;
++    if (std::printf("%llu\n", static_cast<unsigned long long>(dvd.size())) < 0 ||
++        std::fflush(stdout) != 0) return 2;
++
++    std::vector<std::uint8_t> buffer(kReadLimit);
++    char line[96];
++    while (std::fgets(line, sizeof line, stdin)) {
++        unsigned long long offset = 0;
++        unsigned long long count = 0;
++        char trailing;
++        if (std::sscanf(line, "%llu %llu %c", &offset, &count, &trailing) != 2 ||
++            count == 0 || count > kReadLimit || offset > dvd.size() || count > dvd.size() - offset) return 2;
++        const auto size = static_cast<std::size_t>(count);
++        if (dvd.read(offset, buffer.data(), size) != size) {
++            std::fprintf(stderr, "[disc] %s: cannot read DVD data at byte %llu\n", path.c_str(), offset);
++            return 2;
++        }
++        if (std::fwrite(buffer.data(), 1, size, stdout) != size || std::fflush(stdout) != 0) return 2;
++    }
++    return std::ferror(stdin) ? 2 : 0;
++}
++
++int serve(const std::string &path) {
++    std::error_code error;
++    if (std::filesystem::is_directory(ps2::os::path(path), error))
++        return serve_image<ps2::disc::TocaDvdDirectory>(path);
++#ifdef PS2_DVD_CHD
++    return serve_image<ps2::disc::DvdChd>(path);
++#else
++    std::fprintf(stderr, "[disc] This reader was built without DVD CHD support.\n");
++    return 3;
++#endif
++}
++
++}
++
++#ifdef _WIN32
++int wmain(int argc, wchar_t **argv) {
++    if (argc != 2 || _setmode(_fileno(stdout), _O_BINARY) == -1) return 2;
++    return serve(ps2::os::utf8(argv[1]));
++}
++#else
++int main(int argc, char **argv) {
++    return argc == 2 ? serve(argv[1]) : 2;
++}
++#endif
+--- a/host/main.cpp
++++ b/host/main.cpp
+@@ -782,6 +782,21 @@
+         argv = utf8_argv.data();
+     }
+ #endif
++    const std::string_view command = argc > 1 ? argv[1] : "";
++    if (command == "--decode-dvd-folder" || command == "--decode-dvd-chd") {
++        if (argc != 3) return 2;
++#ifdef _WIN32
++        if (_setmode(_fileno(stdout), _O_BINARY) == -1) return 2;
++#endif
++        if (command == "--decode-dvd-folder")
++            return ps2::disc::write_dvd_folder(argv[2], stdout) ? 0 : 2;
++#ifdef PS2_DVD_CHD
++        return ps2::disc::write_dvd_chd(argv[2], stdout) ? 0 : 2;
++#else
++        std::fprintf(stderr, "[disc] This runner was built without DVD CHD support.\n");
++        return 3;
++#endif
++    }
+     // A game packed into this very file (tools/ps2_disc_toolkit bundle) starts with no program: the disc comes from
+     // the file itself and the saves go beside it. Any option after the name still works (--frames, --window, ...).
+     ps2::disc::SelfBundleInfo bundle_info;
+--- a/host/wheel.hpp
++++ b/host/wheel.hpp
+@@ -192,7 +192,7 @@
+     if (window) SDL_SetWindowTitle(window, title().c_str());
+     return true;
+ }
+-inline void read(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &brake, std::uint8_t &gas) {
++inline void read(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &brake, std::uint8_t &gas, std::uint16_t *keys = nullptr) {
+     if (!ready || step >= 0 || !connected()) { armed = false; return; }
+     auto axis = [](int i) {
+         const auto &b = active.map[i];
+@@ -212,6 +212,12 @@
+         if (auto *d = find(b); d && b.index < SDL_JoystickNumButtons(d->handle) &&
+             SDL_JoystickGetButton(d->handle, b.index)) pressed |= 1u << bits[i-4];
+     }
++    if (keys) {
++        *keys = pressed;
++        auto *device = find(active.map[0]);
++        if (device && SDL_JoystickNumHats(device->handle) > 0)
++            *keys |= (SDL_JoystickGetHat(device->handle, 0) & 15) << 4;
++    }
+     if (throttle && !(pressed & 0x4000)) { gas = throttle; pressed |= 0x4000; }
+     if (stop && !(pressed & 0x8000)) { brake = stop; pressed |= 0x8000; }
+ }
+--- a/host/wheel_force.hpp
++++ b/host/wheel_force.hpp
+@@ -115,13 +115,13 @@
+     }
+     return true;
+ }
+-inline void poll(SDL_Window *w, bool blocked, std::uint16_t pressed, int lx, int gas, int brake) {
++inline void poll(SDL_Window *w, bool blocked, std::uint16_t pressed, int lx, int gas, int brake, std::uint16_t keys = 0) {
+     if (!usb::enabled())
+         return;
+     if (blocked || !focused(w))
+         return stop();
+     const int x = lx > 128 ? 511 + (lx - 128) * 512 / 127 : lx * 511 / 128;
+-    usb::input = usb::axes(x, (pressed & 0x4000) ? gas : 0, (pressed & 0x8000) ? brake : 0);
++    usb::input = usb::axes(x, (pressed & 0x4000) ? gas : 0, (pressed & 0x8000) ? brake : 0) | usb::buttons(keys);
+     if (pressed & 8)
+         motor.close();
+     motor.drive(usb::millis());
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -2,6 +2,7 @@
+ #include "big_stack_thread.hpp"
+ #include "stick_map.hpp"
+ 
++#include "ps2/wide.hpp"
+ #include "ps2/system.hpp"
+ 
+ #ifdef _WIN32
+@@ -235,6 +236,16 @@
+ }
+ 
+ bool create_renderer() {
++    // Keep GS rendering on the GPU. Only the last copy to the window uses SDL.
++    if (ps2::os::env("PS2_TOCA_SDL_PRESENT") == "1") {
++        g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_SOFTWARE);
++        if (!g_renderer) {
++            std::fprintf(stderr, "[window] SDL software presentation unavailable: %s\n", SDL_GetError());
++            return false;
++        }
++        std::fprintf(stderr, "[window] SDL software presentation enabled\n");
++        return true;
++    }
+     g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_ACCELERATED);
+     if (!g_renderer) g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_SOFTWARE);
+     if (!g_renderer) {
+@@ -253,7 +264,7 @@
+ #endif
+ 
+ bool attach_gpu() {
+-    if (std::getenv("PS2_SDL_RENDERER")) return false;
++    if (std::getenv("PS2_SDL_RENDERER") || ps2::os::env("PS2_TOCA_SDL_PRESENT") == "1") return false;
+     SDL_SysWMinfo info;
+     SDL_VERSION(&info.version);
+     if (!SDL_GetWindowWMInfo(g_window, &info)) return false;
+@@ -1081,17 +1092,25 @@
+         stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
+         stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
+     }
+-    if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
++    const bool usbWheel = port == 0 && ps2::wheel_usb::enabled();
++    std::uint16_t wheelPressed = 0, wheelKeys = 0;
++    std::uint8_t steering = 128, brake = 0, gas = 0;
++    if (usbWheel)
++        wheel::read(wheelPressed, steering, brake, gas, &wheelKeys);
++    else if (port == 0 && wheel::enabled())
++        wheel::read(pressed, lx, l2, r2);
+     if (g_menu.is_open() || wheel::step >= 0) g_block_input[port] = true;
+     if (g_block_input[port]) {
+-        if (!pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
++        if (!pressed && !wheelPressed && !wheelKeys) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
+         pressed = 0;
+         lx = ly = rx = ry = 0x80;
+         l2 = r2 = 0xFF;
+     } else {
+         rumble(port);  // while the game waits its rumble is not sent again, so it stops after 200 ms
+     }
+-    if (port == 0) wheel_force::poll(g_window, g_menu.is_open() || g_block_input[port], pressed, lx, r2, l2);
++    if (usbWheel)
++        wheel_force::poll(g_window, g_menu.is_open() || g_block_input[port],
++                          wheelPressed | (pressed & 8), steering, gas, brake, wheelKeys | (pressed & 0xf0));
+     static std::uint64_t last[4] = {~0ull, ~0ull, ~0ull, ~0ull};
+     const std::uint64_t state = pressed | (static_cast<std::uint64_t>(rx) << 16) | (static_cast<std::uint64_t>(ry) << 24) | (static_cast<std::uint64_t>(lx) << 32) |
+                                 (static_cast<std::uint64_t>(ly) << 40) | (static_cast<std::uint64_t>(l2) << 48) | (static_cast<std::uint64_t>(r2) << 56);
+@@ -2023,6 +2042,8 @@
+             else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
+             else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
+         }
++        if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
++            ps2::wide::resize(e.window.data1, e.window.data2);
+         if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
+             int w = 0, h = 0;
+             SDL_GetWindowSizeInPixels(g_window, &w, &h);
+@@ -2095,6 +2116,12 @@
+         SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w) * (tex_wide ? 9 : 3) / (tex_wide ? 16 : 4));
+         g_tex_w = w;
+         g_tex_h = h;
++    }
++    if (ps2::wide::enabled()) {
++        int lw, lh;
++        SDL_RenderGetLogicalSize(g_renderer, &lw, &lh);
++        const int height = static_cast<int>(w / ps2::wide::aspect(false) + 0.5f);
++        if (lw != static_cast<int>(w) || lh != height) SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), height);
+     }
+     SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
+     SDL_RenderClear(g_renderer);
+@@ -2808,6 +2835,7 @@
+     if (g_window) {
+         int actual_w = 0, actual_h = 0;
+         SDL_GetWindowSize(g_window, &actual_w, &actual_h);
++        ps2::wide::resize(actual_w, actual_h);
+         std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
+                      fullscreen ? "desktop fullscreen" : "windowed");
+     }
+--- a/recomp/codegen.cpp
++++ b/recomp/codegen.cpp
+@@ -1421,7 +1421,20 @@
+         case Lw: if (rt) line(std::format("set32(c.r[{}], ld32({}));", rt, address(i))); else line(std::format("(void)ld32({});", address(i))); break;
+         case Lwu: if (rt) line(std::format("c.r[{}].d[0] = ld32({});", rt, address(i))); else line(std::format("(void)ld32({});", address(i))); break;
+         case Ld: if (rt) line(std::format("c.r[{}].d[0] = ld64({});", rt, address(i))); else line(std::format("(void)ld64({});", address(i))); break;
+-        case Lwc1: line(std::format("{} = ld32({});", f(i.ft()), address(i))); break;
++        case Lwc1: {
++            // The course and the cars each have a separate horizontal scale.
++            // Ignore relocated data addresses, but verify the surrounding math.
++            const auto word = [&](int n) { return image_.word(i.pc + n * 4).value_or(0u); };
++            const bool horizontal = !relocatable_ && (
++                ((word(0) >> 16) == 0xc463 && word(-1) == 0x46002103u &&
++                 word(1) == 0x3c014000u &&
++                 (word(2) == 0x44813800u || word(2) == 0x44813000u) && word(3) == 0x46000847u) ||
++                ((word(0) >> 16) == 0xc441 && word(-2) == 0x44811800u && word(1) == 0 &&
++                 word(2) == 0 && word(3) == 0x46040003u && word(4) == 0x3c0140fcu));
++            if (horizontal) line(std::format("{} = wide::projection(ld32({}));", f(i.ft()), address(i)));
++            else line(std::format("{} = ld32({});", f(i.ft()), address(i)));
++            break;
++        }
+         case Lqc2:
+             if (i.ft()) line(std::format("ld128({} & ~15u, {});", address(i), vf(i.ft())));
+             else line(std::format("{{ Reg128 scratch; ld128({} & ~15u, scratch); }}", address(i)));
+@@ -1757,7 +1770,7 @@
+     // A live library (options.live_stamp, runtime/src/ee_live.cpp) is compiled against the live variant of the runtime headers: the
+     // runner's functions are reached through a table (ps2/ee_live_abi.hpp), defined once in table.cpp.
+     const bool live = options.live_stamp != 0;
+-    header << "#pragma once\n\n" << (live ? "#define PS2_LIVE_EE 1\n" : "") << "#include \"ps2/generated.hpp\"\n\nnamespace gen {\n";
++    header << "#pragma once\n\n" << (live ? "#define PS2_LIVE_EE 1\n" : "") << "#include \"ps2/generated.hpp\"\n#include \"ps2/wide.hpp\"\n\nnamespace gen {\n";
+     if (live) table << "#define PS2_LIVE_EE 1\n#define PS2_LIVE_EE_DEFINE 1\n#include \"ps2/ee_live_abi.hpp\"\n";
+     table << "#include \"units.hpp\"\n\nnamespace gen {\n\n";
+     std::size_t written = 0, main_units = 0, module_count = 0;
+--- /dev/null
++++ b/reference.diff
+@@ -0,0 +1,1093 @@
++--- /dev/null
+++++ b/games/toca-slus-21182-b79e760bb20d0c83b85e6b5250228f2d/entries.txt
++@@ -0,0 +1 @@
+++0x00240228
++--- a/host/main.cpp
+++++ b/host/main.cpp
++@@ -124,7 +124,8 @@
++                  "              [--trace-iop] [--trace-iop-hle] [--frames-dir dir] [--frame-every n] [--frame-at n]...\n"
++                  "              [--press frame:button[+button][:frames]]... [--window] [--fullscreen]\n"
++                  "              [--save-state frame:file] [--load-state file|newest] [--quick-dir dir] [--widescreen] [--widescreen-patches file] [--patches file]\n"
++-                 "              [--record file] [--no-record] [--replay file [--replay-continue]] [--rtc seconds] [--game-dir dir]\n");
+++                 "              [--record file] [--no-record] [--replay file [--replay-continue]] [--rtc seconds] [--game-dir dir]\n"
+++                 "              [--road-america dir] [--dtm-mod dir]\n");
++     return 2;
++ }
++ 
++@@ -883,7 +884,7 @@
++ #endif
++     std::vector<std::string> args{from_disc ? std::string() : std::string(argv[1])};
++     [[maybe_unused]] bool window = false, fullscreen = false;
++-    std::string load_path, given_game_dir;
+++    std::string load_path, given_game_dir, road_america_directory, dtm_mod_directory;
++     bool no_record = false, patches_given = false;
++     ps2::g_options.disc_program = from_disc;
++     for (int i = 0; i < argc; ++i) {
++@@ -925,6 +926,8 @@
++         else if (a == "--trace-threads") ps2::g_options.trace_threads = true;
++         else if (a == "--disc" && i + 1 < argc) ps2::g_options.disc_path = argv[++i];
++         else if (a == "--game-dir" && i + 1 < argc) given_game_dir = argv[++i];
+++        else if (a == "--road-america" && i + 1 < argc) road_america_directory = argv[++i];
+++        else if (a == "--dtm-mod" && i + 1 < argc) dtm_mod_directory = argv[++i];
++         else if (a == "--memcard" && i + 1 < argc) ps2::g_options.memcard_path = argv[++i];
++         else if (a == "--trace-iop") ps2::g_options.trace_iop_modules = true;
++         else if (a == "--trace-iop-hle") ps2::g_options.trace_iop_hle = true;
++@@ -972,6 +975,9 @@
++         std::unique(ps2::g_options.frame_capture_frames.begin(), ps2::g_options.frame_capture_frames.end()),
++         ps2::g_options.frame_capture_frames.end());
++ 
+++    if ((!road_america_directory.empty() || !dtm_mod_directory.empty()) && !from_disc) return usage();
+++    ps2::disc::set_road_america_directory(road_america_directory);
+++    ps2::disc::set_dtm_mod_directory(dtm_mod_directory);
++     std::string program_location = program;
++     if (from_disc) {
++         if (ps2::g_options.disc_path.empty()) return usage();
++--- a/recomp/codegen.cpp
+++++ b/recomp/codegen.cpp
++@@ -320,7 +320,15 @@
++         prepare_unit_soft_spans(end);
++ 
++         std::ostringstream head;
++-        head << "#include \"units.hpp\"\n\nnamespace gen {\n\nusing namespace ps2;\n\n";
+++        const bool asset_hooks = !relocatable_ && !options_.live_stamp &&
+++            ((base_ <= 0x001EC1FCu && 0x001EC1E0u < end) ||
+++             (base_ <= 0x002568E4u && 0x002568E4u < end) ||
+++             (base_ <= 0x002566E0u && 0x002566E0u < end) ||
+++             (base_ <= 0x00389084u && 0x00388F98u < end) ||
+++             (base_ <= 0x0037C528u && 0x0037C528u < end));
+++        head << "#include \"units.hpp\"\n";
+++        if (asset_hooks) head << "#include \"ps2/disc.hpp\"\n";
+++        head << "\nnamespace gen {\n\nusing namespace ps2;\n\n";
++         head << "const std::uint16_t " << table_name(u) << "[" << (layout_.size() / 4) << "] = {";
++         std::vector<std::uint16_t> dense(layout_.size() / 4, 0);
++         for (const auto &[a, id] : ids_[u]) dense[(a - base_) >> 2] = id;
++@@ -369,6 +377,35 @@
++             }
++             if (options_.probes.count(a)) line(std::format("probe(c, {});", pc(a)));
++             const Insn i = at(a);
+++            if (asset_hooks) {
+++                // Keep the legacy loops initialized by the car configuration for the imported DB5.
+++                if (a == 0x0037C528u && i.word == 0x27bdb540u)
+++                    line("if (disc::dtm_variant_uses_legacy_sound(ld32(0x005726c8u) + 0x140u)) "
+++                         "{ set32(c.r[2], 0u); c.pc = c.r[31].w[0]; return; }");
+++                if (a == 0x002566E0u && i.word == 0x27bdffb0u)
+++                    line("if (disc::dtm_variant_record(c.r[4].w[0], c.r[5].w[0])) "
+++                         "{ set32(c.r[2], 1u); c.pc = c.r[31].w[0]; return; }");
+++                // The replay director opens this file outside the track JPAK lookup.
+++                if (a == 0x001EC1E0u && i.word == 0x03a0202du) {
+++                    line("st32(c.r[29].w[0] + 276u, 0u);");
+++                    line("if (const auto size = disc::replay_camera_size(c.r[29].w[0])) { "
+++                         "st32(c.r[29].w[0] + 276u, size); set32(c.r[4], size + 1u); set32(c.r[5], 64u); "
+++                         "c.r[31].sd[0] = 0x001EC1FC; c.budget -= 7; call(c, 0x003F78B0u, depth + 1u); "
+++                         "if (c.pc != 0x001EC1FCu) return; goto L_001EC1FC; }");
+++                }
+++                if (a == 0x001EC1FCu && i.word == 0x12200002u)
+++                    line("if (const auto size = ld32(c.r[29].w[0] + 276u)) { "
+++                         "const bool loaded = disc::copy_replay_camera(c.r[29].w[0], c.r[2].w[0], size); "
+++                         "set32(c.r[16], loaded ? c.r[2].w[0] : 0u); "
+++                         "st32(c.r[29].w[0] + 272u, loaded ? size : 0u); }");
+++                if (a == 0x002568E4u && i.word == 0x27a50080u)
+++                    line("disc::road_america_path(c.r[29].w[0]);");
+++                if (a == 0x00388F98u && i.word == 0x27bdffd0u)
+++                    line("if (disc::road_america_enabled()) { set32(c.r[29], c.r[29].w[0] - 128u); "
+++                         "set32(c.r[5], disc::road_america_member(c.r[5].w[0], c.r[29].w[0])); }");
+++                if (a == 0x00389084u && i.word == 0x03e00008u && at(a + 4).word == 0x27bd0030u)
+++                    line("if (disc::road_america_enabled()) set32(c.r[29], c.r[29].w[0] + 128u);");
+++            }
++             const Flow fl = flow(i.op);
++             if (fl != Flow::None) refuse(i, false);
++             if (fl == Flow::None) {
++--- a/runtime/include/ps2/disc.hpp
+++++ b/runtime/include/ps2/disc.hpp
++@@ -1,6 +1,7 @@
++ #pragma once
++ 
++ #include <cstddef>
+++#include <cstdio>
++ #include <cstdio>
++ #include <cstdint>
++ #include <functional>
++@@ -26,10 +27,25 @@
++ #ifdef PS2_DVD_CHD
++ bool write_dvd_chd(const std::string &path, std::FILE *output);
++ #endif
+++bool write_dvd_folder(const std::string &path, std::FILE *output);
+++#ifdef PS2_DVD_CHD
+++bool write_dvd_chd(const std::string &path, std::FILE *output);
+++#endif
++ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe = {});
++ bool is_open();
++ bool read(std::uint32_t sector, std::uint32_t count, void *out);
++ bool ready(std::uint32_t sector, std::uint32_t count);
+++// Resource lookup hooks for the supported TOCA Race Driver 3 disc.
+++void set_road_america_directory(const std::string &folder);
+++void set_dtm_mod_directory(const std::string &folder);
+++bool road_america_enabled();
+++void road_america_path(std::uint32_t address);
+++bool dtm_variant_uses_legacy_sound(std::uint32_t mechanics_name);
+++void update_cockpit_instruments(std::uint64_t frame);
+++bool dtm_variant_record(std::uint32_t filename, std::uint32_t record);
+++std::uint32_t road_america_member(std::uint32_t address, std::uint32_t scratch);
+++std::uint32_t replay_camera_size(std::uint32_t name);
+++bool copy_replay_camera(std::uint32_t name, std::uint32_t buffer, std::uint32_t size);
++ // Sectors read since the start: the picture pace reads it once a refresh to see that the game is loading. Not part of a
++ // save state.
++ std::uint64_t sectors_read();
++--- a/runtime/src/disc.cpp
+++++ b/runtime/src/disc.cpp
++@@ -5,6 +5,7 @@
++ #include "ps2/disc.hpp"
++ #include "ps2/disc_bundle.hpp"
++ #include "ps2/hitch.hpp"
+++#include "ps2/memory.hpp"
++ #include "ps2/os.hpp"
++ #include "disc_folder.hpp"
++ #include "load_stats.hpp"
++@@ -12,10 +13,15 @@
++ 
++ #include <algorithm>
++ #include <atomic>
+++#include <array>
+++#include <atomic>
+++#include <bit>
++ #include <cctype>
+++#include <cmath>
++ #include <cstdio>
++ #include <cstring>
++ #include <map>
+++#include <span>
++ #include <set>
++ #include <string_view>
++ 
++@@ -48,6 +54,654 @@
++     return s;
++ }
++ 
+++struct RoadAmericaMember {
+++    const char *name;
+++    std::uint32_t sector;
+++    std::size_t bytes;
+++    const char *magic;
+++    std::uint32_t entries;
+++};
+++
+++constexpr std::array road_america_members{
+++    RoadAmericaMember{"tracks.big", 80673, 0x4800, "BIGF", 81},
+++    RoadAmericaMember{"events.big", 81008, 0x1fe800, "BIGF", 204},
+++    RoadAmericaMember{"TRACK.JPK", 516992, 1378240, "JPAK", 44},
+++    RoadAmericaMember{"DMA1.JPK", 519440, 3590336, "JPAK", 14},
+++};
+++
+++constexpr std::array road_america_rain_members{
+++    RoadAmericaMember{"TRACK.JPK", 510880, 1363456, "JPAK", 44},
+++    RoadAmericaMember{"DMA1.JPK", 513312, 3568768, "JPAK", 14},
+++};
+++
+++constexpr std::array imported_track_ids{"TQA1", "TQA2", "TQA3", "TQA4", "TQA5"};
+++constexpr unsigned road_america_rain = imported_track_ids.size() + 1;
+++constexpr std::array imported_track_folders{"", "tqa2", "tqa3", "tqa4", "tqa5"};
+++
+++constexpr std::uint32_t clio_track_select_sector = 130160;
+++constexpr std::size_t clio_track_select_bytes = 504061;
+++
+++struct RoadAmerica {
+++    std::uint32_t archive_sector = 0;
+++    unsigned courses = 1;
+++    std::array<std::vector<std::uint8_t>, 2> catalogs;
+++    std::vector<std::uint8_t> clio_track_select;
+++    std::array<std::array<std::vector<std::uint8_t>, 2>, imported_track_ids.size()> packages;
+++    std::array<std::vector<std::uint8_t>, road_america_rain_members.size()> rain;
+++    std::array<std::vector<std::uint8_t>, imported_track_ids.size()> replay_cameras;
+++    std::vector<std::uint8_t> rain_replay_camera;
+++    // One selection per reference resource. Zero keeps the stock Oschersleben read.
+++    std::array<std::atomic_uint, 2> selected{};
+++};
+++
+++std::unique_ptr<RoadAmerica> g_road_america;
+++std::string g_road_america_directory;
+++
+++bool load_track_overlay(const std::filesystem::path &folder, const RoadAmericaMember &member,
+++                        std::vector<std::uint8_t> &data) {
+++    const auto filename = os::utf8(folder / member.name);
+++    std::FILE *file = os::open(filename, "rb");
+++    if (!file) {
+++        std::fprintf(stderr, "[road-america] could not open %s\n", filename.c_str());
+++        return false;
+++    }
+++    data.resize(member.bytes);
+++    const auto size = std::fread(data.data(), 1, data.size(), file);
+++    const bool complete = std::fgetc(file) == EOF && !std::ferror(file);
+++    std::fclose(file);
+++    const bool catalog = std::string_view(member.magic) == "BIGF";
+++    const auto count = u32(data.data() + (catalog ? 4 : 8));
+++    if (size != data.size() || !complete || std::memcmp(data.data(), member.magic, 4) != 0 ||
+++        (count != member.entries && !(member.sector == road_america_members[0].sector &&
+++                                      count >= 83 && count <= 80 + imported_track_ids.size()))) {
+++        std::fprintf(stderr, "[road-america] invalid add-on member %s\n", filename.c_str());
+++        return false;
+++    }
+++    return true;
+++}
+++
+++bool load_replay_camera(const std::filesystem::path &folder, std::vector<std::uint8_t> &data) {
+++    const auto path = folder / "replay-cameras.ini";
+++    std::error_code error;
+++    if (!std::filesystem::exists(path, error)) return !error;
+++    const auto size = std::filesystem::file_size(path, error);
+++    if (error || !size || size > 65536u) return false;
+++    const auto filename = os::utf8(path);
+++    auto *file = os::open(filename, "rb");
+++    if (!file) return false;
+++    data.resize(static_cast<std::size_t>(size));
+++    const bool complete = std::fread(data.data(), 1, data.size(), file) == data.size() &&
+++                          std::fgetc(file) == EOF && !std::ferror(file);
+++    std::fclose(file);
+++    return complete;
+++}
+++
+++bool prepare_road_america() {
+++    const auto &folder = g_road_america_directory;
+++    if (folder.empty()) return true;
+++    const auto archive = find("RDH_1.HUG");
+++    if (!find("SLUS_211.82") || !archive || archive->size != 1546352640u) {
+++        std::fprintf(stderr, "[road-america] the add-on requires SLUS-21182 v1.02\n");
+++        return false;
+++    }
+++    auto mod = std::make_unique<RoadAmerica>();
+++    mod->archive_sector = archive->sector;
+++    const auto root = os::path(folder);
+++    for (std::size_t i = 0; i < mod->catalogs.size(); ++i) {
+++        if (!load_track_overlay(root, road_america_members[i], mod->catalogs[i])) return false;
+++    }
+++    mod->courses = u32(mod->catalogs[0].data() + 4) - 80;
+++    for (unsigned course = 0; course < mod->courses; ++course) {
+++        const auto resources = course == 0 ? root : root / imported_track_folders[course];
+++        if (!load_replay_camera(resources, mod->replay_cameras[course])) {
+++            std::fprintf(stderr, "[road-america] invalid replay camera file for %s\n", imported_track_ids[course]);
+++            return false;
+++        }
+++        for (std::size_t i = 0; i < mod->packages[course].size(); ++i) {
+++            if (!load_track_overlay(resources, road_america_members[i + 2], mod->packages[course][i])) return false;
+++        }
+++    }
+++    std::error_code error;
+++    const auto selector_path = root / "TS_RCCUF.LZS";
+++    const bool has_selector = std::filesystem::exists(selector_path, error);
+++    if (error) {
+++        std::fprintf(stderr, "[road-america] could not check the Clio Cup selector atlas\n");
+++        return false;
+++    }
+++    if (has_selector) {
+++        const auto filename = os::utf8(selector_path);
+++        auto *file = os::open(filename, "rb");
+++        if (!file) {
+++            std::fprintf(stderr, "[road-america] could not open %s\n", filename.c_str());
+++            return false;
+++        }
+++        auto &data = mod->clio_track_select;
+++        data.resize(clio_track_select_bytes);
+++        const auto size = std::fread(data.data(), 1, data.size(), file);
+++        const bool complete = std::fgetc(file) == EOF && !std::ferror(file);
+++        std::fclose(file);
+++        if (size != data.size() || !complete || std::memcmp(data.data(), "LZSS", 4) != 0 ||
+++            u32(data.data() + 4) != data.size() ||
+++            u32(data.data() + 8) < 32 || u32(data.data() + 8) > (1u << 20)) {
+++            std::fprintf(stderr, "[road-america] invalid Clio Cup selector archive %s\n", filename.c_str());
+++            return false;
+++        }
+++    }
+++    const auto rain_folder = root / "rain";
+++    const bool has_rain = std::filesystem::exists(rain_folder, error);
+++    if (error) {
+++        std::fprintf(stderr, "[road-america] could not check %s\n", os::utf8(rain_folder).c_str());
+++        return false;
+++    }
+++    if (has_rain) {
+++        if (!load_replay_camera(rain_folder, mod->rain_replay_camera)) {
+++            std::fprintf(stderr, "[road-america] invalid Road America Rain replay camera file\n");
+++            return false;
+++        }
+++        for (std::size_t i = 0; i < mod->rain.size(); ++i) {
+++            if (!load_track_overlay(rain_folder, road_america_rain_members[i], mod->rain[i])) return false;
+++        }
+++    }
+++    std::fprintf(stderr, "[road-america] enabled (%u imported tracks)\n", mod->courses);
+++    g_road_america = std::move(mod);
+++    return true;
+++}
+++
+++struct DtmResource {
+++    const char *name;
+++    std::uint32_t sector;
+++    std::size_t size;
+++};
+++
+++constexpr std::array dtm_resources{
+++    DtmResource{"DTMX.JPK", 187552, 5145344},
+++    DtmResource{"DTM_C_KLASSE_HI.MSH", 190800, 369788},
+++};
+++std::array<std::vector<std::uint8_t>, dtm_resources.size()> g_dtm_overlays;
+++std::uint32_t g_dtm_archive_sector;
+++std::string g_dtm_mod_directory;
+++
+++bool valid_dtm_package(const std::vector<std::uint8_t> &data, std::size_t count = 57) {
+++    constexpr std::size_t row_size = 32;
+++    const std::size_t directory_end = 32 + count * row_size;
+++    if (data.size() < directory_end || std::memcmp(data.data(), "JPAK", 4) || u32(data.data() + 8) != count)
+++        return false;
+++    auto first_data = data.size();
+++    for (std::size_t row = 32; row < directory_end; row += row_size) {
+++        const auto offset = u32(data.data() + row + 8);
+++        const auto bytes = u32(data.data() + row + 4);
+++        if (offset < directory_end || offset > data.size() || bytes > data.size() - offset) return false;
+++        first_data = std::min(first_data, std::size_t{offset});
+++    }
+++    for (std::size_t row = 32; row < directory_end; row += row_size) {
+++        const auto name = u32(data.data() + row);
+++        if (name < directory_end || name >= first_data ||
+++            !std::memchr(data.data() + name, 0, first_data - name)) return false;
+++    }
+++    return true;
+++}
+++
+++bool valid_dtm_car_asset(std::span<const std::uint8_t> data, std::uint32_t base, bool mesh) {
+++    if (data.size() < 12) return false;
+++    const auto footer = data.size() - 12;
+++    const auto count = u32(data.data() + footer);
+++    const auto payload = u32(data.data() + footer + 4);
+++    if (u32(data.data() + footer + 8) != base || !payload || payload % 16 || payload > footer ||
+++        (footer - payload) % 8 || (footer - payload) / 8 != count || !count) return false;
+++    for (std::size_t row = payload; row < footer; row += 8) {
+++        const auto offset = u32(data.data() + row);
+++        const auto kind = u32(data.data() + row + 4);
+++        if (offset >= payload || offset % 4) return false;
+++        if (mesh && (kind != 4 || (data[offset + 3] & 0x7f) != 0x14)) return false;
+++        if (!mesh && kind != 0 && kind != 3 && kind != 4) return false;
+++        if (kind == 3 && payload - offset < 8) return false;
+++    }
+++    return true;
+++}
+++
+++bool valid_dtm_hi_mesh(const std::vector<std::uint8_t> &data) {
+++    return valid_dtm_car_asset(data, 0x0abd0be0, true);
+++}
+++
+++struct DtmVariantFile {
+++    const char *path;
+++    const char *name;
+++    std::size_t limit;
+++    std::size_t exact;
+++};
+++constexpr DtmVariantFile db5_type_catalog{"CARTYPE.BIG", "cartype.big", 17152, 17152};
+++constexpr DtmVariantFile db5_shadow{"CARS\\SHADOWS\\DB5.SHD", "db5.shd", 16384, 0};
+++constexpr std::array dtm_variant_files{
+++    DtmVariantFile{"CARDATA\\DTMX\\DTMX.JPK", "DTMX_EXT.JPK", 8 * 1024 * 1024, 0},
+++    DtmVariantFile{"CARDATA\\DTMX\\QA_TOURING_HI.MSH", "QA_TOURING_HI.MSH", 512 * 1024, 0},
+++    DtmVariantFile{"CARDATA\\DTMX\\DTMX_20_HI.TEX", "DTMX_20_HI.TEX", 381204, 0},
+++    DtmVariantFile{"CARDATA\\DTMX\\DTMX_20.BIG", "dtmx_20.big", 27264, 27264},
+++    DtmVariantFile{"CARDATA\\DTMX\\LOOKUP.INI", "lookup.ini", 460, 460},
+++    DtmVariantFile{"CARDATA\\DTMX\\QA_TOURING.MDL", "QA_Touring.mdl", 72716, 0},
+++    DtmVariantFile{"CARDATA\\DTMX\\QA_TOURING.MSH", "QA_Touring.msh", 512 * 1024, 0},
+++    DtmVariantFile{"SOUND\\CARS.BIG", "cars.big", 2 * 1024 * 1024, 0},
+++    DtmVariantFile{"SOUND\\SYSTEM.ICZ", "system.icz", 2048, 0},
+++    db5_type_catalog,
+++    db5_shadow,
+++};
+++constexpr std::size_t dtm_variant_menu_start = 3;
+++constexpr std::size_t dtm_variant_sound_start = 7;
+++constexpr std::size_t dtm_variant_type_index = 9;
+++constexpr std::size_t dtm_variant_shadow_index = 10;
+++constexpr std::uint32_t dtm_variant_first_sector = 742000;
+++constexpr std::uint32_t dtm_variant_event_sector = 81008;
+++constexpr std::size_t dtm_variant_event_size = 0x1fe800;
+++constexpr std::uint32_t db5_camera_sector = 67712;
+++constexpr std::size_t db5_camera_size = 42755;
+++struct DtmVariant {
+++    std::array<std::vector<std::uint8_t>, dtm_variant_files.size()> files;
+++    std::array<std::uint32_t, dtm_variant_files.size()> sectors{};
+++    std::vector<std::uint8_t> events;
+++    std::vector<std::uint8_t> db5_cameras;
+++    std::uint32_t event_archive_sector = 0;
+++    bool evo_speed = false;
+++    bool db5_dials = false;
+++    std::uint64_t previous_gauge_frame = 0;
+++    std::array<std::array<std::uint32_t, 4>, 2> gauge_streams{};
+++    std::array<std::array<std::uint32_t, 4>, 3> evo_digits{};
+++};
+++std::unique_ptr<DtmVariant> g_dtm_variant;
+++
+++bool load_dtm_variant_file(const std::filesystem::path &path, std::vector<std::uint8_t> &bytes,
+++                           std::size_t limit, std::size_t exact) {
+++    std::error_code error;
+++    const auto size = std::filesystem::file_size(path, error);
+++    if (error || !size || size > limit || (exact && size != exact)) return false;
+++    const auto filename = os::utf8(path);
+++    auto *file = os::open(filename, "rb");
+++    if (!file) return false;
+++    bytes.resize(static_cast<std::size_t>(size));
+++    const auto read = std::fread(bytes.data(), 1, bytes.size(), file);
+++    const bool complete = std::fgetc(file) == EOF && !std::ferror(file);
+++    std::fclose(file);
+++    return read == bytes.size() && complete;
+++}
+++
+++bool valid_db5_shadow(const std::vector<std::uint8_t> &data) {
+++    constexpr std::array<std::string_view, 6> parts{"shadow_main_body", "shadow_roof", "shadow_fl_alloy",
+++        "shadow_fr_alloy", "shadow_bl_alloy", "shadow_br_alloy"};
+++    if (data.size() < 4 || u32(data.data()) != parts.size()) return false;
+++    const auto finite = [](std::uint32_t bits) { return (bits & 0x7f800000u) != 0x7f800000u; };
+++    std::size_t at = 4;
+++    for (const auto name : parts) {
+++        if (data.size() - at < 84 || std::memcmp(data.data() + at, name.data(), name.size()) ||
+++            data[at + name.size()]) return false;
+++        const auto vertices = u32(data.data() + at + 64);
+++        const std::size_t vertex_bytes = 16 * (std::size_t{vertices} + 1);
+++        if (vertices < 3 || vertices > 128 || data.size() - at - 68 < vertex_bytes + 4) return false;
+++        at += 68;
+++        for (std::size_t i = 0; i < vertex_bytes; i += 4)
+++            if (!finite(u32(data.data() + at + i))) return false;
+++        at += vertex_bytes;
+++        const auto faces = u32(data.data() + at);
+++        at += 4;
+++        if (!faces || faces > 256 || data.size() - at < 28 * faces) return false;
+++        for (std::size_t i = 0; i < 12 * faces; i += 4)
+++            if (u32(data.data() + at + i) >= vertices) return false;
+++        for (std::size_t i = 12 * faces; i < 28 * faces; i += 4)
+++            if (!finite(u32(data.data() + at + i))) return false;
+++        at += 28 * faces;
+++    }
+++    return at == data.size();
+++}
+++
+++bool dtm_variant_has_room(std::uint32_t first, std::uint32_t last) {
+++    std::array<std::uint8_t, 16 * kSector> buffer;
+++    auto offset = std::uint64_t{first} * kSector;
+++    const auto end = std::uint64_t{last} * kSector;
+++    for (; offset < end; offset += buffer.size()) {
+++        const auto bytes = static_cast<std::size_t>(std::min<std::uint64_t>(buffer.size(), end - offset));
+++        if (g_reader(offset, buffer.data(), bytes) != bytes ||
+++            std::any_of(buffer.begin(), buffer.begin() + bytes, [](std::uint8_t byte) { return byte != 0; }))
+++            return false;
+++    }
+++    return true;
+++}
+++
+++// The JPAK directory and its name strings have already been validated.
+++std::span<const std::uint8_t> raw_variant_member(const std::vector<std::uint8_t> &data, std::string_view name) {
+++    constexpr std::size_t header_size = 32, row_size = 32;
+++    const auto end = header_size + u32(data.data() + 8) * row_size;
+++    for (std::size_t row = header_size; row < end; row += row_size) {
+++        const auto *entry = data.data() + row;
+++        if (name != reinterpret_cast<const char *>(data.data() + u32(entry))) continue;
+++        const auto stored = u32(entry + 4);
+++        if (stored != u32(entry + 12)) return {};
+++        return {data.data() + u32(entry + 8), stored};
+++    }
+++    return {};
+++}
+++
+++bool replace_event_text(std::string &text, std::string_view before, std::string_view after) {
+++    const auto at = text.find(before);
+++    if (at == std::string::npos || text.find(before, at + before.size()) != std::string::npos)
+++        return false;
+++    text.replace(at, before.size(), after);
+++    return true;
+++}
+++
+++bool append_free_race_driver(std::vector<std::uint8_t> &events, bool db5) {
+++    constexpr std::size_t directory_start = 0x24, row_size = 24;
+++    if (events.size() < directory_start || std::memcmp(events.data(), "BIGF", 4)) return false;
+++    const auto count = u32(events.data() + 4);
+++    const auto base = u32(events.data() + 8);
+++    if (base < directory_start || base > events.size() || count > (base - directory_start) / row_size)
+++        return false;
+++    const auto directory_end = directory_start + count * row_size;
+++    const auto original = events;
+++    bool found_dtm = false;
+++    std::size_t offset = base;
+++    for (std::size_t row = directory_start; row < directory_end; row += row_size) {
+++        const auto old_size = u32(original.data() + row + 16);
+++        const auto old_offset = u32(original.data() + row + 20);
+++        if (old_offset > original.size() - base || old_size > original.size() - base - old_offset)
+++            return false;
+++        const auto *data = original.data() + base + old_offset;
+++        std::size_t size = old_size;
+++        std::string modified;
+++        if (!std::memcmp(original.data() + row, "dtmxf.ini", sizeof("dtmxf.ini"))) {
+++            if (found_dtm) return false;
+++            found_dtm = true;
+++            modified.assign(reinterpret_cast<const char *>(data), size);
+++            const auto first = modified.find("[Driver 13]\r\n");
+++            const auto last = modified.find("[Driver 14]\r\n");
+++            if (first == std::string::npos || last == std::string::npos || last <= first) return false;
+++            auto driver = modified.substr(first, last - first);
+++            const auto name = db5 ? "Name = Aston Martin DB5" : "Name = QA Touring";
+++            const auto car_uid = db5 ? "CarUID = dtmx_20/DB5" : "CarUID = dtmx_20/CKL";
+++            if (!replace_event_text(driver, "[Driver 13]", "[Driver 21]") ||
+++                !replace_event_text(driver, "Name = Alexandros Margaritis", name) ||
+++                !replace_event_text(driver, "CarUID = dtmx_13/CKL", car_uid) ||
+++                !replace_event_text(driver, "DriverNumber = 17", "DriverNumber = 99") ||
+++                !replace_event_text(modified, "DriversNum = 20\r\n", "DriversNum = 21\r\n") ||
+++                !replace_event_text(modified, "[CarPartUpgrades]", driver + "[CarPartUpgrades]"))
+++                return false;
+++            data = reinterpret_cast<const std::uint8_t *>(modified.data());
+++            size = modified.size();
+++        }
+++        if (offset > events.size() || size > events.size() - offset) return false;
+++        const auto write32 = [&](std::size_t at, std::uint32_t value) {
+++            for (unsigned i = 0; i < 4; ++i)
+++                events[at + i] = static_cast<std::uint8_t>(value >> (i * 8));
+++        };
+++        write32(row + 16, static_cast<std::uint32_t>(size));
+++        write32(row + 20, static_cast<std::uint32_t>(offset - base));
+++        std::memcpy(events.data() + offset, data, size);
+++        offset += (size + 31) & ~std::size_t{31};
+++    }
+++    return found_dtm;
+++}
+++
+++bool prepare_dtm_variant(const Entry &archive, const std::filesystem::path &root) {
+++    auto mod = std::make_unique<DtmVariant>();
+++    for (std::size_t i = 0; i < dtm_variant_menu_start; ++i) {
+++        const auto &descriptor = dtm_variant_files[i];
+++        if (!load_dtm_variant_file(root / descriptor.name, mod->files[i], descriptor.limit, descriptor.exact)) {
+++            std::fprintf(stderr, "[dtm-mod] missing or invalid variant asset %s\n", descriptor.name);
+++            return false;
+++        }
+++    }
+++    const auto &package = mod->files[0];
+++    if ((!valid_dtm_package(package, 61) && !valid_dtm_package(package, 63)) ||
+++        !valid_dtm_hi_mesh(mod->files[1]) ||
+++        !valid_dtm_car_asset(mod->files[2], 0x08bd0bc0, false)) {
+++        std::fprintf(stderr, "[dtm-mod] invalid variant archive or model\n");
+++        return false;
+++    }
+++    // Older packs store this member compressed and only support the introductory race.
+++    const bool free_race = !raw_variant_member(package, dtm_variant_files[dtm_variant_menu_start].name).empty();
+++    if (free_race) {
+++        for (std::size_t i = dtm_variant_menu_start; i < dtm_variant_sound_start; ++i) {
+++            const auto &descriptor = dtm_variant_files[i];
+++            const auto payload = raw_variant_member(package, descriptor.name);
+++            if (payload.empty() || payload.size() > descriptor.limit ||
+++                (descriptor.exact && payload.size() != descriptor.exact)) {
+++                std::fprintf(stderr, "[dtm-mod] missing or invalid Free Race asset %s\n", descriptor.name);
+++                return false;
+++            }
+++            mod->files[i].assign(payload.begin(), payload.end());
+++        }
+++        if (!valid_dtm_car_asset(mod->files[5], 0x00bd0b40, false) ||
+++            !valid_dtm_car_asset(mod->files[6], 0x02bd0b60, true)) {
+++            std::fprintf(stderr, "[dtm-mod] invalid class model or mesh\n");
+++            return false;
+++        }
+++    }
+++    std::error_code file_error;
+++    std::size_t sound_count = 0;
+++    for (std::size_t i = dtm_variant_sound_start; i < dtm_variant_type_index; ++i) {
+++        const auto &descriptor = dtm_variant_files[i];
+++        const auto path = root / descriptor.name;
+++        const bool exists = std::filesystem::exists(path, file_error);
+++        if (file_error || (exists && !load_dtm_variant_file(path, mod->files[i], descriptor.limit, 0))) {
+++            std::fprintf(stderr, "[dtm-mod] invalid sound asset %s\n", descriptor.name);
+++            return false;
+++        }
+++        sound_count += exists;
+++    }
+++    if (sound_count && sound_count != dtm_variant_type_index - dtm_variant_sound_start) {
+++        std::fprintf(stderr, "[dtm-mod] variant sound requires both cars.big and system.icz\n");
+++        return false;
+++    }
+++    const auto type_path = root / db5_type_catalog.name;
+++    const bool has_type = std::filesystem::exists(type_path, file_error);
+++    auto &types = mod->files[dtm_variant_type_index];
+++    if (file_error || (has_type && (!load_dtm_variant_file(type_path, types, db5_type_catalog.limit, db5_type_catalog.exact) ||
+++        std::memcmp(types.data(), "BIGF", 4) || u32(types.data() + 4) != 83))) {
+++        std::fprintf(stderr, "[dtm-mod] invalid DB5 type catalog\n");
+++        return false;
+++    }
+++    const auto shadow_path = root / db5_shadow.name;
+++    const bool has_shadow = std::filesystem::exists(shadow_path, file_error);
+++    auto &shadow = mod->files[dtm_variant_shadow_index];
+++    if (file_error || (has_shadow && (!has_type ||
+++         !load_dtm_variant_file(shadow_path, shadow, db5_shadow.limit, 0) || !valid_db5_shadow(shadow)))) {
+++        std::fprintf(stderr, "[dtm-mod] invalid DB5 shadow\n");
+++        return false;
+++    }
+++    const auto camera_path = root / "globfil1.jpk";
+++    const bool has_cameras = std::filesystem::exists(camera_path, file_error);
+++    if (file_error || (has_cameras && (!has_type ||
+++        !load_dtm_variant_file(camera_path, mod->db5_cameras, db5_camera_size, db5_camera_size) ||
+++        !valid_dtm_package(mod->db5_cameras, 21)))) {
+++        std::fprintf(stderr, "[dtm-mod] invalid DB5 camera archive\n");
+++        return false;
+++    }
+++    constexpr std::string_view dial_version = "DB5DIALS 1\r\n";
+++    const auto dial_path = root / "db5-dials.ini";
+++    mod->db5_dials = std::filesystem::exists(dial_path, file_error);
+++    if (mod->db5_dials || file_error) {
+++        std::vector<std::uint8_t> dial_config;
+++        if (file_error || !has_type || u32(package.data() + 8) != 63 ||
+++            !load_dtm_variant_file(dial_path, dial_config, dial_version.size(), dial_version.size()) ||
+++            std::memcmp(dial_config.data(), dial_version.data(), dial_version.size())) {
+++            std::fprintf(stderr, "[dtm-mod] invalid DB5 instrument configuration\n");
+++            return false;
+++        }
+++    }
+++
+++    constexpr std::string_view speed_version = "EVO7SPEED 1\r\n";
+++    const auto speed_path = root / "evo-speed.ini";
+++    mod->evo_speed = std::filesystem::exists(speed_path, file_error);
+++    if (mod->evo_speed || file_error) {
+++        std::vector<std::uint8_t> speed_config;
+++        if (file_error || has_type || u32(package.data() + 8) != 63 ||
+++            !load_dtm_variant_file(speed_path, speed_config, speed_version.size(), speed_version.size()) ||
+++            std::memcmp(speed_config.data(), speed_version.data(), speed_version.size())) {
+++            std::fprintf(stderr, "[dtm-mod] invalid Lancer speed display configuration\n");
+++            return false;
+++        }
+++    }
+++
+++    auto relative = dtm_variant_first_sector;
+++    for (std::size_t i = 0; i < mod->files.size(); ++i) {
+++        if (mod->files[i].empty()) continue;
+++        mod->sectors[i] = relative;
+++        relative += static_cast<std::uint32_t>((mod->files[i].size() + kSector - 1) / kSector);
+++    }
+++    const auto catalog = find("RDH_1.HUG");
+++    if (!catalog || catalog->size != 1546352640u || relative > archive.size / kSector ||
+++        !dtm_variant_has_room(archive.sector + dtm_variant_first_sector, archive.sector + relative)) {
+++        std::fprintf(stderr, "[dtm-mod] invalid variant archive, model or reference disc padding\n");
+++        return false;
+++    }
+++    std::vector<std::uint8_t> expected(dtm_variant_event_size);
+++    const auto offset = std::uint64_t{catalog->sector + dtm_variant_event_sector} * kSector;
+++    if (g_reader(offset, expected.data(), expected.size()) != expected.size()) {
+++        std::fprintf(stderr, "[dtm-mod] could not read reference event catalog\n");
+++        return false;
+++    }
+++    constexpr std::string_view assignment = "CareerOfferCarID = dtmx_13/CKL";
+++    const auto apply_assignment = [&](std::vector<std::uint8_t> &events) {
+++        const auto at = std::search(events.begin(), events.end(), assignment.begin(), assignment.end());
+++        if (at == events.end()) return false;
+++        if (std::search(at + assignment.size(), events.end(), assignment.begin(), assignment.end()) != events.end())
+++            return false;
+++        const auto number = assignment.find("13/CKL");
+++        at[number] = '2';
+++        at[number + 1] = '0';
+++        if (has_type) std::copy_n("DB5", 3, at + number + 3);
+++        return true;
+++    };
+++    if (!apply_assignment(expected) ||
+++        !load_dtm_variant_file(root / "events.big", mod->events, dtm_variant_event_size, dtm_variant_event_size) ||
+++        mod->events != expected) {
+++        std::fprintf(stderr, "[dtm-mod] invalid introductory race catalog\n");
+++        return false;
+++    }
+++    if (g_road_america) {
+++        mod->events = g_road_america->catalogs[1];
+++        if (!apply_assignment(mod->events)) {
+++            std::fprintf(stderr, "[dtm-mod] could not add the car to the combined event catalog\n");
+++            return false;
+++        }
+++    }
+++    if (free_race && !append_free_race_driver(mod->events, has_type)) {
+++        std::fprintf(stderr, "[dtm-mod] could not add the car to the DTM Free Race roster\n");
+++        return false;
+++    }
+++    mod->event_archive_sector = catalog->sector;
+++    g_dtm_variant = std::move(mod);
+++    return true;
+++}
+++
+++
+++bool prepare_dtm_mod() {
+++    if (g_dtm_mod_directory.empty()) return true;
+++    const auto archive = find("RDH_2.HUG");
+++    if (!find("SLUS_211.82") || !archive || archive->size != 1546364928u) {
+++        std::fprintf(stderr, "[dtm-mod] requires SLUS-21182 v1.02\n");
+++        return false;
+++    }
+++    g_dtm_archive_sector = archive->sector;
+++    const auto root = os::path(g_dtm_mod_directory);
+++    std::error_code error;
+++    if (std::filesystem::exists(root / "DTMX_EXT.JPK", error)) return prepare_dtm_variant(*archive, root);
+++    if (error) {
+++        std::fprintf(stderr, "[dtm-mod] could not check the variant archive\n");
+++        return false;
+++    }
+++    bool present = false;
+++    for (std::size_t i = 0; i < dtm_resources.size(); ++i) {
+++        const auto &resource = dtm_resources[i];
+++        const auto path = os::path(g_dtm_mod_directory) / resource.name;
+++        const auto filename = os::utf8(path);
+++        std::error_code error;
+++        if (!std::filesystem::exists(path, error) && !error) continue;
+++        auto *file = os::open(filename, "rb");
+++        if (!file) {
+++            std::fprintf(stderr, "[dtm-mod] could not open %s\n", filename.c_str());
+++            return false;
+++        }
+++        auto &data = g_dtm_overlays[i];
+++        data.resize(resource.size);
+++        const auto read = std::fread(data.data(), 1, data.size(), file);
+++        const bool complete = std::fgetc(file) == EOF && !std::ferror(file);
+++        std::fclose(file);
+++        if (read != data.size() || !complete || !(i == 0 ? valid_dtm_package(data) : valid_dtm_hi_mesh(data))) {
+++            std::fprintf(stderr, "[dtm-mod] invalid overlay %s\n", filename.c_str());
+++            return false;
+++        }
+++        present = true;
+++    }
+++    if (!present) std::fprintf(stderr, "[dtm-mod] supply DTMX.JPK or DTM_C_KLASSE_HI.MSH\n");
+++    return present;
+++}
+++
+++bool copy_overlay_range(std::uint64_t start, void *out, std::size_t got,
+++                        std::uint64_t offset, const std::vector<std::uint8_t> &data) {
+++    const auto first = std::max(start, offset);
+++    const auto end = std::min(start + got, offset + data.size());
+++    if (first >= end) return false;
+++    std::memcpy(static_cast<std::uint8_t *>(out) + first - start, data.data() + first - offset, end - first);
+++    return first == offset;
+++}
+++
+++void apply_dtm_mod(std::uint32_t sector, void *out, std::size_t got) {
+++    const std::uint64_t start = std::uint64_t{sector} * kSector;
+++    if (g_dtm_variant) {
+++        const auto &mod = *g_dtm_variant;
+++        const auto events = std::uint64_t{mod.event_archive_sector + dtm_variant_event_sector} * kSector;
+++        copy_overlay_range(start, out, got, events, mod.events);
+++        if (!mod.db5_cameras.empty()) {
+++            const auto cameras = std::uint64_t{mod.event_archive_sector + db5_camera_sector} * kSector;
+++            if (copy_overlay_range(start, out, got, cameras, mod.db5_cameras))
+++                std::fprintf(stderr, "[dtm-mod] loading globfil1.jpk\n");
+++        }
+++        for (std::size_t i = 0; i < mod.files.size(); ++i) {
+++            if (mod.files[i].empty()) continue;
+++            const auto offset = std::uint64_t{g_dtm_archive_sector + mod.sectors[i]} * kSector;
+++            if (copy_overlay_range(start, out, got, offset, mod.files[i]))
+++                std::fprintf(stderr, "[dtm-mod] loading %s\n", dtm_variant_files[i].name);
+++        }
+++    }
+++    for (std::size_t i = 0; i < dtm_resources.size(); ++i) {
+++        const auto &data = g_dtm_overlays[i];
+++        if (data.empty()) continue;
+++        const auto &resource = dtm_resources[i];
+++        const std::uint64_t offset = std::uint64_t{g_dtm_archive_sector + resource.sector} * kSector;
+++        if (copy_overlay_range(start, out, got, offset, data))
+++            std::fprintf(stderr, "[dtm-mod] loading %s\n", resource.name);
+++    }
+++}
+++
+++std::string_view guest_name(std::uint32_t address) {
+++    if (address >= kRamSize) return {};
+++    const auto *first = reinterpret_cast<const char *>(g_ram + address);
+++    const auto *end = static_cast<const char *>(std::memchr(first, 0, std::min(128u, kRamSize - address)));
+++    return end ? std::string_view(first, end - first) : std::string_view{};
+++}
+++
+++void apply_road_america(std::uint32_t sector, void *out, std::size_t got) {
+++    if (!g_road_america) return;
+++    const auto &mod = *g_road_america;
+++    const std::uint64_t start = std::uint64_t{sector} * kSector;
+++    for (std::size_t i = 0; i < mod.catalogs.size(); ++i) {
+++        const std::uint64_t offset = std::uint64_t{mod.archive_sector + road_america_members[i].sector} * kSector;
+++        copy_overlay_range(start, out, got, offset, mod.catalogs[i]);
+++    }
+++    if (!mod.clio_track_select.empty()) {
+++        const std::uint64_t offset = std::uint64_t{mod.archive_sector + clio_track_select_sector} * kSector;
+++        copy_overlay_range(start, out, got, offset, mod.clio_track_select);
+++    }
+++    for (std::size_t i = 0; i < mod.selected.size(); ++i) {
+++        const auto selected = mod.selected[i].load();
+++        if (!selected) continue;
+++        const bool rain = selected == road_america_rain;
+++        const auto &resource = rain ? road_america_rain_members[i] : road_america_members[i + 2];
+++        const auto &data = rain ? mod.rain[i] : mod.packages[selected - 1][i];
+++        const std::uint64_t offset = std::uint64_t{mod.archive_sector + resource.sector} * kSector;
+++        if (copy_overlay_range(start, out, got, offset, data))
+++            std::fprintf(stderr, "[road-america] loading %s for %s%s\n", resource.name,
+++                         imported_track_ids[rain ? 0 : selected - 1], rain ? " (Rain)" : "");
+++    }
+++}
+++
++ // The image is untrusted (a damaged rip, or a crafted file): a directory that cannot be right is left out with one line, never
++ // read past its buffer. No real directory is near this size (a record is at least 34 bytes: 16 MiB is half a million names).
++ constexpr std::uint32_t kMaxDirectory = 16u << 20;
++@@ -190,6 +844,9 @@
++ #endif
++ 
++ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe) {
+++    g_road_america.reset();
+++    g_dtm_overlays = {};
+++    g_dtm_variant.reset();
++     g_reader = std::move(reader);
++     g_probe = std::move(probe);
++     g_size = size;
++@@ -214,11 +871,247 @@
++     std::fprintf(stderr, "[disc] %s: %zu files, %llu sectors, layer 1 at %u\n", name.c_str(), g_index.size(),
++                  static_cast<unsigned long long>(g_size / kSector), g_layer1);
++     g_indexed = true;
+++    if (!prepare_road_america() || !prepare_dtm_mod()) return false;
++     if (!os::env("PS2_DISC_CHECK").empty()) self_check();
++     return true;
++ }
++ 
+++bool dtm_variant_uses_legacy_sound(std::uint32_t mechanics_name) {
+++    return g_dtm_variant && !g_dtm_variant->files[dtm_variant_sound_start].empty() &&
+++           upper(std::string(guest_name(mechanics_name))) == "DB5";
+++}
+++
+++bool dtm_variant_record(std::uint32_t filename, std::uint32_t record) {
+++    if (!g_dtm_variant || record > kRamSize - 16u) return false;
+++    const auto path = upper(std::string(guest_name(filename)));
+++    if (!g_dtm_variant->files[dtm_variant_type_index].empty() &&
+++        g_dtm_variant->files[dtm_variant_shadow_index].empty() && path == db5_shadow.path) {
+++        // Retain the Mercedes shadow for packs built before the DB5 caster.
+++        constexpr std::string_view shadow_directory = "CARS\\SHADOWS\\";
+++        std::copy_n("CKL", 3, g_ram + filename + shadow_directory.size());
+++        return false;
+++    }
+++    for (std::size_t i = 0; i < dtm_variant_files.size(); ++i) {
+++        const auto &bytes = g_dtm_variant->files[i];
+++        if (bytes.empty() || path != dtm_variant_files[i].path) continue;
+++        std::memset(g_ram + record, 0, 16);
+++        st8(record + 2u, 2);
+++        st32(record + 8u, g_dtm_variant->sectors[i]);
+++        st32(record + 12u, static_cast<std::uint32_t>(bytes.size()));
+++        return true;
+++    }
+++    return false;
+++}
+++
+++static void update_evo_speed(DtmVariant &mod, std::uint64_t frame) {
+++    // The PS2M builder identifies the three UV streams in ignored VIF NOP arguments.
+++    constexpr std::uint32_t uv_offset = 176;
+++    constexpr std::uint32_t uv_bytes = 32;
+++    constexpr std::uint32_t limit = kRamSize - uv_offset - uv_bytes - 4;
+++    const auto valid = [](std::uint32_t at, std::size_t slot) {
+++        return at && !(at & 3u) && at <= limit && ld32(at) == 0x5645 && ld32(at + 4) == 0x374f &&
+++               ld32(at + 8) == slot && ld32(at + uv_offset - 4) == 0x74040108u &&
+++               ld32(at + uv_offset + uv_bytes) == 0x6e044109u;
+++    };
+++    bool missing = false;
+++    for (std::size_t i = 0; i < mod.evo_digits.size(); ++i)
+++        missing |= !valid(mod.evo_digits[i][0], i);
+++    if (frame <= mod.previous_gauge_frame || frame % 600 == 0 || (missing && frame % 120 == 0)) {
+++        for (auto &group : mod.evo_digits) group.fill(0);
+++        const auto *end = g_ram + limit;
+++        const auto *at = g_ram;
+++        std::array<std::size_t, 3> used{};
+++        while (at < end) {
+++            const auto *match = static_cast<const std::uint8_t *>(std::memchr(at, 0x45, end - at));
+++            if (!match) break;
+++            const auto address = static_cast<std::uint32_t>(match - g_ram);
+++            if (!(address & 3u) && ld32(address) == 0x5645 && ld32(address + 4) == 0x374f) {
+++                const auto slot = ld32(address + 8);
+++                if (slot < used.size() && used[slot] < mod.evo_digits[slot].size() && valid(address, slot))
+++                    mod.evo_digits[slot][used[slot]++] = address;
+++            }
+++            at = match + 1;
+++        }
+++    }
+++    mod.previous_gauge_frame = frame;
+++
+++    // Same SLUS-21182 v1.02 player speed in m/s used by the DB5 gauge.
+++    const float speed = std::abs(std::bit_cast<float>(ld32(0x005f49d4u)));
+++    if (!std::isfinite(speed) || speed > 250.f) return;
+++    const unsigned mph = static_cast<unsigned>(speed * 2.236936f);
+++    constexpr std::array<unsigned, 3> places{100, 10, 1};
+++    for (std::size_t i = 0; i < places.size(); ++i) {
+++        const bool blank = i < 2 && mph < places[i];
+++        const unsigned digit = mph / places[i] % 10;
+++        const float x = blank ? 126.5f : 96.5f + (digit % 4) * 8;
+++        const float y = blank ? 127.5f : 96.5f + (digit / 4) * 10;
+++        const float right = x + (blank ? 1.f : 7.f);
+++        const float uv[8] = {x / 128, y / 128, x / 128, (y + (blank ? 0 : 9)) / 128,
+++                             right / 128, y / 128, right / 128, (y + (blank ? 0 : 9)) / 128};
+++        for (const auto address : mod.evo_digits[i]) {
+++            if (valid(address, i))
+++                std::memcpy(g_ram + address + uv_offset, uv, sizeof(uv));
+++        }
+++    }
+++}
+++
+++void update_cockpit_instruments(std::uint64_t frame) {
+++    if (!g_dtm_variant) return;
+++    auto &mod = *g_dtm_variant;
+++    if (mod.evo_speed) {
+++        update_evo_speed(mod, frame);
+++        return;
+++    }
+++    if (!mod.db5_dials) return;
+++    // The generated PS2M stores the identifiers as VIF NOP arguments. Only touch
+++    // aligned packets whose following command unpacks exactly three needle vertices.
+++    constexpr std::array<std::uint32_t, 2> kinds{0x5053, 0x5052};
+++    constexpr std::array<float, 2> center{.252f, .432f};
+++    constexpr std::uint32_t vertex_offset = 220;
+++    const auto valid = [](std::uint32_t at, std::uint32_t kind) {
+++        return at && !(at & 3u) && at <= kRamSize - vertex_offset - 36 &&
+++               ld32(at) == 0x4244 && ld32(at + 4) == 0x3535 && ld32(at + 8) == kind &&
+++               ld32(at + vertex_offset - 4) == 0x6803010au;
+++    };
+++    const bool missing =
+++        !valid(mod.gauge_streams[0][0], kinds[0]) || !valid(mod.gauge_streams[1][0], kinds[1]);
+++    if (frame <= mod.previous_gauge_frame || frame % 600 == 0 || (missing && frame % 120 == 0)) {
+++        for (auto &group : mod.gauge_streams) group.fill(0);
+++        const auto *end = g_ram + kRamSize - vertex_offset - 36;
+++        const auto *at = g_ram;
+++        std::array<std::size_t, 2> used{};
+++        while (at < end) {
+++            const auto *match = static_cast<const std::uint8_t *>(std::memchr(at, 0x44, end - at));
+++            if (!match) break;
+++            const auto address = static_cast<std::uint32_t>(match - g_ram);
+++            for (std::size_t i = 0; i < kinds.size(); ++i) {
+++                if (used[i] < mod.gauge_streams[i].size() && valid(address, kinds[i]))
+++                    mod.gauge_streams[i][used[i]++] = address;
+++            }
+++            if (used[0] == mod.gauge_streams[0].size() && used[1] == mod.gauge_streams[1].size()) break;
+++            at = match + 1;
+++        }
+++    }
+++    mod.previous_gauge_frame = frame;
+++
+++    // SLUS-21182 v1.02 publishes the active speed in m/s and the engine rev fraction.
+++    // The speedometer spans 160 mph; the tachometer spans the game's normalized rev range.
+++    const float speed = std::bit_cast<float>(ld32(0x005f49d4u));
+++    const float revs = std::bit_cast<float>(ld32(0x0057259cu));
+++    const std::array<float, 2> values{speed * (2.236936f / 160.f), revs};
+++    for (std::size_t i = 0; i < values.size(); ++i) {
+++        if (!std::isfinite(values[i]) || values[i] < -.025f || values[i] > 1.5f) continue;
+++        const float angle = 3.926990817f - 4.71238898f * std::clamp(values[i], 0.f, 1.f);
+++        const float x = std::cos(angle), y = std::sin(angle);
+++        const float vertices[9] = {
+++            center[i] - y * .0022f, .81f + x * .0022f, .157f,
+++            center[i] + y * .0022f, .81f - x * .0022f, .157f,
+++            center[i] + x * .0504f, .81f + y * .0504f, .157f,
+++        };
+++        for (const auto address : mod.gauge_streams[i]) {
+++            if (valid(address, kinds[i]))
+++                std::memcpy(g_ram + address + vertex_offset, vertices, sizeof(vertices));
+++        }
+++    }
+++}
+++
++ bool is_open() { return static_cast<bool>(g_reader); }
+++
+++void set_road_america_directory(const std::string &folder) { g_road_america_directory = folder; }
+++bool road_america_enabled() { return g_road_america != nullptr; }
+++void set_dtm_mod_directory(const std::string &folder) { g_dtm_mod_directory = folder; }
+++
+++void road_america_path(std::uint32_t address) {
+++    if (!g_road_america) return;
+++    auto &mod = *g_road_america;
+++    const auto name = guest_name(address);
+++    constexpr std::string_view track_path = "TRACKS\\";
+++    if (name.starts_with(track_path) && name.size() > 11 && name[11] == '\\') {
+++        const auto id = name.substr(track_path.size(), 4);
+++        const auto end = imported_track_ids.begin() + mod.courses;
+++        const auto course = std::find(imported_track_ids.begin(), end, id);
+++        const auto selected = course == end ? 0u : static_cast<unsigned>(course - imported_track_ids.begin() + 1);
+++        if (selected || id == "OSC1") {
+++            const auto suffix = name.substr(12);
+++            if (suffix.starts_with("SUN\\") || suffix.starts_with("RAI\\")) {
+++                auto member = suffix.substr(4);
+++                if (selected && (member == "DMA.JPK" || member == "DMA2.JPK")) {
+++                    // The archive lookup uses a 128-byte path buffer. Route the
+++                    // other detail levels to the imported geometry in DMA1.JPK.
+++                    std::memcpy(g_ram + address + 16, "DMA1.JPK", sizeof("DMA1.JPK"));
+++                    member = "DMA1.JPK";
+++                }
+++                const auto &resources = road_america_rain_members;
+++                const auto it = std::find_if(resources.begin(), resources.end(),
+++                                             [member](const auto &resource) { return member == resource.name; });
+++                if (it != resources.end()) {
+++                    auto overlay = selected;
+++                    if (selected && suffix.starts_with("RAI\\")) {
+++                        if (selected == 1 && !mod.rain[0].empty()) {
+++                            overlay = road_america_rain;
+++                        } else {
+++                            // Old packs can use imported geometry with the game's rain effects.
+++                            std::memcpy(g_ram + address + 12, "SUN", 3);
+++                        }
+++                    }
+++                    mod.selected[it - resources.begin()].store(overlay);
+++                }
+++            }
+++            if (selected) std::memcpy(g_ram + address + track_path.size(), "OSC1", 4);
+++            return;
+++        }
+++    }
+++    // Loading-screen and other companion resources use the reference course.
+++    for (unsigned i = 0; i < mod.courses; ++i) {
+++        if (const auto pos = name.find(imported_track_ids[i]); pos != std::string_view::npos) {
+++            std::memcpy(g_ram + address + pos, "OSC1", 4);
+++            return;
+++        }
+++    }
+++}
+++
+++static const std::vector<std::uint8_t> *replay_camera(std::uint32_t address) {
+++    if (!g_road_america) return nullptr;
+++    const auto &mod = *g_road_america;
+++    const auto name = guest_name(address);
+++    if (name.size() != 11 || name.substr(4) != "Cam.ini") return nullptr;
+++    constexpr std::array keys{"tqa1", "tqa2", "tqa3", "tqa4", "tqa5"};
+++    for (unsigned course = 0; course < mod.courses; ++course) {
+++        if (name.substr(0, 4) != keys[course]) continue;
+++        if (course == 0 && mod.selected[0].load() == road_america_rain && !mod.rain_replay_camera.empty())
+++            return &mod.rain_replay_camera;
+++        return &mod.replay_cameras[course];
+++    }
+++    return nullptr;
+++}
+++
+++std::uint32_t replay_camera_size(std::uint32_t name) {
+++    const auto *data = replay_camera(name);
+++    return data ? static_cast<std::uint32_t>(data->size()) : 0u;
+++}
+++
+++bool copy_replay_camera(std::uint32_t name, std::uint32_t buffer, std::uint32_t size) {
+++    const auto *data = replay_camera(name);
+++    if (!data || size != data->size() || buffer == 0 || buffer >= kRamSize || size >= kRamSize - buffer)
+++        return false;
+++    std::memcpy(g_ram + buffer, data->data(), size);
+++    g_ram[buffer + size] = 0;
+++    return true;
+++}
+++
+++std::uint32_t road_america_member(std::uint32_t address, std::uint32_t scratch) {
+++    if (!g_road_america || scratch > kRamSize - 128u) return address;
+++    const auto name = guest_name(address);
+++    constexpr std::array keys{"tqa1", "tqa2", "tqa3", "tqa4", "tqa5"};
+++    for (unsigned i = 0; i < g_road_america->courses; ++i) {
+++        const auto pos = name.find(keys[i]);
+++        if (pos == std::string_view::npos) continue;
+++        std::memmove(g_ram + scratch, name.data(), name.size() + 1);
+++        std::memcpy(g_ram + scratch + pos, "osc1", 4);
+++        return scratch;
+++    }
+++    return address;
+++}
++ 
++ static std::atomic<std::uint64_t> g_sectors_read{0};
++ std::uint64_t sectors_read() { return g_sectors_read.load(std::memory_order_relaxed); }
++@@ -236,6 +1129,8 @@
++         if (ms > hitch::threshold_ms() / 3) std::fprintf(stderr, "[hitch] disc read of %u sectors at sector %u (%.1f MB) took %.1f ms\n", count, sector, want / 1048576.0, ms);
++     }
++     if (got < want) std::memset(static_cast<std::uint8_t *>(out) + got, 0, want - got);
+++    apply_road_america(sector, out, got);
+++    apply_dtm_mod(sector, out, got);
++     // A game on a two-layer disc reads the second layer with the same sector numbers, which simply continue: the layer
++     // boundary is not a gap in the image. Say so once, and say it when a read comes back short (the rest is filled with
++     // zeros, which would otherwise go unnoticed). PS2_TRACE_DISC=1 prints every read in layer 1 and past the 4 GiB line.
++--- a/runtime/src/system.cpp
+++++ b/runtime/src/system.cpp
++@@ -512,6 +512,7 @@
++     latch_pads();
++     quick::frame_check();
++     apply_patches(false);
+++    disc::update_cockpit_instruments(g_frames);
++     track_words();
++     ee::live::frame_tick();   // code windows that settled are translated in the background, finished libraries come in here (docs/gvz.md)
++     path1_vblank_fence();
+--- a/runtime/include/ps2/disc.hpp
++++ b/runtime/include/ps2/disc.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <cstddef>
++#include <cstdio>
+ #include <cstdint>
+ #include <functional>
+ #include <optional>
+@@ -21,6 +22,10 @@
+ using Probe = std::function<bool(std::uint64_t offset, std::size_t size)>;
+ 
+ bool open(const std::string &path);
++bool write_dvd_folder(const std::string &path, std::FILE *output);
++#ifdef PS2_DVD_CHD
++bool write_dvd_chd(const std::string &path, std::FILE *output);
++#endif
+ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe = {});
+ bool is_open();
+ bool read(std::uint32_t sector, std::uint32_t count, void *out);
+--- a/runtime/include/ps2/wheel_feedback.hpp
++++ b/runtime/include/ps2/wheel_feedback.hpp
+@@ -36,11 +36,25 @@
+ constexpr std::uint32_t axes(int x, Byte gas, Byte brake) {
+     return std::uint32_t(x) | (std::uint32_t(gas) << 16) | (std::uint32_t(brake) << 24);
+ }
+-constexpr Report report(std::uint32_t v) {
++// Keep the calibrated wheel buttons separate from the pedal pressure
++// bits in the pad layout. Throttle must never synthesize USB Cross.
++constexpr std::uint64_t buttons(std::uint16_t pad) {
++    return std::uint64_t(pad) << 32;
++}
++constexpr Report report(std::uint64_t v) {
++    const std::uint16_t pad = v >> 32;
++    constexpr Byte hats[] = {8, 0, 2, 1, 4, 8, 3, 8, 6, 7, 8, 8, 5, 8, 8, 8};
++    const Byte hat = hats[(pad >> 4) & 15];
++    // Driving Force buttons start at bit 10, immediately after steering.
++    const Byte keys = ((pad & 0x4000) ? 0x04 : 0) |  // Cross
++                      ((pad & 0x2000) ? 0x10 : 0) |  // Circle
++                      ((pad & 0x0800) ? 0x40 : 0) |  // R1
++                      ((pad & 0x0400) ? 0x80 : 0);   // L1
++    const Byte start = (pad & 8) ? 8 : 0;
+     Byte gas = v >> 16, brake = v >> 24;
+-    return {Byte(v), Byte((v >> 8) & 3), 0, 255, 8, Byte(255 - gas), Byte(255 - brake)};
++    return {Byte(v), Byte(((v >> 8) & 3) | keys), start, 255, hat, Byte(255 - gas), Byte(255 - brake)};
+ }
+-inline std::atomic<std::uint32_t> input{axes(511, 0, 0)};
++inline std::atomic<std::uint64_t> input{axes(511, 0, 0)};
+ inline std::atomic<std::uint64_t> output{0};
+ inline std::atomic<unsigned> generation{0};
+ inline std::atomic<bool> ready{false};
+--- /dev/null
++++ b/runtime/include/ps2/wide.hpp
+@@ -0,0 +1,76 @@
++#pragma once
++#include <atomic>
++#include <cstdint>
++#include <cstdlib>
++#include <cstring>
++
++namespace ps2::wide {
++constexpr float original = 4.f / 3.f;
++
++inline bool enabled() {
++    static const bool on = [] {
++        const char *value = std::getenv("PS2_WIDE_CAMERA");
++        return value && std::strcmp(value, "1") == 0;
++    }();
++    return on;
++}
++
++// The window, EE and renderer may all run on different threads.
++inline std::atomic<float> target{original};
++inline std::atomic<float> active{original};
++inline unsigned remaining = 0; // EE thread only
++
++inline void resize(int width, int height) {
++    if (!enabled() || width <= 0 || height <= 0) return;
++    const float ratio = static_cast<float>(width) / height;
++    target.store(ratio < original ? original : ratio > 32.f / 9.f ? 32.f / 9.f : ratio, std::memory_order_relaxed);
++}
++
++inline void tick() {
++    // Allow interlaced fields and a short gap between camera updates.
++    if (remaining && !--remaining) active.store(original, std::memory_order_relaxed);
++}
++
++inline float aspect(bool legacy) {
++    if (!enabled()) return legacy ? 16.f / 9.f : original;
++    return active.load(std::memory_order_relaxed);
++}
++
++inline float scalar(std::uint32_t bits) {
++    float x;
++    std::memcpy(&x, &bits, sizeof(x));
++    return x;
++}
++
++inline std::uint32_t projection(std::uint32_t bits) {
++    if (!enabled()) return bits;
++    const float ratio = target.load(std::memory_order_relaxed);
++    const float x = scalar(bits);
++    if (ratio <= original || !(x > 0.f && x < 8192.f)) return bits;
++    const float corrected = x * (original / ratio);
++    std::memcpy(&bits, &corrected, sizeof(bits));
++    remaining = 6;
++    active.store(ratio, std::memory_order_relaxed);
++    return bits;
++}
++
++template<class Vertex>
++inline bool instruments(Vertex *out, const Vertex *in, int count, unsigned attr,
++                        std::uint64_t xyoffset, std::uint64_t test, std::uint64_t frame, std::uint64_t scissor) {
++    const bool hud = ((test >> 17) & 3u) == 1u && (attr & 64u) &&
++        (in[0].z == 0xfffffu || in[0].z == 0xffffffu ||
++         ((attr & 7u) == 3u && in[0].z > 0xfffffu));
++    const bool map = (scissor & 2047u) > 0 && ((scissor >> 16) & 2047u) < 200u &&
++                     ((scissor >> 32) & 2047u) > 220u;
++    if (((frame >> 16) & 63u) != 8u || (!map && !hud)) return false;
++    const float ratio = active.load(std::memory_order_relaxed);
++    if (ratio <= original) return false;
++    const int center = static_cast<int>(xyoffset & 65535u) + 256 * 16;
++    for (int i = 0; i < count; ++i) {
++        out[i] = in[i];
++        const float corrected = center + (static_cast<int>(in[i].x) - center) * (original / ratio);
++        out[i].x = static_cast<unsigned>(corrected + 0.5f);
++    }
++    return true;
++}
++}  // namespace ps2::wide
+--- a/runtime/src/disc.cpp
++++ b/runtime/src/disc.cpp
+@@ -1,9 +1,14 @@
++#ifdef PS2_DVD_CHD
++#include "dvd_chd.hpp"
++#endif
++#include <memory>
+ #include "ps2/disc.hpp"
+ #include "ps2/disc_bundle.hpp"
+ #include "ps2/hitch.hpp"
+ #include "ps2/os.hpp"
+ #include "disc_folder.hpp"
+ #include "load_stats.hpp"
++#include "toca_dvd_directory.hpp"
+ 
+ #include <algorithm>
+ #include <atomic>
+@@ -18,7 +23,6 @@
+ 
+ namespace {
+ 
+-std::FILE *g_file = nullptr;
+ Reader g_reader;
+ Probe g_probe;
+ std::uint64_t g_size = 0;
+@@ -112,41 +116,78 @@
+ }
+ 
+ bool open(const std::string &path) {
+-    if ((path == kBundleSentinel && open_bundle(path)) || open_folder(path) || open_bundle(path)) {
+-        if (g_file) {
+-            std::fclose(g_file);
+-            g_file = nullptr;
+-        }
+-        return true;
+-    }
+-    std::FILE *file = os::open(path, "rb");
++    std::error_code error;
++    if (std::filesystem::is_directory(os::path(path), error)) {
++        auto image = std::make_shared<TocaDvdDirectory>();
++        if (!image->open(path)) return false;
++        return open(path, image->size(), [image](std::uint64_t offset, void *out, std::size_t bytes) {
++            return image->read(offset, out, bytes);
++        });
++    }
++    if (path == kBundleSentinel && open_bundle(path)) return true;
++#ifdef PS2_DVD_CHD
++    if (upper(os::utf8(os::path(path).extension())) == ".CHD") {
++        auto image = std::make_shared<DvdChd>();
++        if (!image->open(path)) return false;
++        return open(path, image->size(), [image](std::uint64_t offset, void *out, std::size_t bytes) {
++            return image->read(offset, out, bytes);
++        });
++    }
++#endif
++    const std::shared_ptr<std::FILE> file(os::open(path, "rb"), [](std::FILE *handle) {
++        if (handle) std::fclose(handle);
++    });
+     if (!file) return false;
+ #if defined(_WIN32)
+-    const long long end = _fseeki64(file, 0, SEEK_END) == 0 ? _ftelli64(file) : -1;
++    const long long end = _fseeki64(file.get(), 0, SEEK_END) == 0 ? _ftelli64(file.get()) : -1;
+ #else
+-    const long long end = fseeko(file, 0, SEEK_END) == 0 ? static_cast<long long>(ftello(file)) : -1;
++    const long long end = fseeko(file.get(), 0, SEEK_END) == 0 ? static_cast<long long>(ftello(file.get())) : -1;
+ #endif
+     if (end < 0) {
+         std::fprintf(stderr, "[disc] %s: cannot find the size of the image\n", path.c_str());
+-        std::fclose(file);
+         return false;
+     }
+     // A second image (a disc swap) replaces the first: its file is closed once the reader no longer uses it, so it is neither
+     // leaked nor kept locked.
+-    std::FILE *previous = g_file;
+-    g_file = file;
+-    const bool opened = open(path, static_cast<std::uint64_t>(end), [file](std::uint64_t offset, void *out, std::size_t bytes) -> std::size_t {
++    return open(path, static_cast<std::uint64_t>(end), [file](std::uint64_t offset, void *out, std::size_t bytes) -> std::size_t {
+         // A failed seek reads nothing (read() then says "short read") instead of the sectors at the old position.
+ #if defined(_WIN32)
+-        if (_fseeki64(file, static_cast<long long>(offset), SEEK_SET) != 0) return 0;
++        if (_fseeki64(file.get(), static_cast<long long>(offset), SEEK_SET) != 0) return 0;
+ #else
+-        if (fseeko(file, static_cast<off_t>(offset), SEEK_SET) != 0) return 0;
+-#endif
+-        return std::fread(out, 1, bytes, file);
++        if (fseeko(file.get(), static_cast<off_t>(offset), SEEK_SET) != 0) return 0;
++#endif
++        return std::fread(out, 1, bytes, file.get());
+     });
+-    if (previous) std::fclose(previous);
+-    return opened;
+-}
++}
++
++namespace {
++template <class Dvd>
++bool write_dvd(const std::string &path, std::FILE *output) {
++    Dvd image;
++    if (!image.open(path)) return false;
++    std::vector<std::uint8_t> chunk(1024 * 1024);
++    for (std::uint64_t offset = 0; offset < image.size(); offset += chunk.size()) {
++        const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(chunk.size(), image.size() - offset));
++        if (image.read(offset, chunk.data(), count) != count) {
++            std::fprintf(stderr, "[disc] %s: cannot decode the DVD at byte %llu\n", path.c_str(),
++                         static_cast<unsigned long long>(offset));
++            return false;
++        }
++        if (std::fwrite(chunk.data(), 1, count, output) != count) return false;
++    }
++    return std::fflush(output) == 0;
++}
++}
++
++bool write_dvd_folder(const std::string &path, std::FILE *output) {
++    return write_dvd<TocaDvdDirectory>(path, output);
++}
++
++#ifdef PS2_DVD_CHD
++bool write_dvd_chd(const std::string &path, std::FILE *output) {
++    return write_dvd<DvdChd>(path, output);
++}
++#endif
+ 
+ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe) {
+     g_reader = std::move(reader);
+--- /dev/null
++++ b/runtime/src/dvd_chd.hpp
+@@ -0,0 +1,82 @@
++#pragma once
++
++#include "ps2/disc.hpp"
++#include "ps2/os.hpp"
++
++#include <libchdr/chd.h>
++
++#include <algorithm>
++#include <cstring>
++#include <limits>
++#include <memory>
++
++namespace ps2::disc {
++
++class DvdChd {
++public:
++    bool open(const std::string &path) {
++        file_.reset(os::open(path, "rb"));
++        if (!file_) return fail(path, "cannot open file");
++
++        chd_file *image = nullptr;
++        const auto open_error = chd_open_file(file_.get(), CHD_OPEN_READ, nullptr, &image);
++        if (open_error != CHDERR_NONE) return fail(path, "cannot open CHD", open_error);
++        image_.reset(image);
++
++        const auto &header = *chd_get_header(image_.get());
++        constexpr std::uint32_t max_hunk_size = 512 * 1024;
++        constexpr std::uint64_t max_dvd_size = 9'000'000'000;
++        if (header.version != 5 || header.unitbytes != kSector ||
++            !header.logicalbytes || header.logicalbytes > max_dvd_size ||
++            header.logicalbytes % kSector || header.hunkbytes % kSector ||
++            !header.hunkbytes || header.hunkbytes > max_hunk_size)
++            return fail(path, "expected a CHDv5 DVD image with 2048-byte sectors");
++
++        char dvd_metadata = 0;
++        if (chd_get_metadata(image_.get(), DVD_METADATA_TAG, 0, &dvd_metadata, sizeof dvd_metadata,
++                             nullptr, nullptr, nullptr) != CHDERR_NONE)
++            return fail(path, "missing DVD metadata");
++
++        size_ = header.logicalbytes;
++        hunk_.resize(header.hunkbytes);
++        return true;
++    }
++
++    std::uint64_t size() const { return size_; }
++
++    std::size_t read(std::uint64_t offset, void *output, std::size_t count) {
++        if (offset >= size_) return 0;
++        const auto wanted = static_cast<std::size_t>(std::min<std::uint64_t>(count, size_ - offset));
++        auto *out = static_cast<std::uint8_t *>(output);
++        std::size_t copied = 0;
++        while (copied < wanted) {
++            const auto position = offset + copied;
++            const auto index = static_cast<std::uint32_t>(position / hunk_.size());
++            if (cached_index_ != index) {
++                cached_index_ = std::numeric_limits<std::uint32_t>::max();
++                if (chd_read(image_.get(), index, hunk_.data()) != CHDERR_NONE) return copied;
++                cached_index_ = index;
++            }
++            const auto start = static_cast<std::size_t>(position % hunk_.size());
++            const auto step = std::min(wanted - copied, hunk_.size() - start);
++            std::memcpy(out + copied, hunk_.data() + start, step);
++            copied += step;
++        }
++        return copied;
++    }
++
++private:
++    static bool fail(const std::string &path, const char *why, chd_error detail = CHDERR_NONE) {
++        std::fprintf(stderr, "[disc] %s: %s%s%s\n", path.c_str(), why,
++                     detail == CHDERR_NONE ? "" : ": ", detail == CHDERR_NONE ? "" : chd_error_string(detail));
++        return false;
++    }
++
++    std::unique_ptr<std::FILE, decltype(&std::fclose)> file_{nullptr, std::fclose};
++    std::unique_ptr<chd_file, decltype(&chd_close)> image_{nullptr, chd_close};
++    std::vector<std::uint8_t> hunk_;
++    std::uint64_t size_ = 0;
++    std::uint32_t cached_index_ = std::numeric_limits<std::uint32_t>::max();
++};
++
++}
+--- a/runtime/src/ee_live.cpp
++++ b/runtime/src/ee_live.cpp
+@@ -59,7 +59,7 @@
+ 
+ // The headers the generated code includes, embedded in the runner (cmake/embed.cmake) so the library is compiled against exactly the
+ // layouts this runner has, whatever sits next to it.
+-extern const char kLiveHdrCpu[], kLiveHdrFpu[], kLiveHdrVu[], kLiveHdrMemory[], kLiveHdrMmi[], kLiveHdrGenerated[], kLiveHdrEeLiveAbi[];
++extern const char kLiveHdrCpu[], kLiveHdrFpu[], kLiveHdrVu[], kLiveHdrMemory[], kLiveHdrMmi[], kLiveHdrGenerated[], kLiveHdrEeLiveAbi[], kLiveHdrWide[];
+ 
+ namespace lb = ::ps2::live;
+ namespace fs = std::filesystem;
+@@ -663,7 +663,7 @@
+     fs::create_directories(src, error);
+     {
+         std::lock_guard lock(g->prep_mutex);
+-        if (error || !(g->headers = g->headers || lb::write_headers(g->cache / "include", {{"cpu.hpp", kLiveHdrCpu}, {"fpu.hpp", kLiveHdrFpu}, {"vu.hpp", kLiveHdrVu}, {"memory.hpp", kLiveHdrMemory}, {"mmi.hpp", kLiveHdrMmi}, {"generated.hpp", kLiveHdrGenerated}, {"ee_live_abi.hpp", kLiveHdrEeLiveAbi}}))) {
++        if (error || !(g->headers = g->headers || lb::write_headers(g->cache / "include", {{"cpu.hpp", kLiveHdrCpu}, {"fpu.hpp", kLiveHdrFpu}, {"vu.hpp", kLiveHdrVu}, {"memory.hpp", kLiveHdrMemory}, {"mmi.hpp", kLiveHdrMmi}, {"generated.hpp", kLiveHdrGenerated}, {"ee_live_abi.hpp", kLiveHdrEeLiveAbi}, {"wide.hpp", kLiveHdrWide}}))) {
+             b.why = "cannot write into " + ps2::os::utf8(g->cache);
+             return b;
+         }
+@@ -2188,7 +2188,7 @@
+     // The stamp says which libraries this runner may load: the translator, the headers, the flags and the program they were made for.
+     std::uint64_t h = 0xCBF29CE484222325ull;
+     h = lb::fnv(h, kGeneratorVersion, std::strlen(kGeneratorVersion));
+-    for (const char *text : {kLiveHdrCpu, kLiveHdrFpu, kLiveHdrVu, kLiveHdrMemory, kLiveHdrMmi, kLiveHdrGenerated, kLiveHdrEeLiveAbi})
++    for (const char *text : {kLiveHdrCpu, kLiveHdrFpu, kLiveHdrVu, kLiveHdrMemory, kLiveHdrMmi, kLiveHdrGenerated, kLiveHdrEeLiveAbi, kLiveHdrWide})
+         h = lb::fnv(h, text, std::strlen(text));
+     for (const std::string &f : g->flags)
+         if (f.rfind("-O", 0) != 0) h = lb::fnv(h, f.data(), f.size() + 1);   // the level of optimisation does not change what a library computes
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -1,3 +1,4 @@
++#include "ps2/wide.hpp"
+ #include "gpu.hpp"
+ #include "hwdraw.hpp"
+ #include "overlay.hpp"
+@@ -252,6 +253,9 @@
+ } g_bench;
+ std::vector<BenchInfo> g_bench_info;
+ std::uint64_t g_vblanks = 0;
++// A slow one-page FIFO read may recur after the next large render target.
++bool g_early_fifo = false;
++std::uint32_t g_fifo_window = 0, g_fifo_hold = 0;
+ 
+ // PS2_BATCH_LOG=1: once per frame, why the drawing batches ended (docs/speed.md, "The arena dip")
+ enum Why { kWhyKey, kWhyTexel, kWhyUnder, kWhyOverlap, kWhyZ, kWhyUpload, kWhyClut, kWhyCopy, kWhySize, kWhyFlush,
+@@ -4543,14 +4547,14 @@
+     rd.timestampWrites = timestamps;
+     WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
+     const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = wide::aspect(g_options.widescreen);
+     const float vw = std::min(w, h * aspect), vh = vw / aspect;
+     wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
+     // Log the viewport actually submitted, including changes after resizing.
+     static thread_local float last_w = 0, last_h = 0, last_aspect = 0;
+     if (last_w != w || last_h != h || last_aspect != aspect) {
+         std::fprintf(stderr, "[video] surface %.0fx%.0f, viewport %.2fx%.2f at %.2f,%.2f, aspect %s\n",
+-                     w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, g_options.widescreen ? "16:9" : "4:3");
++                     w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, wide::enabled() ? (aspect > wide::original ? "wide-camera" : "4:3") : (g_options.widescreen ? "16:9" : "4:3"));
+         last_w = w;
+         last_h = h;
+         last_aspect = aspect;
+@@ -6207,6 +6211,10 @@
+     if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 2u);
+     g_scale_edges = os::env("PS2_SCALE_EDGES") != "0";
+     if (const int tile = std::atoi(os::env("PS2_TILE").c_str()); tile == 4 || tile == 8 || tile == 16) g_tile = tile;
++    const std::string early = os::env("PS2_EARLY_FIFO");
++    g_early_fifo = early.empty() ? (g_dx12_compiler && g_vendor_id == 0x10de) : early == "1";
++    g_fifo_window = g_fifo_hold = 0;
++    if (g_early_fifo) std::fprintf(stderr, "[gpu] Adaptive 1x FIFO scheduling enabled\n");
+     g_strips = os::env("PS2_GPU_STRIPS") == "1";
+     // PS2_GPU_STRIPS_RATIO: a batch gets lists per strip when they hold at most this many times the entries of its lists per tile (4 or more: always)
+     const std::string strip_ratio = os::env("PS2_GPU_STRIPS_RATIO");
+@@ -6625,8 +6633,16 @@
+     const auto [may_write_z, may_write_colour_without_z] = setup_writes(setup, flags);
+     const std::uint64_t key = cache.key;
+     if (b.key != ~0ull && b.key != key) {
++        const bool start_early = g_fifo_window && g_scale == 1 &&
++            b.prims.size() / kPrimWords >= 1600 &&
++            !g_live && !hw::enabled() && !g_bench.capturing && !g_profile_out;
+         g_why = kWhyKey;
+         emit_all();
++        if (start_early) {
++            // Preserve the existing batch boundary and original FIFO order.
++            g_fifo_window = 0;
++            submit();
++        }
+     }
+     // When frame and depth buffers alias, flush_batch defers depth writes to kZMerge after rasterisation. Flush pending depth writes
+     // before a shape that may write colour without depth into physical pages holding pending depth writes so kZMerge does not overwrite the new colour.
+@@ -7308,6 +7324,7 @@
+         g_exact.tests = g_exact.merged = g_exact.hazards = g_exact.refused = g_exact.zhazards = 0;
+         g_exact.ns[0] = g_exact.ns[1] = 0;
+     }
++    if (g_fifo_window && !--g_fifo_window) g_fifo_hold = 0;
+     if (!g_bench.configured || g_bench.done) return;
+     ++g_vblanks;
+     if (g_bench.capturing) bench_run();
+@@ -7416,7 +7433,8 @@
+         if (p.busy && p.serial == serial) target = &p;
+     if (!target) return false;
+     const bool diagnose = readback_log_enabled();
+-    const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
++    const bool sample = g_early_fifo && g_scale == 1 && target->bytes == 8192;
++    const auto started = (diagnose || sample) ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+     wt::Scope s(wt::kWait);
+     const auto waiting = [&] {
+         for (const PendingDownload &p : g_pending)
+@@ -7427,6 +7445,12 @@
+     if (diagnose && log_slow_readback(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count())) std::fprintf(stderr, "[readback] async frame %llu serial %u bytes %u: wait %.3f ms\n",
+         static_cast<unsigned long long>(frame_count()), serial, target->bytes,
+         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
++    // Require a substantial stall. Keep the next few transfers in this mode
++    // so a shorter wait after a successful overlap does not immediately undo it.
++    if (!sample || !target->ready) g_fifo_hold = 0;
++    else if (std::chrono::steady_clock::now() - started >= std::chrono::milliseconds(5)) g_fifo_hold = 4;
++    else if (g_fifo_hold) --g_fifo_hold;
++    g_fifo_window = g_fifo_hold ? 2 : 0;
+     const bool done = target->busy && target->ready;
+     collect_download();
+     return done;
+@@ -8022,7 +8046,7 @@
+         const std::uint32_t param = display_params(g_last_src, current);
+         push_display(g_last_src, current, param);
+         const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-        const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++        const float aspect = wide::aspect(g_options.widescreen);
+         const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+         const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+         wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
+@@ -8123,7 +8147,7 @@
+     const std::uint32_t param = display_params(src, current);
+     push_display(src, current, param);
+     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = wide::aspect(g_options.widescreen);
+     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+     const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+     post::drain();  // the last picture is presented before this one's acquire
+@@ -8333,7 +8357,7 @@
+     // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
+     // window's size, the picture look and the Deinterlace choice of now
+     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = wide::aspect(g_options.widescreen);
+     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+     const std::uint32_t tail[4] = {blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+     wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
+--- a/runtime/src/gs/gpu/gs.wgsl
++++ b/runtime/src/gs/gpu/gs.wgsl
+@@ -1667,7 +1667,14 @@
+             let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
+             let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
+             // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
+-            let point = has(s, F_TME) && !is_hd_override && (!has(s, F_BILINEAR) || (direct && !upscaled_source)) && !mip_levels(s);
++            // A minified indexed HUD can store several texels per native
++            // pixel. Snapping every subpixel to that pixel loses whole digit
++            // strokes. Keep subpixel coordinates within the existing edge
++            // clamp. Leave 1:1 sprites, direct copies and mip chains alone.
++            let refine = SCALE > 1u && SHARP != 0u && !direct && !upscaled_source && !is_hd_override &&
++                abs(dx) <= 256.0 && abs(dy) <= 256.0 && !mip_levels(s) &&
++                (abs(du) > abs(dx) * 1.01 || abs(dv) > abs(dy) * 1.01);
++            let point = !refine && has(s, F_TME) && !is_hd_override && (!has(s, F_BILINEAR) || (direct && !upscaled_source)) && !mip_levels(s);
+             let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
+             let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
+             let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
+--- a/runtime/src/gs/gs.cpp
++++ b/runtime/src/gs/gs.cpp
+@@ -1,3 +1,4 @@
++#include "ps2/wide.hpp"
+ #include "gs.hpp"
+ 
+ #include "backend.hpp"
+@@ -1083,10 +1084,35 @@
+     if (s.count < needed) return;
+     if (draw) {
+         if (!trace::any() || trace::draw(s, needed)) {
+-            if (cpu_raster()) raster::draw(s, s.queue, needed);
+-#ifdef PS2_GPU
+-            if (gpu_on()) gpu::draw(s, s.queue, needed);
+-#endif
++            Vertex adjusted[3];
++             const Vertex *vertices = s.queue;
++             Context *clipped = nullptr;
++             std::uint64_t saved = 0;
++             if (wide::enabled()) {
++                 const auto attr = static_cast<unsigned>(s.prmodecont & 1u ? s.prim : (s.prim & 7u) | (s.prmode & ~7ull));
++                 auto &ctx = s.ctx[(attr >> 9) & 1u];
++                 if (wide::instruments(adjusted, s.queue, needed, attr, ctx.xyoffset, ctx.test, ctx.frame, ctx.scissor)) {
++                     vertices = adjusted;
++                     const unsigned left = ctx.scissor & 2047u;
++                     const unsigned right = (ctx.scissor >> 16) & 2047u;
++                     if (right > left && right < 200) {
++                         // Mini-map clips use physical pixels, just like vertices.
++                         const float scale = wide::original / wide::aspect(false);
++                         auto fit = [scale](float x) {
++                             return static_cast<unsigned>(256.5f + (x - 256.f) * scale);
++                         };
++                         saved = ctx.scissor;
++                         clipped = &ctx;
++                         ctx.scissor = (saved & ~0x07ff07ffull) | fit(left) | ((fit(right + 1) - 1) << 16);
++                         ++g_setup_generation;
++                     }
++                 }
++             }
++             if (cpu_raster()) raster::draw(s, vertices, needed);
++#ifdef PS2_GPU
++            if (gpu_on()) gpu::draw(s, vertices, needed);
++#endif
++            if (clipped) { clipped->scissor = saved; ++g_setup_generation; }
+         }
+         ++g_primitives;
+     }
+--- a/runtime/src/iop/kernel.cpp
++++ b/runtime/src/iop/kernel.cpp
+@@ -1,5 +1,6 @@
+ #include "kernel.hpp"
+ #include "usb.hpp"
++#include "ps2/wheel_feedback.hpp"
+ 
+ #include "hw.hpp"
+ #include "io.hpp"
+@@ -939,6 +940,16 @@
+                                 std::function<void(int, int)> done) {
+     using namespace kernel;
+     const std::string name = module_name_of(path);
++    // TOCA loads USBD from cdrom0: and cdrom: in one IOP session.
++    // A second instance loses the LGDEV registration on the first bus.
++    if (name == "USBD" && ps2::wheel_usb::enabled()) {
++        for (const auto &[id, m] : g_modules) {
++            if (m.name != name || !m.entry) continue;
++            const int existing = id;
++            if (done) done(existing, 0);
++            return existing;
++        }
++    }
+     auto hle = g_hle_modules.find(name);
+     if (hle != g_hle_modules.end()) {
+         if (g_trace_modules) std::fprintf(stderr, "[iop] %s handled natively\n", name.c_str());
+--- a/runtime/src/iop/sio2.cpp
++++ b/runtime/src/iop/sio2.cpp
+@@ -19,6 +19,9 @@
+ #include <deque>
+ #include <filesystem>
+ #include <fstream>
++#ifndef __EMSCRIPTEN__
++#include <future>
++#endif
+ #include <map>
+ #include <mutex>
+ #include <string>
+@@ -76,10 +79,16 @@
+     std::size_t address = 0;
+     std::uint8_t term = 0x55;
+     // The emulation thread changes the card; the window thread (window closed) or a console handler (Ctrl+C) may write the file
+-    // while that goes on, so a card command and a file write exclude each other.
++    // while that goes on. Hold the lock for snapshots and final writes only.
+     std::mutex lock;
+     std::atomic<bool> dirty{false};
+     std::atomic<std::uint32_t> quiet{0};  // frames since the last change; the file is written after 50
++#ifndef __EMSCRIPTEN__
++    // Only the card lock owner touches the future. The worker uses its own immutable image
++    // and exclusively owns the backup state until get() returns. Destroy it before the card.
++    std::atomic<bool> pending{false};
++    std::future<bool> writer;
++#endif
+     std::uint64_t reads = 0, writes = 0, erases = 0, reported = 0;  // pages read, pages written, blocks erased (one line at the end of the run)
+ };
+ 
+@@ -472,7 +481,7 @@
+ }
+ 
+ // Copies the card file as it is now into its backups folder (see above). `must`: whatever the time since the last copy (the card
+-// about to be written fails the check, so the file there may be the last whole card). Called with the card lock held, before the
++// about to be written fails the check, so the file there may be the last whole card). Called by the sole writer before the
+ // file is replaced; a copy that cannot be made is said once and does not stop the card write.
+ void back_up(Card &c, bool must) {
+ #ifdef __EMSCRIPTEN__
+@@ -848,13 +857,24 @@
+ // run ends while the game is in the middle of a save, or something went wrong) is still written, since it is what the game has,
+ // but only after the file it replaces was copied, whatever the time since the last copy: so a whole card is never replaced by a
+ // broken one without a copy, and the next run finds the file damaged and goes back to that copy.
+-bool write_card_file(Card &c, bool hurry) {
+-    const std::string problem = card_problem(c.data.data(), c.data.size());
++bool write_card_file(Card &c, const std::vector<std::uint8_t> &image, bool hurry) {
++    using Clock = std::chrono::steady_clock;
++    const auto start = Clock::now();
++    const std::string problem = card_problem(image.data(), image.size());
++    const auto checked = Clock::now();
+     static bool said = false;
+     if (!problem.empty() && !said) std::fprintf(stderr, "[mc] warning: the card the game has now fails the check (%s); the card file is copied before it is replaced\n", problem.c_str());
+     said = said || !problem.empty();
+     if (!hurry || !problem.empty()) back_up(c, !problem.empty());
+-    return os::replace_file(c.file, c.data.data(), c.data.size());
++    const auto backed = Clock::now();
++    const bool ok = os::replace_file(c.file, image.data(), image.size());
++    const auto end = Clock::now();
++    if (end - start >= std::chrono::milliseconds(20) || !os::env("PS2_CARD_TIMING").empty()) {
++        auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
++        std::fprintf(stderr, "[mc] persistence: check %.2f ms, backup %.2f ms, replace %.2f ms (%s)\n",
++                     ms(checked - start), ms(backed - checked), ms(end - backed), ok ? "ok" : "failed");
++    }
++    return ok;
+ }
+ 
+ // PS2_TEST_CARD_DIRTY=<frame>[,stop][,hold][,crash] is a switch for scripts/test_memcard.py, not for players. At that frame a marker text is
+@@ -888,12 +908,24 @@
+     }
+ }
+ 
+-// Writes the card file if the game changed the card since the last write. In a hurry (Ctrl+C, the console or terminal closing)
+-// the card lock is waited for only a moment; a card command that still holds it is in the middle of changing a page, so then
+-// the file is not written at all and keeps the last whole card.
+-void write_card(bool hurry) {
++// Completion is reported by the caller so callbacks stay on their original thread.
++void card_result(Card &c, bool success) {
++    if (!success) {
++        static bool complained = false;
++        if (!complained) std::fprintf(stderr, "[mc] cannot write %s (the card stays in memory and is tried again)\n", c.file.c_str());
++        complained = true;
++        c.dirty = true;
++        return;
++    }
++    std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
++    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
++}
++
++// One outstanding snapshot per card. A save made during disk I/O starts its own quiet
++// period and never gets cleared by the completion of an older snapshot.
++void write_card(bool hurry, bool periodic = false) {
+     Card &c = g_card;
+-    if (!c.present || !c.dirty || c.file.empty()) return;
++    if (!c.present || c.file.empty()) return;
+     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
+     if (!hurry) hold.lock();
+     else
+@@ -902,28 +934,53 @@
+         std::fprintf(stderr, "[mc] the card is busy, so %s is not written now; it keeps the card written last\n", c.file.c_str());
+         return;
+     }
+-    if (!c.dirty.exchange(false)) return;  // another thread wrote it in the meantime
++#ifndef __EMSCRIPTEN__
++    if (c.writer.valid()) {
++        if (periodic && c.writer.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
++        bool ok = false;
++        try {
++            ok = c.writer.get();
++        } catch (...) {
++            std::fprintf(stderr, "[mc] background write failed\n");
++        }
++        card_result(c, ok);
++        c.pending = false;
++        if (periodic && !ok) return;
++    }
++#endif
++    if (!c.dirty || (periodic && c.quiet < 50)) return;
+     c.quiet = 0;
+-    if (!write_card_file(c, hurry)) {
+-        static bool complained = false;
+-        if (!complained) std::fprintf(stderr, "[mc] cannot write %s (the card stays in memory and is tried again)\n", c.file.c_str());
+-        complained = true;
+-        c.dirty = true;
+-        return;
+-    }
+-    std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
+-    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
+-}
+-
+-}
+-
+-// every frame: the file is written 50 frames after the card was last changed (a game writes it in many small steps)
++#ifndef __EMSCRIPTEN__
++    if (periodic) {
++        try {
++            c.writer = std::async(std::launch::async, [card = &c, image = c.data]() {
++                return write_card_file(*card, image, false);
++            });
++            c.pending = true;
++            c.dirty = false;
++            return;
++        } catch (...) {
++            std::fprintf(stderr, "[mc] cannot start card writer, saving synchronously\n");
++        }
++    }
++#endif
++    const bool ok = write_card_file(c, c.data, hurry);
++    if (ok) c.dirty = false;
++    card_result(c, ok);
++}
++
++}
++
++// Give the game 50 quiet frames to finish a save. Also collect the result on idle frames.
+ void flush_cards() {
+     if (snapshot::speculating()) return;
+     Card &c = g_card;
+     test_hook(c);
+-    if (!c.dirty || c.quiet.fetch_add(1) + 1 < 50) return;
+-    write_card(false);
++    bool due = c.dirty && c.quiet.fetch_add(1) + 1 >= 50;
++#ifndef __EMSCRIPTEN__
++    due = due || c.pending;
++#endif
++    if (due) write_card(false, true);
+ }
+ 
+ // the end of the run (the window was closed, the frame limit was reached, the game stopped, Ctrl+C): the card file is written now
+@@ -949,7 +1006,12 @@
+ // the copy could not be written.
+ int save_card_after_crash(const char **where) {
+     Card &c = g_card;
+-    if (!c.present || !c.dirty || c.crash_file.empty()) return 0;
++    if (!c.present || c.crash_file.empty()) return 0;
++#ifndef __EMSCRIPTEN__
++    if (!c.dirty && !c.pending) return 0;
++#else
++    if (!c.dirty) return 0;
++#endif
+     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
+     for (int i = 0; i < 100 && !hold.try_lock(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+     if (!hold.owns_lock()) return 2;
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -1,3 +1,4 @@
++#include "ps2/wide.hpp"
+ #include "dmac.hpp"
+ #include "dispatch_cache.hpp"
+ #include "gs/gif.hpp"
+@@ -418,6 +419,7 @@
+         return;
+     }
+     crash::test_poll(crash::Thread::Game);
++    wide::tick();
+     // Offline EE cache preparation: capture only explicitly requested frames.
+     // Disabled for normal runs; the filenames retain the frame and address so
+     // a headless preparer can associate each image with the scripted input.
+--- /dev/null
++++ b/runtime/src/toca_dvd_directory.hpp
+@@ -0,0 +1,182 @@
++#pragma once
++
++#include "ps2/disc.hpp"
++#include "ps2/os.hpp"
++
++#include <algorithm>
++#include <array>
++#include <cstring>
++#include <memory>
++#include <string_view>
++
++#ifdef _WIN32
++#include <share.h>
++#endif
++
++namespace ps2::disc {
++
++// An ISO 9660 view of the extracted files. Keep the original file sectors so
++// the game's raw archive reads still land in the right files.
++class TocaDvdDirectory {
++public:
++    bool open(const std::string &path) {
++        const auto root = os::path(path);
++        extents_.reserve(std::size(kFiles));
++        for (const auto &entry : kFiles) {
++            const auto file_path = root / entry.path;
++            std::error_code error;
++            const auto size = std::filesystem::file_size(file_path, error);
++            if (error || size != entry.size) {
++                std::fprintf(stderr, "[disc] %s: expected a readable %u-byte file\n",
++                             os::utf8(file_path).c_str(), entry.size);
++                return false;
++            }
++#ifdef _WIN32
++            File file(_wfsopen(file_path.c_str(), L"rb", _SH_DENYWR), std::fclose);
++#else
++            File file(std::fopen(file_path.c_str(), "rb"), std::fclose);
++#endif
++            if (!file) {
++                std::fprintf(stderr, "[disc] %s: cannot open for reading\n", os::utf8(file_path).c_str());
++                return false;
++            }
++            const auto start = static_cast<std::uint64_t>(entry.sector) * kSector;
++            extents_.push_back({start, start + entry.size, std::move(file)});
++        }
++        return build_metadata();
++    }
++
++    std::uint64_t size() const { return static_cast<std::uint64_t>(kSectors) * kSector; }
++
++    std::size_t read(std::uint64_t offset, void *output, std::size_t count) {
++        if (offset >= size()) return 0;
++        const auto wanted = static_cast<std::size_t>(std::min<std::uint64_t>(count, size() - offset));
++        const auto end = offset + wanted;
++        auto *out = static_cast<std::uint8_t *>(output);
++        std::memset(out, 0, wanted);
++        if (offset < metadata_.size()) {
++            const auto length = static_cast<std::size_t>(std::min<std::uint64_t>(end, metadata_.size()) - offset);
++            std::memcpy(out, metadata_.data() + offset, length);
++        }
++        auto extent = std::lower_bound(extents_.begin(), extents_.end(), offset,
++                                       [](const Extent &file, auto at) { return file.end <= at; });
++        for (; extent != extents_.end() && extent->start < end; ++extent) {
++            const auto start = std::max(offset, extent->start);
++            const auto length = static_cast<std::size_t>(std::min(end, extent->end) - start);
++            if (std::fseek(extent->file.get(), static_cast<long>(start - extent->start), SEEK_SET) != 0) return start - offset;
++            const auto got = std::fread(out + (start - offset), 1, length, extent->file.get());
++            if (got != length) return start - offset + got;
++        }
++        return wanted;
++    }
++
++private:
++    struct FileEntry { std::uint32_t sector, size; const char *path; };
++    static constexpr FileEntry kFiles[] = {
++#include "toca_dvd_files.inc"
++    };
++    static constexpr std::uint32_t kSectors = 2293888;
++    static constexpr std::uint32_t kRoot = 20;
++    static constexpr std::string_view kDirectories[] = {
++        "", "CNF", "LICENSE", "MODULES", "NETGUI", "MODULES/SCEA", "NETGUI/IOPMODS"
++    };
++    using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;
++    struct Extent { std::uint64_t start, end; File file; };
++    struct Record { std::string name; std::uint32_t sector, size; bool directory; };
++    std::vector<Extent> extents_;
++    std::array<std::uint8_t, (kRoot + std::size(kDirectories)) * kSector> metadata_{};
++
++    static std::string_view parent(std::string_view path) {
++        const auto slash = path.rfind('/');
++        return slash == path.npos ? std::string_view{} : path.substr(0, slash);
++    }
++    static std::string_view filename(std::string_view path) {
++        const auto slash = path.rfind('/');
++        return slash == path.npos ? path : path.substr(slash + 1);
++    }
++    static std::uint32_t directory_index(std::string_view path) {
++        return static_cast<std::uint32_t>(std::find(std::begin(kDirectories), std::end(kDirectories), path) -
++                                          std::begin(kDirectories));
++    }
++    static void integer(std::uint8_t *out, std::uint32_t value, unsigned bytes, bool big) {
++        for (unsigned i = 0; i < bytes; ++i) out[big ? bytes - i - 1 : i] = static_cast<std::uint8_t>(value >> (i * 8));
++    }
++    static void both(std::uint8_t *out, std::uint32_t value, unsigned bytes) {
++        integer(out, value, bytes, false);
++        integer(out + bytes, value, bytes, true);
++    }
++    static std::size_t record_size(const Record &entry) { return (34 + entry.name.size()) & ~std::size_t{1}; }
++    static void record(std::uint8_t *out, const Record &entry) {
++        out[0] = static_cast<std::uint8_t>(record_size(entry));
++        both(out + 2, entry.sector, 4);
++        both(out + 10, entry.size, 4);
++        const std::uint8_t date[] = {104, 1, 1, 0, 0, 0, 0};
++        std::memcpy(out + 18, date, sizeof date);
++        out[25] = entry.directory ? 2 : 0;
++        both(out + 28, 1, 2);
++        out[32] = static_cast<std::uint8_t>(entry.name.size());
++        std::memcpy(out + 33, entry.name.data(), entry.name.size());
++    }
++    std::uint8_t *sector(std::uint32_t address) { return metadata_.data() + address * kSector; }
++
++    std::uint32_t path_table(std::uint8_t *out, bool big) {
++        std::uint32_t length = 0;
++        for (std::uint32_t i = 0; i < std::size(kDirectories); ++i) {
++            const auto name = i == 0 ? std::string_view("\0", 1) : filename(kDirectories[i]);
++            auto *row = out + length;
++            row[0] = static_cast<std::uint8_t>(name.size());
++            integer(row + 2, kRoot + i, 4, big);
++            integer(row + 6, directory_index(parent(kDirectories[i])) + 1, 2, big);
++            std::memcpy(row + 8, name.data(), name.size());
++            length += static_cast<std::uint32_t>((9 + name.size()) & ~std::size_t{1});
++        }
++        return length;
++    }
++
++    bool build_metadata() {
++        auto *pvd = sector(16);
++        std::memcpy(pvd, "\x01" "CD001\x01", 7);
++        std::fill(pvd + 8, pvd + 72, ' ');
++        std::memcpy(pvd + 8, "PLAYSTATION", 11);
++        std::memcpy(pvd + 40, "SLUS_211.82", 11);
++        both(pvd + 80, kSectors, 4);
++        both(pvd + 120, 1, 2);
++        both(pvd + 124, 1, 2);
++        both(pvd + 128, kSector, 2);
++        const auto table_size = path_table(sector(18), false);
++        path_table(sector(19), true);
++        both(pvd + 132, table_size, 4);
++        integer(pvd + 140, 18, 4, false);
++        integer(pvd + 148, 19, 4, true);
++        record(pvd + 156, {std::string(1, '\0'), kRoot, kSector, true});
++        std::fill(pvd + 190, pvd + 813, ' ');
++        for (unsigned i = 0; i < 4; ++i) std::fill_n(pvd + 813 + 17 * i, 16, '0');
++        pvd[881] = 1;
++        std::memcpy(sector(17), "\xff" "CD001\x01", 7);
++
++        for (std::uint32_t d = 0; d < std::size(kDirectories); ++d) {
++            const auto prefix = kDirectories[d];
++            std::vector<Record> rows{
++                {std::string(1, '\0'), kRoot + d, kSector, true},
++                {std::string(1, '\1'), kRoot + directory_index(parent(prefix)), kSector, true}
++            };
++            for (std::uint32_t i = 1; i < std::size(kDirectories); ++i)
++                if (parent(kDirectories[i]) == prefix)
++                    rows.push_back({std::string(filename(kDirectories[i])), kRoot + i, kSector, true});
++            for (const auto &entry : kFiles)
++                if (parent(entry.path) == prefix)
++                    rows.push_back({std::string(filename(entry.path)) + ";1", entry.sector, entry.size, false});
++            std::sort(rows.begin() + 2, rows.end(), [](const Record &a, const Record &b) { return a.name < b.name; });
++            std::size_t offset = 0;
++            for (const auto &row : rows) {
++                const auto length = record_size(row);
++                if (offset + length > kSector) return false;
++                record(sector(kRoot + d) + offset, row);
++                offset += length;
++            }
++        }
++        return true;
++    }
++};
++
++}
+--- /dev/null
++++ b/runtime/src/toca_dvd_files.inc
+@@ -0,0 +1,68 @@
++// File locations and byte lengths for SLUS-21182 v1.02, ordered by LBA.
++    {370, 860160, "NETGUI/BG.RGB"},
++    {790, 1146880, "NETGUI/BG2.RGB"},
++    {1350, 983040, "NETGUI/BG_PAL.RGB"},
++    {1830, 127536, "NETGUI/EFF.BD"},
++    {1893, 560, "NETGUI/EFF.HD"},
++    {1894, 637456, "NETGUI/EUROPEAN.PF"},
++    {2206, 14309, "NETGUI/IOPMODS/DEV9.IRX"},
++    {2213, 11609, "NETGUI/IOPMODS/EZMIDI.IRX"},
++    {2219, 143661, "NETGUI/IOPMODS/INET.IRX"},
++    {2290, 24861, "NETGUI/IOPMODS/INETCTL.IRX"},
++    {2303, 278305, "NETGUI/IOPMODS/IOPRP300.IMG"},
++    {2439, 6693, "NETGUI/IOPMODS/LIBNET.IRX"},
++    {2443, 30085, "NETGUI/IOPMODS/LIBSD.IRX"},
++    {2458, 96181, "NETGUI/IOPMODS/MCMAN.IRX"},
++    {2505, 7385, "NETGUI/IOPMODS/MCSERV.IRX"},
++    {2509, 63037, "NETGUI/IOPMODS/MODHSYN.IRX"},
++    {2540, 21941, "NETGUI/IOPMODS/MODMIDI.IRX"},
++    {2551, 8105, "NETGUI/IOPMODS/MSIFRPC.IRX"},
++    {2555, 65909, "NETGUI/IOPMODS/NETCNF.IRX"},
++    {2588, 31093, "NETGUI/IOPMODS/NTGUI2.IRX"},
++    {2604, 45925, "NETGUI/IOPMODS/PADMAN.IRX"},
++    {2627, 102589, "NETGUI/IOPMODS/PPP.IRX"},
++    {2678, 17305, "NETGUI/IOPMODS/PPPOE.IRX"},
++    {2687, 9161, "NETGUI/IOPMODS/SDRDRV.IRX"},
++    {2692, 6641, "NETGUI/IOPMODS/SIO2MAN.IRX"},
++    {2696, 17089, "NETGUI/IOPMODS/SMAP.IRX"},
++    {2705, 34993, "NETGUI/IOPMODS/USBD.IRX"},
++    {2723, 12853, "NETGUI/IOPMODS/USBKB.IRX"},
++    {2730, 2607936, "NETGUI/JAPANESE.PF"},
++    {4004, 131072, "NETGUI/JIS2UCS.BIN"},
++    {4068, 4251264, "NETGUI/KOREAN.PF"},
++    {6144, 4817944, "NETGUI/NTGUI.ELF"},
++    {8497, 131072, "NETGUI/UCS2JIS.BIN"},
++    {8561, 12689, "LICENSE/LIBEENET.TXT"},
++    {8568, 75, "SYSTEM.CNF"},
++    {8569, 4439976, "SLUS_211.82"},
++    {10737, 33521, "MODULES/CDVDSTM.IRX"},
++    {10754, 14309, "MODULES/DEV9.IRX"},
++    {10761, 282513, "MODULES/DNAS300.IMG"},
++    {10899, 21813, "MODULES/EENETCTL.IRX"},
++    {10910, 13445, "MODULES/ENT_DEVM.IRX"},
++    {10917, 31357, "MODULES/ENT_SMAP.IRX"},
++    {10933, 9109, "MODULES/EZENTCTL.IRX"},
++    {10938, 7909, "MODULES/EZNETCNF.IRX"},
++    {10942, 275345, "MODULES/IOPRP300.IMG"},
++    {11077, 49933, "MODULES/LGAUD.IRX"},
++    {11102, 50869, "MODULES/LGDEV.IRX"},
++    {11127, 30085, "MODULES/LIBSD.IRX"},
++    {11142, 96181, "MODULES/MCMAN.IRX"},
++    {11189, 7385, "MODULES/MCSERV.IRX"},
++    {11193, 7624, "MODULES/MOUSE.IRX"},
++    {11197, 65909, "MODULES/NETCNF.IRX"},
++    {11230, 45925, "MODULES/PADMAN.IRX"},
++    {11253, 1298972, "MODULES/SCEA/DNASDLL.REL"},
++    {11888, 9161, "MODULES/SDRDRV.IRX"},
++    {11893, 6641, "MODULES/SIO2MAN.IRX"},
++    {11897, 181900, "MODULES/SOUND.IRX"},
++    {11986, 34993, "MODULES/USBD.IRX"},
++    {12004, 12853, "MODULES/USBKB.IRX"},
++    {12011, 14809, "MODULES/USBMLOAD.IRX"},
++    {12019, 964, "CNF/ICON_EN.SYS"},
++    {12020, 964, "CNF/ICON_JP.SYS"},
++    {12021, 33688, "CNF/SYS_NET.ICO"},
++    {17632, 65536, "RDH.DIR"},
++    {17664, 1546313728, "RDH_0.HUG"},
++    {773120, 1546352640, "RDH_1.HUG"},
++    {1528576, 1546364928, "RDH_2.HUG"},
+--- a/scripts/disc.py
++++ b/scripts/disc.py
+@@ -1,8 +1,10 @@
+ import argparse
+ import fnmatch
++import hashlib
+ import os
+ import shutil
+ import struct
++import subprocess
+ import sys
+ import zipfile
+ 
+@@ -24,6 +26,59 @@
+     base = os.path.realpath(destination)
+     target = os.path.realpath(os.path.join(base, path))
+     return os.path.commonpath([base, target]) == base
++
++
++class DvdReader:
++    """A read-only view of the decoded DVD, backed by the native CHD reader."""
++
++    max_read = 4 * 1024 * 1024
++
++    def __init__(self, path):
++        reader = os.environ.get('PS2_DVD_READER')
++        if not reader:
++            raise OSError('DVD CHD or extracted-folder input requires PS2_DVD_READER')
++        self.path = path
++        self.pos = 0
++        self.process = subprocess.Popen([reader, path], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
++        try:
++            self.size = int(self.process.stdout.readline(32))
++            if self.size <= 0:
++                raise ValueError('invalid DVD size')
++        except ValueError as error:
++            self.close()
++            raise OSError(f'{path}: could not open DVD source') from error
++
++    def seek(self, offset):
++        if offset < 0:
++            raise ValueError('negative DVD seek')
++        self.pos = offset
++
++    def read(self, size):
++        remaining = min(size, self.size - self.pos)
++        data = bytearray()
++        while remaining > 0:
++            count = min(remaining, self.max_read)
++            try:
++                self.process.stdin.write(f'{self.pos} {count}\n'.encode('ascii'))
++                self.process.stdin.flush()
++                chunk = self.process.stdout.read(count)
++                if len(chunk) != count:
++                    raise OSError('short read from DVD reader')
++            except OSError as error:
++                raise OSError(f'{self.path}: cannot decode DVD at byte {self.pos}') from error
++            data.extend(chunk)
++            self.pos += count
++            remaining -= count
++        return data
++
++    def close(self):
++        try:
++            self.process.stdin.close()
++        except BrokenPipeError:
++            pass
++        finally:
++            self.process.stdout.close()
++            self.process.wait()
+ 
+ 
+ class Layer:
+@@ -38,14 +93,22 @@
+ class Image:
+     def __init__(self, path):
+         self.path = path
+-        self.file = open(path, 'rb')
+-        self.size = os.path.getsize(path)
+-        self.layers = [Layer(0, 0, self.pvd(16))]
+-        first = self.layers[0].sectors
+-        for sector in range(first, min(first + 64, self.size // SECTOR)):
+-            if self.read(sector, 1)[:6] == b'\x01CD001':
+-                self.layers.append(Layer(1, sector - 16, self.read(sector, 1)))
+-                break
++        if os.path.isdir(path) or path.lower().endswith('.chd'):
++            self.file = DvdReader(path)
++            self.size = self.file.size
++        else:
++            self.file = open(path, 'rb')
++            self.size = os.fstat(self.file.fileno()).st_size
++        try:
++            self.layers = [Layer(0, 0, self.pvd(16))]
++            first = self.layers[0].sectors
++            for sector in range(first, min(first + 64, self.size // SECTOR)):
++                if self.read(sector, 1)[:6] == b'\x01CD001':
++                    self.layers.append(Layer(1, sector - 16, self.read(sector, 1)))
++                    break
++        except BaseException:
++            self.file.close()
++            raise
+ 
+     def read(self, sector, count):
+         self.file.seek(sector * SECTOR)
+@@ -244,7 +307,7 @@
+ def main():
+     sys.stdout.reconfigure(newline='\n')
+     parser = argparse.ArgumentParser(description='Read files from PS2 CD and DVD images, including both layers of a DVD9.')
+-    parser.add_argument('command', choices=['info', 'list', 'extract', 'modules', 'iso'])
++    parser.add_argument('command', choices=['info', 'list', 'extract', 'modules', 'iso', 'sha256'])
+     parser.add_argument('image')
+     parser.add_argument('destination', nargs='?')
+     parser.add_argument('patterns', nargs='*', help='paths or globs to extract, everything below --limit if omitted')
+@@ -256,19 +319,31 @@
+             parser.error('iso needs the .iso file to write')
+         to_iso(args.image, args.destination)
+         return
+-    image = Image(args.image)
+-    if args.command == 'info':
+-        info(image)
+-    elif args.command == 'list':
+-        listing(image)
+-    elif args.command == 'modules':
+-        if not args.destination:
+-            parser.error('modules needs a destination folder')
+-        modules(image, args.destination)
+-    else:
+-        if not args.destination:
+-            parser.error('extract needs a destination folder')
+-        extract(image, args.destination, args.patterns, args.limit << 20)
++    try:
++        image = Image(args.image)
++        try:
++            if args.command == 'sha256':
++                image.file.seek(0)
++                digest = hashlib.sha256()
++                for chunk in iter(lambda: image.file.read(4 * 1024 * 1024), b''):
++                    digest.update(chunk)
++                print(digest.hexdigest())
++            elif args.command == 'info':
++                info(image)
++            elif args.command == 'list':
++                listing(image)
++            elif args.command == 'modules':
++                if not args.destination:
++                    parser.error('modules needs a destination folder')
++                modules(image, args.destination)
++            else:
++                if not args.destination:
++                    parser.error('extract needs a destination folder')
++                extract(image, args.destination, args.patterns, args.limit << 20)
++        finally:
++            image.file.close()
++    except OSError as error:
++        sys.exit(f'disc.py: {error}')
+ 
+ 
+ if __name__ == '__main__':
+--- a/scripts/port.sh
++++ b/scripts/port.sh
+@@ -27,7 +27,7 @@
+ 
+ usage() {
+   cat <<'EOF'
+-usage: scripts/port.sh <name> <game.iso | game.bin | game.cue | game.zip | game.7z | game.chd> [options]
++usage: scripts/port.sh <name> <game.iso | game.chd | extracted-folder | game.bin | game.cue | game.zip | game.7z> [options]
+ 
+ Turns a PS2 disc image you own into a browser build in build/web-<name> and a
+ native one in build/native-<name>. It reads the boot program named in
+@@ -42,6 +42,8 @@
+   --rounds N         exploring runs at most (default 8)
+   --no-explore       translate and build without running the game
+   --native-only      skip the browser build and the Emscripten SDK it needs
++  --dvd-sha256 HASH  verify the decoded DVD before extracting the boot program
++                     (CHD or extracted TOCA SLUS-21182 v1.02 folder, alias --chd-sha256)
+   --pnach FILE       apply a PCSX2 patch file, repeatable; patches that land in
+                      the executable are translated with it, the rest are
+                      written into memory at boot or every frame
+@@ -60,7 +62,7 @@
+ if ! [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || [[ "$name" == .* ]]; then
+   echo "game name '$name': use letters, digits, . _ and - only, not starting with a dot" >&2; exit 2
+ fi
+-frames=3600; rounds=8; explore=1; web=1; presses=(); pnach=(); wide=()
++frames=3600; rounds=8; explore=1; web=1; presses=(); pnach=(); wide=(); dvd_sha256=
+ while [ $# -gt 0 ]; do
+   case "$1" in
+     --frames) frames="$2"; shift ;;
+@@ -68,6 +70,10 @@
+     --rounds) rounds="$2"; shift ;;
+     --no-explore) explore=0 ;;
+     --native-only) web=0 ;;
++    --dvd-sha256|--chd-sha256)
++      dvd_sha256="${2:-}"
++      [[ "$dvd_sha256" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "$1 needs a 64-digit hex digest" >&2; exit 2; }
++      shift ;;
+     --pnach) [ -f "$2" ] || { echo "$2: no such file" >&2; exit 1; }; pnach+=("$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"); shift ;;
+     --pnach-section) pnach=(--section "$2" "${pnach[@]}"); shift ;;
+     --widescreen) wide=(--widescreen) ;;
+@@ -96,7 +102,56 @@
+ native="$ROOT/build/native-$name"
+ tools="$ROOT/build/tools"
+ export EMSDK="${EMSDK:-$ROOT/tools/emsdk}"
+-[ -e "$source_path" ] || [ -e "$game/disc.iso" ] || { echo "$source_path: no such file" >&2; exit 1; }
++dvd_mode=
++dvd_flags=()
++if [ -d "$source_path" ]; then
++  dvd_mode=folder
++elif [[ "${source_path,,}" == *.chd ]]; then
++  dvd_mode=chd
++  [ -f "$source_path" ] || { echo "$source_path: no such file" >&2; exit 2; }
++else
++  [ -z "$dvd_sha256" ] || { echo "--dvd-sha256 requires a DVD CHD or extracted folder" >&2; exit 2; }
++  [ -e "$source_path" ] || [ -e "$game/disc.iso" ] || { echo "$source_path: no such file" >&2; exit 1; }
++fi
++if [ -n "$dvd_mode" ] || [ -n "${PS2_LIBCHDR_DIR:-}" ]; then
++  [ "$web" = 0 ] || { echo "DVD CHD and extracted-folder setup require --native-only" >&2; exit 2; }
++  if [ -n "${PS2_LIBCHDR_DIR:-}" ]; then
++    [ -f "$PS2_LIBCHDR_DIR/CMakeLists.txt" ] || { echo "PS2_LIBCHDR_DIR must name the libchdr source directory" >&2; exit 2; }
++    dvd_flags=(-DPS2_LIBCHDR_DIR="$(cd "$PS2_LIBCHDR_DIR" && pwd)")
++    if [ "$windows" = 1 ] && [ -z "${CC:-}" ]; then
++      clang_c=$(command -v clang.exe) || { echo "Set CC to the C compiler paired with the Windows clang++ toolchain" >&2; exit 2; }
++      dvd_flags+=(-DCMAKE_C_COMPILER="$clang_c")
++    fi
++  else
++    [ "$dvd_mode" != chd ] || { echo "DVD CHD setup requires PS2_LIBCHDR_DIR" >&2; exit 2; }
++    dvd_flags=(-DPS2_LIBCHDR_DIR=)
++  fi
++fi
++ninja_jobs=
++if [ -n "${PS2_JOBS:-}" ]; then
++  case "$PS2_JOBS" in ''|*[!0-9]*|0*) echo "PS2_JOBS=$PS2_JOBS: expected a positive number" >&2; exit 2 ;; esac
++  ninja_jobs="-j$PS2_JOBS"
++fi
++if [ -n "$dvd_mode" ]; then
++  # The reader builds before any game-specific files exist.
++  . "$here/cxx.sh"
++  reader_build="$ROOT/build/dvd-reader"
++  [ "$dvd_mode" != folder ] || reader_build="$ROOT/build/dvd-reader-folder"
++  cmake -S "$ROOT" -B "$reader_build" -G Ninja -DCMAKE_BUILD_TYPE=Release "${cxx_flags[@]}" "${dvd_flags[@]}" > /dev/null
++  ninja -C "$reader_build" ${ninja_jobs:-} ps2dvdread
++  if [ "$windows" = 1 ]; then
++    PS2_DVD_READER="$(cd "$reader_build" && pwd -W)/ps2dvdread.exe"
++  else
++    PS2_DVD_READER="$reader_build/ps2dvdread"
++  fi
++  export PS2_DVD_READER
++  [ "${PS2_PORT_DVD_READER_ONLY:-0}" != 1 ] || exit 0
++  if [ -n "$dvd_sha256" ]; then
++    actual=$("${py[@]}" -I "$here/disc.py" sha256 "$source_path") || exit 2
++    [ "$actual" = "${dvd_sha256,,}" ] || { echo "$source_path: decoded DVD SHA-256 is $actual, expected ${dvd_sha256,,}" >&2; exit 2; }
++    echo "Verified decoded DVD SHA-256 $actual"
++  fi
++fi
+ 
+ . "$here/configure.sh"
+ 
+@@ -149,7 +204,15 @@
+ 
+ echo "== [1/6] disc"
+ iso="$game/disc.iso"
+-if [ -e "$iso" ]; then
++if [ "$dvd_mode" = folder ]; then
++  if [ "$windows" = 0 ]; then iso=$(cd "$source_path" && pwd); else iso=$(cd "$source_path" && pwd -W); fi
++elif [ "$dvd_mode" = chd ]; then
++  if [ "$windows" = 0 ]; then dir=$(cd "$(dirname "$source_path")" && pwd); else dir=$(cd "$(dirname "$source_path")" && pwd -W); fi
++  iso="$dir/$(basename "$source_path")"
++elif [ "${PS2_PORT_DIRECT_ISO:-0}" = 1 ] && [[ "${source_path,,}" == *.iso ]]; then
++  [ -f "$source_path" ] || { echo "$source_path: no such file" >&2; exit 2; }
++  iso="$source_path"
++elif [ -e "$iso" ]; then
+   echo "already in place"
+ else
+   case "${source_path,,}" in
+@@ -285,11 +348,6 @@
+ touch "$game/entries.txt"
+ translate
+ 
+-ninja_jobs=
+-if [ -n "${PS2_JOBS:-}" ]; then
+-  case "$PS2_JOBS" in ''|*[!0-9]*|0*) echo "PS2_JOBS=$PS2_JOBS: expected a positive number" >&2; exit 2 ;; esac
+-  ninja_jobs="-j$PS2_JOBS"
+-fi
+ . "$here/runtime.sh"
+ . "$here/build_units.sh"
+ 
+@@ -297,6 +355,7 @@
+ # compiled once for all games (scripts/runtime.sh); PS2_GS_PCSX2=0 leaves it out.
+ build_native() {
+   . "$here/cxx.sh"
++  cxx_flags+=("${dvd_flags[@]}")
+   shared_runtime
+   shared_renderer
+   build_runner || { renderer_drop "$native" && build_runner; } || exit 1

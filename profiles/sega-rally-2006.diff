@@ -1,0 +1,721 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -180,7 +180,7 @@
+         # (runtime/src/ee_live.cpp, docs/ee-live.md): the translator is the one of the eerecomp tool, and the headers its output includes
+         # are embedded in the runner as well.
+         target_sources(ps2runtime PRIVATE recomp/eerecomp_gen.cpp recomp/codegen.cpp recomp/analysis.cpp recomp/elf.cpp recomp/snr2.cpp)
+-        foreach(entry "cpu:Cpu" "fpu:Fpu" "vu:Vu" "vu_ops:VuOps" "memory:Memory" "mmi:Mmi" "generated:Generated" "ee_live_abi:EeLiveAbi")
++        foreach(entry "cpu:Cpu" "fpu:Fpu" "vu:Vu" "vu_ops:VuOps" "memory:Memory" "mmi:Mmi" "generated:Generated" "ee_live_abi:EeLiveAbi" "wide:Wide")
+             string(REPLACE ":" ";" pair "${entry}")
+             list(GET pair 0 hdr)
+             list(GET pair 1 sym)
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -2,6 +2,7 @@
+ #include "big_stack_thread.hpp"
+ #include "stick_map.hpp"
+ 
++#include "ps2/wide.hpp"
+ #include "ps2/system.hpp"
+ 
+ #ifdef _WIN32
+@@ -2023,6 +2024,8 @@
+             else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
+             else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
+         }
++        if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
++            ps2::wide::resize(e.window.data1, e.window.data2);
+         if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
+             int w = 0, h = 0;
+             SDL_GetWindowSizeInPixels(g_window, &w, &h);
+@@ -2095,6 +2098,12 @@
+         SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w) * (tex_wide ? 9 : 3) / (tex_wide ? 16 : 4));
+         g_tex_w = w;
+         g_tex_h = h;
++    }
++    if (ps2::wide::enabled()) {
++        int lw, lh;
++        SDL_RenderGetLogicalSize(g_renderer, &lw, &lh);
++        const int height = static_cast<int>(w / ps2::wide::aspect(false) + 0.5f);
++        if (lw != static_cast<int>(w) || lh != height) SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), height);
+     }
+     SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
+     SDL_RenderClear(g_renderer);
+@@ -2808,6 +2817,7 @@
+     if (g_window) {
+         int actual_w = 0, actual_h = 0;
+         SDL_GetWindowSize(g_window, &actual_w, &actual_h);
++        ps2::wide::resize(actual_w, actual_h);
+         std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
+                      fullscreen ? "desktop fullscreen" : "windowed");
+     }
+--- a/recomp/codegen.cpp
++++ b/recomp/codegen.cpp
+@@ -320,7 +320,7 @@
+         prepare_unit_soft_spans(end);
+ 
+         std::ostringstream head;
+-        head << "#include \"units.hpp\"\n\nnamespace gen {\n\nusing namespace ps2;\n\n";
++        head << "#include \"units.hpp\"\n#include \"ps2/wide.hpp\"\n\nnamespace gen {\n\nusing namespace ps2;\n\n";
+         head << "const std::uint16_t " << table_name(u) << "[" << (layout_.size() / 4) << "] = {";
+         std::vector<std::uint16_t> dense(layout_.size() / 4, 0);
+         for (const auto &[a, id] : ids_[u]) dense[(a - base_) >> 2] = id;
+@@ -1289,6 +1289,17 @@
+     }
+ 
+     std::string bcv(const Insn &i) { return std::format("{}.w[{}]", vf(i.ft()), i.bc()); }
++
++    bool race_camera_pair(std::uint32_t pc) const {
++        if (relocatable_ || pc < 12) return false;
++        const auto word = [&](int n) { return image_.word(pc + n * 4).value_or(0u); };
++        // Require both operations so that neither one alone can introduce zoom.
++        return (word(0) >> 16) == 0xe780u && word(-3) == word(0) + 4 &&
++               word(-2) == 0x0013082au && word(-1) == 0x10200005u &&
++               word(120) == 0x021d1821u && word(121) == 0xae60001cu &&
++               word(122) == 0xc4600240u && word(123) == 0x3c023f80u &&
++               word(124) == 0xae60002cu;
++    }
+ 
+     void simple(const Insn &i, bool in_slot = false) {
+         const std::uint32_t rs = i.rs(), rt = i.rt(), rd = i.rd(), sa = i.sa();
+@@ -1403,7 +1414,7 @@
+                 case Sh: line(std::format("st16({}, static_cast<std::uint16_t>({}));", address(i), w(rt))); break;
+                 case Sw: line(std::format("st32({}, {});", address(i), w(rt))); break;
+                 case Sd: line(std::format("st64({}, {});", address(i), d(rt))); break;
+-                case Swc1: line(std::format("st32({}, {});", address(i), f(i.ft()))); break;
++                case Swc1: line(std::format("st32({}, {});", address(i), race_camera_pair(i.pc) ? "wide::camera_width(" + f(i.ft()) + ")" : f(i.ft()))); break;
+                 default: break;
+                 }
+             }
+@@ -1421,7 +1432,11 @@
+         case Lw: if (rt) line(std::format("set32(c.r[{}], ld32({}));", rt, address(i))); else line(std::format("(void)ld32({});", address(i))); break;
+         case Lwu: if (rt) line(std::format("c.r[{}].d[0] = ld32({});", rt, address(i))); else line(std::format("(void)ld32({});", address(i))); break;
+         case Ld: if (rt) line(std::format("c.r[{}].d[0] = ld64({});", rt, address(i))); else line(std::format("(void)ld64({});", address(i))); break;
+-        case Lwc1: line(std::format("{} = ld32({});", f(i.ft()), address(i))); break;
++        case Lwc1:
++            line(std::format("{} = ld32({});", f(i.ft()), address(i)));
++            if (i.pc >= 0x1e8u && race_camera_pair(i.pc - 0x1e8u))
++                line(std::format("if (wide::enabled()) {{ c.f[0] = wide::angle(c.f[0]); st32({}, c.f[0]); }}", address(i)));
++            break;
+         case Lqc2:
+             if (i.ft()) line(std::format("ld128({} & ~15u, {});", address(i), vf(i.ft())));
+             else line(std::format("{{ Reg128 scratch; ld128({} & ~15u, scratch); }}", address(i)));
+--- /dev/null
++++ b/runtime/include/ps2/wide.hpp
+@@ -0,0 +1,83 @@
++#pragma once
++#include <atomic>
++#include <cstdint>
++#include <cstdlib>
++#include <cmath>
++#include <cstring>
++
++namespace ps2::wide {
++constexpr float original = 4.f / 3.f;
++
++inline bool enabled() {
++    static const bool on = [] {
++        const char *value = std::getenv("PS2_WIDE_CAMERA");
++        return value && std::strcmp(value, "1") == 0;
++    }();
++    return on;
++}
++
++// The window, EE and renderer may all run on different threads.
++inline std::atomic<float> target{original};
++inline std::atomic<float> active{original};
++inline unsigned remaining = 0; // EE thread only
++
++inline void resize(int width, int height) {
++    if (!enabled() || width <= 0 || height <= 0) return;
++    const float ratio = static_cast<float>(width) / height;
++    target.store(ratio < original ? original : ratio > 32.f / 9.f ? 32.f / 9.f : ratio, std::memory_order_relaxed);
++}
++
++inline void tick() {
++    // Allow interlaced fields and a short gap between camera updates.
++    if (remaining && !--remaining) active.store(original, std::memory_order_relaxed);
++}
++
++inline float aspect(bool legacy) {
++    if (!enabled()) return legacy ? 16.f / 9.f : original;
++    return active.load(std::memory_order_relaxed);
++}
++
++inline float scalar(std::uint32_t bits) {
++    float x;
++    std::memcpy(&x, &bits, sizeof(x));
++    return x;
++}
++
++inline std::uint32_t camera_width(std::uint32_t bits) {
++    if (!enabled()) return bits;
++    const float ratio = target.load(std::memory_order_relaxed);
++    const float width = scalar(bits);
++    if (ratio <= original || !(width > .5f && width < 2.f)) return bits;
++    const float corrected = width * (ratio / original);
++    std::memcpy(&bits, &corrected, sizeof(bits));
++    remaining = 6;
++    active.store(ratio, std::memory_order_relaxed);
++    return bits;
++}
++
++// Match the frustum used by the road mesh with the raster projection.
++// The game derives vertical FOV from this angle and the camera width.
++inline std::uint32_t angle(std::uint32_t bits) {
++    const float ratio = aspect(false);
++    const float fov = scalar(bits);
++    if (ratio <= original || !(fov > 0.f && fov < 3.14f)) return bits;
++    const float expanded = 2.f * std::atan(std::tan(.5f * fov) * ratio / original);
++    std::memcpy(&bits, &expanded, sizeof(bits));
++    return bits;
++}
++
++template<class Vertex>
++inline bool instruments(Vertex *out, const Vertex *in, int count, unsigned attr,
++                        std::uint64_t xyoffset, std::uint64_t test, std::uint64_t frame, std::uint64_t) {
++    if (((frame >> 16) & 63u) != 8u || (in[0].z != 0u || !(attr & 64u) || ((test >> 17) & 3u) != 0u)) return false;
++    const float ratio = active.load(std::memory_order_relaxed);
++    if (ratio <= original) return false;
++    const int center = static_cast<int>(xyoffset & 65535u) + 256 * 16;
++    for (int i = 0; i < count; ++i) {
++        out[i] = in[i];
++        const float corrected = center + (static_cast<int>(in[i].x) - center) * (original / ratio);
++        out[i].x = static_cast<unsigned>(corrected + 0.5f);
++    }
++    return true;
++}
++}  // namespace ps2::wide
+--- a/runtime/src/ee_live.cpp
++++ b/runtime/src/ee_live.cpp
+@@ -59,7 +59,7 @@
+ 
+ // The headers the generated code includes, embedded in the runner (cmake/embed.cmake) so the library is compiled against exactly the
+ // layouts this runner has, whatever sits next to it.
+-extern const char kLiveHdrCpu[], kLiveHdrFpu[], kLiveHdrVu[], kLiveHdrMemory[], kLiveHdrMmi[], kLiveHdrGenerated[], kLiveHdrEeLiveAbi[];
++extern const char kLiveHdrCpu[], kLiveHdrFpu[], kLiveHdrVu[], kLiveHdrMemory[], kLiveHdrMmi[], kLiveHdrGenerated[], kLiveHdrEeLiveAbi[], kLiveHdrWide[];
+ 
+ namespace lb = ::ps2::live;
+ namespace fs = std::filesystem;
+@@ -663,7 +663,7 @@
+     fs::create_directories(src, error);
+     {
+         std::lock_guard lock(g->prep_mutex);
+-        if (error || !(g->headers = g->headers || lb::write_headers(g->cache / "include", {{"cpu.hpp", kLiveHdrCpu}, {"fpu.hpp", kLiveHdrFpu}, {"vu.hpp", kLiveHdrVu}, {"memory.hpp", kLiveHdrMemory}, {"mmi.hpp", kLiveHdrMmi}, {"generated.hpp", kLiveHdrGenerated}, {"ee_live_abi.hpp", kLiveHdrEeLiveAbi}}))) {
++        if (error || !(g->headers = g->headers || lb::write_headers(g->cache / "include", {{"cpu.hpp", kLiveHdrCpu}, {"fpu.hpp", kLiveHdrFpu}, {"vu.hpp", kLiveHdrVu}, {"memory.hpp", kLiveHdrMemory}, {"mmi.hpp", kLiveHdrMmi}, {"generated.hpp", kLiveHdrGenerated}, {"ee_live_abi.hpp", kLiveHdrEeLiveAbi}, {"wide.hpp", kLiveHdrWide}}))) {
+             b.why = "cannot write into " + ps2::os::utf8(g->cache);
+             return b;
+         }
+@@ -2188,7 +2188,7 @@
+     // The stamp says which libraries this runner may load: the translator, the headers, the flags and the program they were made for.
+     std::uint64_t h = 0xCBF29CE484222325ull;
+     h = lb::fnv(h, kGeneratorVersion, std::strlen(kGeneratorVersion));
+-    for (const char *text : {kLiveHdrCpu, kLiveHdrFpu, kLiveHdrVu, kLiveHdrMemory, kLiveHdrMmi, kLiveHdrGenerated, kLiveHdrEeLiveAbi})
++    for (const char *text : {kLiveHdrCpu, kLiveHdrFpu, kLiveHdrVu, kLiveHdrMemory, kLiveHdrMmi, kLiveHdrGenerated, kLiveHdrEeLiveAbi, kLiveHdrWide})
+         h = lb::fnv(h, text, std::strlen(text));
+     for (const std::string &f : g->flags)
+         if (f.rfind("-O", 0) != 0) h = lb::fnv(h, f.data(), f.size() + 1);   // the level of optimisation does not change what a library computes
+--- a/runtime/src/gs/gpu/blit.wgsl
++++ b/runtime/src/gs/gpu/blit.wgsl
+@@ -323,10 +323,18 @@
+ 
+ // A picture bigger than the window (an upscaled one in a smaller window): the looks above enlarge, and reading a few source pixels
+ // per screen pixel skips the rest, which put jagged steps along thin edges such as text. Here every screen pixel is the average of
+-// the source area it covers (2 to 6 smooth reads each way), the clean reduction that upscaling is for; it needs no edge smoothing.
++// the source area it covers (2 to 6 smooth reads each way), used as a bounded fallback for extreme reductions.
+ fn reduced_scene(uv: vec2<f32>) -> vec3<f32> {
+     let size = vec2<f32>(f32(blit.width), f32(blit.height));
+-    let footprint = size / vec2<f32>(f32(blit.out_width), f32(blit.out_height));
++    let pixel = size / vec2<f32>(f32(blit.out_width), f32(blit.out_height));
++    // The usual edge pass runs on the source grid and can reintroduce
++    // high frequencies after reduction. For an AA look, overlap adjacent
++    // output footprints slightly, only along axes that shrink. Retain the
++    // normalized tent integral and the existing worst-case sample bound.
++    let overlap = clamp(pixel - 1.0, vec2<f32>(0.0), vec2<f32>(1.0));
++    let footprint = pixel + select(vec2<f32>(0.0),
++        min(max(vec2<f32>(10.0) - pixel, vec2<f32>(0.0)), 0.1875 * overlap),
++        (blit.options & 1u) != 0u);
+     let n = vec2<i32>(clamp(ceil(footprint) + 1.0, vec2<f32>(2.0), vec2<f32>(6.0)));
+     let centre = uv * size - 0.5;
+     var sum = vec3<f32>(0.0);
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -1,3 +1,4 @@
++#include "ps2/wide.hpp"
+ #include "gpu.hpp"
+ #include "hwdraw.hpp"
+ #include "overlay.hpp"
+@@ -252,6 +253,9 @@
+ } g_bench;
+ std::vector<BenchInfo> g_bench_info;
+ std::uint64_t g_vblanks = 0;
++// A slow one-page FIFO read may recur after the next large render target.
++bool g_early_fifo = false, g_fifo_vulkan = false;
++std::uint32_t g_fifo_window = 0, g_fifo_prims = 0;
+ 
+ // PS2_BATCH_LOG=1: once per frame, why the drawing batches ended (docs/speed.md, "The arena dip")
+ enum Why { kWhyKey, kWhyTexel, kWhyUnder, kWhyOverlap, kWhyZ, kWhyUpload, kWhyClut, kWhyCopy, kWhySize, kWhyFlush,
+@@ -4543,14 +4547,14 @@
+     rd.timestampWrites = timestamps;
+     WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
+     const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = wide::aspect(g_options.widescreen);
+     const float vw = std::min(w, h * aspect), vh = vw / aspect;
+     wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
+     // Log the viewport actually submitted, including changes after resizing.
+     static thread_local float last_w = 0, last_h = 0, last_aspect = 0;
+     if (last_w != w || last_h != h || last_aspect != aspect) {
+         std::fprintf(stderr, "[video] surface %.0fx%.0f, viewport %.2fx%.2f at %.2f,%.2f, aspect %s\n",
+-                     w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, g_options.widescreen ? "16:9" : "4:3");
++                     w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, wide::enabled() ? (aspect > wide::original ? "wide-camera" : "4:3") : (g_options.widescreen ? "16:9" : "4:3"));
+         last_w = w;
+         last_h = h;
+         last_aspect = aspect;
+@@ -5980,6 +5984,7 @@
+     }
+     bool selected_dx12 = false;
+     g_vendor_id = 0;
++    g_fifo_vulkan = false;
+ #ifdef _WIN32
+     g_prime_startup_uploads = false;
+ #endif
+@@ -5987,6 +5992,8 @@
+     if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
+         selected_dx12 = info.backendType == WGPUBackendType_D3D12;
+ #ifdef _WIN32
++        // Use the active adapter even when the requested backend fell back.
++        g_fifo_vulkan = info.backendType == WGPUBackendType_Vulkan;
+         g_prime_startup_uploads = (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12) &&
+                                   info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
+                                   os::env("PS2_GPU_PRIME_UPLOAD") != "0";
+@@ -6136,14 +6143,10 @@
+     }
+     if (order.empty()) {
+ #ifdef _WIN32
+-        if (hw::enabled()) {  // PS2_GPU_HW=1: on the one Windows laptop tried the card path ran faster on Vulkan while the painter is faster on Direct3D 12; PS2_GPU_BACKEND still wins.
+-            order.push_back({WGPUInstanceBackend_Vulkan, "Vulkan"});
+-            order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12"});
+-        } else
+-        {
+-            order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12"});
+-            order.push_back({WGPUInstanceBackend_Vulkan, "Vulkan"});
+-        }
++        // Avoid long DX12 presentation stalls seen during Arcade on Windows.
++        // The adapter loop still tries both hardware APIs before software.
++        order.push_back({WGPUInstanceBackend_Vulkan, "Vulkan"});
++        order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12"});
+ #else
+         order.push_back({WGPUInstanceBackend_Primary, "the best API"});
+ #endif
+@@ -6207,6 +6210,10 @@
+     if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 2u);
+     g_scale_edges = os::env("PS2_SCALE_EDGES") != "0";
+     if (const int tile = std::atoi(os::env("PS2_TILE").c_str()); tile == 4 || tile == 8 || tile == 16) g_tile = tile;
++    const std::string early = os::env("PS2_EARLY_FIFO");
++    g_early_fifo = early.empty() ? ((g_dx12_compiler || g_fifo_vulkan) && g_vendor_id == 0x10de) : early == "1";
++    g_fifo_window = g_fifo_prims = 0;
++    if (g_early_fifo) std::fprintf(stderr, "[gpu] Adaptive 1x FIFO scheduling enabled\n");
+     g_strips = os::env("PS2_GPU_STRIPS") == "1";
+     // PS2_GPU_STRIPS_RATIO: a batch gets lists per strip when they hold at most this many times the entries of its lists per tile (4 or more: always)
+     const std::string strip_ratio = os::env("PS2_GPU_STRIPS_RATIO");
+@@ -6625,8 +6632,19 @@
+     const auto [may_write_z, may_write_colour_without_z] = setup_writes(setup, flags);
+     const std::uint64_t key = cache.key;
+     if (b.key != ~0ull && b.key != key) {
++        // Count completed batches rather than requiring one large batch.
++        // Split only at a natural boundary, at most once per depth read.
++        if (g_fifo_window) g_fifo_prims += static_cast<std::uint32_t>(b.prims.size() / kPrimWords);
++        const bool start_early = g_fifo_window && g_scale == 1 &&
++            g_fifo_prims >= 1800 &&
++            !g_live && !hw::enabled() && !g_bench.capturing && !g_profile_out;
+         g_why = kWhyKey;
+         emit_all();
++        if (start_early) {
++            // Preserve the existing batch boundary and original FIFO order.
++            g_fifo_window = 0;
++            submit();
++        }
+     }
+     // When frame and depth buffers alias, flush_batch defers depth writes to kZMerge after rasterisation. Flush pending depth writes
+     // before a shape that may write colour without depth into physical pages holding pending depth writes so kZMerge does not overwrite the new colour.
+@@ -7308,6 +7326,7 @@
+         g_exact.tests = g_exact.merged = g_exact.hazards = g_exact.refused = g_exact.zhazards = 0;
+         g_exact.ns[0] = g_exact.ns[1] = 0;
+     }
++    if (g_fifo_window && !--g_fifo_window) g_fifo_prims = 0;
+     if (!g_bench.configured || g_bench.done) return;
+     ++g_vblanks;
+     if (g_bench.capturing) bench_run();
+@@ -7416,7 +7435,8 @@
+         if (p.busy && p.serial == serial) target = &p;
+     if (!target) return false;
+     const bool diagnose = readback_log_enabled();
+-    const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
++    const bool sample = g_early_fifo && g_scale == 1 && target->bytes == 8192;
++    const auto started = (diagnose || sample) ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+     wt::Scope s(wt::kWait);
+     const auto waiting = [&] {
+         for (const PendingDownload &p : g_pending)
+@@ -7427,6 +7447,11 @@
+     if (diagnose && log_slow_readback(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count())) std::fprintf(stderr, "[readback] async frame %llu serial %u bytes %u: wait %.3f ms\n",
+         static_cast<unsigned long long>(frame_count()), serial, target->bytes,
+         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
++    // Arcade reads the same size depth page every frame. Short waits
++    // after a successful overlap should not disable the next overlap.
++    // Expire the prediction when downloads stop or the transfer changes.
++    g_fifo_window = sample && target->ready ? 2 : 0;
++    g_fifo_prims = 0;
+     const bool done = target->busy && target->ready;
+     collect_download();
+     return done;
+@@ -8022,7 +8047,7 @@
+         const std::uint32_t param = display_params(g_last_src, current);
+         push_display(g_last_src, current, param);
+         const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-        const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++        const float aspect = wide::aspect(g_options.widescreen);
+         const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+         const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+         wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
+@@ -8123,7 +8148,7 @@
+     const std::uint32_t param = display_params(src, current);
+     push_display(src, current, param);
+     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = wide::aspect(g_options.widescreen);
+     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+     const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+     post::drain();  // the last picture is presented before this one's acquire
+@@ -8333,7 +8358,7 @@
+     // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
+     // window's size, the picture look and the Deinterlace choice of now
+     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = wide::aspect(g_options.widescreen);
+     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+     const std::uint32_t tail[4] = {blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+     wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
+--- a/runtime/src/gs/gpu/gs.wgsl
++++ b/runtime/src/gs/gpu/gs.wgsl
+@@ -1667,7 +1667,14 @@
+             let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
+             let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
+             // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
+-            let point = has(s, F_TME) && !is_hd_override && (!has(s, F_BILINEAR) || (direct && !upscaled_source)) && !mip_levels(s);
++            // A minified indexed HUD can store several texels per native
++            // pixel. Snapping every subpixel to that pixel loses whole digit
++            // strokes. Keep subpixel coordinates within the existing edge
++            // clamp. Leave 1:1 sprites, direct copies and mip chains alone.
++            let refine = SCALE > 1u && SHARP != 0u && !direct && !upscaled_source && !is_hd_override &&
++                abs(dx) <= 256.0 && abs(dy) <= 256.0 && !mip_levels(s) &&
++                (abs(du) > abs(dx) * 1.01 || abs(dv) > abs(dy) * 1.01);
++            let point = !refine && has(s, F_TME) && !is_hd_override && (!has(s, F_BILINEAR) || (direct && !upscaled_source)) && !mip_levels(s);
+             let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
+             let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
+             let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
+--- a/runtime/src/gs/gs.cpp
++++ b/runtime/src/gs/gs.cpp
+@@ -1,3 +1,4 @@
++#include "ps2/wide.hpp"
+ #include "gs.hpp"
+ 
+ #include "backend.hpp"
+@@ -285,6 +286,8 @@
+ // where the GIF scan does not see it (REGLIST, PATH1 on the vector thread) then keeps the FIFO reading as full (download_left).
+ struct ShadowDownload {
+     bool active = false;
++    bool prefetched = false;
++    std::uint8_t depth[48]{};
+     std::uint32_t w = 0, h = 0, psm = 0;
+     std::uint64_t qwords = 0;  // the rectangle's size, a last part-filled quadword counted
+     std::uint32_t reads = 0;   // read_image calls since (PS2_TRACE_DOWNLOADS)
+@@ -1083,9 +1086,17 @@
+     if (s.count < needed) return;
+     if (draw) {
+         if (!trace::any() || trace::draw(s, needed)) {
+-            if (cpu_raster()) raster::draw(s, s.queue, needed);
+-#ifdef PS2_GPU
+-            if (gpu_on()) gpu::draw(s, s.queue, needed);
++            Vertex adjusted[3];
++             const Vertex *vertices = s.queue;
++             if (wide::enabled()) {
++                 const auto attr = static_cast<unsigned>(s.prmodecont & 1u ? s.prim : (s.prim & 7u) | (s.prmode & ~7ull));
++                 const auto &ctx = s.ctx[(attr >> 9) & 1u];
++                 if (wide::instruments(adjusted, s.queue, needed, attr, ctx.xyoffset, ctx.test, ctx.frame, ctx.tex0))
++                     vertices = adjusted;
++             }
++             if (cpu_raster()) raster::draw(s, vertices, needed);
++#ifdef PS2_GPU
++            if (gpu_on()) gpu::draw(s, vertices, needed);
+ #endif
+         }
+         ++g_primitives;
+@@ -2012,6 +2023,23 @@
+     const std::uint32_t kind = static_cast<std::uint32_t>(key.buf >> 24) & 0x3Fu;
+     if ((kind == PSMZ32 || kind == PSMZ16 || kind == PSMZ16S) && trip::arm(key, data, qwords)) return;
+     trip::touch(data, bytes);  // a download into memory a depth trip still holds: that one is made right first
++    // Sega Rally drains a 4x4 Z24 rectangle in three FIFO reads. Synchronize once
++    // for the current transfer and leave the guest's FIFO accounting per read.
++    // TRXDIR and reset both clear the staging buffer, even for the same rectangle.
++    auto &d = g_shadow_download;
++    if (d.active && d.psm == PSMZ24 && kind == PSMZ24 && d.w == 4 && d.h == 4 &&
++        qwords && qwords <= 3 && key.offset <= sizeof d.depth - bytes &&
++        (d.prefetched || (key.offset == 0 && qwords < 3))) {
++        if (!d.prefetched) {
++            const std::uint32_t seen = g_downloads.load();
++            const auto target = reinterpret_cast<std::uintptr_t>(d.depth);
++            queue::post(queue::kDownload, 3, 0, &target, sizeof target);
++            while (g_downloads.load() == seen) queue::wait(g_downloads, seen, queue::Wait::Download);
++            d.prefetched = true;
++        }
++        std::memcpy(data, d.depth + key.offset, bytes);
++        return;
++    }
+     // A depth buffer is always read as it is now: a game that reads its depth and writes it back (Digital Devil Saga does it in
+     // every frame) would otherwise put the depth of the frame before back and draw against it (lights that are tested against
+     // the ceiling go missing while the camera moves).
+@@ -2474,7 +2502,7 @@
+     // single message that took longer than the limit (docs/hitches.md). The picture's lines are printed when it is handed to the screen.
+     static double busy[16] = {};
+     static std::uint32_t messages[16] = {}, last_frame = 0;
+-    static double cpu_at_start = 0;
++    static double cpu_at_start = -1;
+     const bool hitch_on = hitch::on();
+     trip::serve_all();
+     for (std::uint32_t n = 1; queue::render().peek(h, payload); ++n) {
+@@ -2482,11 +2510,14 @@
+         if (!(n & 7u) && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() > budget_ms) return Rendered::busy;
+         bool presented = false;
+         hitch::Clock::time_point step_start{};
++        // A picture can contain thousands of small GIF messages. Keep every
++        // wall timer but avoid a kernel query per packet in coarse diagnostics.
++        const bool time_cpu = hitch_on && (h.type != queue::kGif || hitch::threshold_ms() < 100.0);
+         double step_cpu = 0;
+         if (hitch_on) {
+             step_start = hitch::Clock::now();
+-            step_cpu = hitch::thread_cpu_ms();
+-            if (!cpu_at_start) cpu_at_start = step_cpu;
++            if (time_cpu || cpu_at_start < 0) step_cpu = hitch::thread_cpu_ms();
++            if (cpu_at_start < 0) cpu_at_start = step_cpu;
+         }
+         switch (h.type) {
+         case queue::kGif: gif::render(static_cast<int>(h.arg0), payload, h.arg1); break;
+@@ -2558,7 +2589,10 @@
+             busy[kind] += ms;
+             ++messages[kind];
+             if (h.type == queue::kVblank) last_frame = h.arg0;
+-            if (ms > hitch::threshold_ms())
++            if (ms > hitch::threshold_ms() && !time_cpu)
++                std::fprintf(stderr, "[hitch] window thread: one message of kind %u (arg %u, %u bytes) took %.1f ms, around frame %u\n",
++                             h.type, h.arg0, h.arg1, ms, last_frame);
++            else if (ms > hitch::threshold_ms())
+                 std::fprintf(stderr, "[hitch] window thread: one message of kind %u (arg %u, %u bytes) took %.1f ms (its CPU time %.1f ms), around frame %u\n", h.type, h.arg0, h.arg1, ms,
+                              hitch::thread_cpu_ms() - step_cpu, last_frame);
+             if (presented) {
+@@ -2586,7 +2620,7 @@
+                     std::fprintf(stderr, "\n");
+                 }
+                 for (unsigned k = 0; k < 16; ++k) busy[k] = 0, messages[k] = 0;
+-                cpu_at_start = 0;
++                cpu_at_start = -1;
+             }
+         }
+         queue::render().pop(h);
+--- a/runtime/src/iop/sio2.cpp
++++ b/runtime/src/iop/sio2.cpp
+@@ -19,6 +19,9 @@
+ #include <deque>
+ #include <filesystem>
+ #include <fstream>
++#ifndef __EMSCRIPTEN__
++#include <future>
++#endif
+ #include <map>
+ #include <mutex>
+ #include <string>
+@@ -76,10 +79,16 @@
+     std::size_t address = 0;
+     std::uint8_t term = 0x55;
+     // The emulation thread changes the card; the window thread (window closed) or a console handler (Ctrl+C) may write the file
+-    // while that goes on, so a card command and a file write exclude each other.
++    // while that goes on. Hold the lock for snapshots and final writes only.
+     std::mutex lock;
+     std::atomic<bool> dirty{false};
+     std::atomic<std::uint32_t> quiet{0};  // frames since the last change; the file is written after 50
++#ifndef __EMSCRIPTEN__
++    // Only the card lock owner touches the future. The worker uses its own immutable image
++    // and exclusively owns the backup state until get() returns. Destroy it before the card.
++    std::atomic<bool> pending{false};
++    std::future<bool> writer;
++#endif
+     std::uint64_t reads = 0, writes = 0, erases = 0, reported = 0;  // pages read, pages written, blocks erased (one line at the end of the run)
+ };
+ 
+@@ -472,7 +481,7 @@
+ }
+ 
+ // Copies the card file as it is now into its backups folder (see above). `must`: whatever the time since the last copy (the card
+-// about to be written fails the check, so the file there may be the last whole card). Called with the card lock held, before the
++// about to be written fails the check, so the file there may be the last whole card). Called by the sole writer before the
+ // file is replaced; a copy that cannot be made is said once and does not stop the card write.
+ void back_up(Card &c, bool must) {
+ #ifdef __EMSCRIPTEN__
+@@ -848,13 +857,24 @@
+ // run ends while the game is in the middle of a save, or something went wrong) is still written, since it is what the game has,
+ // but only after the file it replaces was copied, whatever the time since the last copy: so a whole card is never replaced by a
+ // broken one without a copy, and the next run finds the file damaged and goes back to that copy.
+-bool write_card_file(Card &c, bool hurry) {
+-    const std::string problem = card_problem(c.data.data(), c.data.size());
++bool write_card_file(Card &c, const std::vector<std::uint8_t> &image, bool hurry) {
++    using Clock = std::chrono::steady_clock;
++    const auto start = Clock::now();
++    const std::string problem = card_problem(image.data(), image.size());
++    const auto checked = Clock::now();
+     static bool said = false;
+     if (!problem.empty() && !said) std::fprintf(stderr, "[mc] warning: the card the game has now fails the check (%s); the card file is copied before it is replaced\n", problem.c_str());
+     said = said || !problem.empty();
+     if (!hurry || !problem.empty()) back_up(c, !problem.empty());
+-    return os::replace_file(c.file, c.data.data(), c.data.size());
++    const auto backed = Clock::now();
++    const bool ok = os::replace_file(c.file, image.data(), image.size());
++    const auto end = Clock::now();
++    if (end - start >= std::chrono::milliseconds(20) || !os::env("PS2_CARD_TIMING").empty()) {
++        auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
++        std::fprintf(stderr, "[mc] persistence: check %.2f ms, backup %.2f ms, replace %.2f ms (%s)\n",
++                     ms(checked - start), ms(backed - checked), ms(end - backed), ok ? "ok" : "failed");
++    }
++    return ok;
+ }
+ 
+ // PS2_TEST_CARD_DIRTY=<frame>[,stop][,hold][,crash] is a switch for scripts/test_memcard.py, not for players. At that frame a marker text is
+@@ -888,12 +908,24 @@
+     }
+ }
+ 
+-// Writes the card file if the game changed the card since the last write. In a hurry (Ctrl+C, the console or terminal closing)
+-// the card lock is waited for only a moment; a card command that still holds it is in the middle of changing a page, so then
+-// the file is not written at all and keeps the last whole card.
+-void write_card(bool hurry) {
++// Completion is reported by the caller so callbacks stay on their original thread.
++void card_result(Card &c, bool success) {
++    if (!success) {
++        static bool complained = false;
++        if (!complained) std::fprintf(stderr, "[mc] cannot write %s (the card stays in memory and is tried again)\n", c.file.c_str());
++        complained = true;
++        c.dirty = true;
++        return;
++    }
++    std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
++    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
++}
++
++// One outstanding snapshot per card. A save made during disk I/O starts its own quiet
++// period and never gets cleared by the completion of an older snapshot.
++void write_card(bool hurry, bool periodic = false) {
+     Card &c = g_card;
+-    if (!c.present || !c.dirty || c.file.empty()) return;
++    if (!c.present || c.file.empty()) return;
+     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
+     if (!hurry) hold.lock();
+     else
+@@ -902,28 +934,53 @@
+         std::fprintf(stderr, "[mc] the card is busy, so %s is not written now; it keeps the card written last\n", c.file.c_str());
+         return;
+     }
+-    if (!c.dirty.exchange(false)) return;  // another thread wrote it in the meantime
++#ifndef __EMSCRIPTEN__
++    if (c.writer.valid()) {
++        if (periodic && c.writer.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
++        bool ok = false;
++        try {
++            ok = c.writer.get();
++        } catch (...) {
++            std::fprintf(stderr, "[mc] background write failed\n");
++        }
++        card_result(c, ok);
++        c.pending = false;
++        if (periodic && !ok) return;
++    }
++#endif
++    if (!c.dirty || (periodic && c.quiet < 50)) return;
+     c.quiet = 0;
+-    if (!write_card_file(c, hurry)) {
+-        static bool complained = false;
+-        if (!complained) std::fprintf(stderr, "[mc] cannot write %s (the card stays in memory and is tried again)\n", c.file.c_str());
+-        complained = true;
+-        c.dirty = true;
+-        return;
+-    }
+-    std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
+-    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
+-}
+-
+-}
+-
+-// every frame: the file is written 50 frames after the card was last changed (a game writes it in many small steps)
++#ifndef __EMSCRIPTEN__
++    if (periodic) {
++        try {
++            c.writer = std::async(std::launch::async, [card = &c, image = c.data]() {
++                return write_card_file(*card, image, false);
++            });
++            c.pending = true;
++            c.dirty = false;
++            return;
++        } catch (...) {
++            std::fprintf(stderr, "[mc] cannot start card writer, saving synchronously\n");
++        }
++    }
++#endif
++    const bool ok = write_card_file(c, c.data, hurry);
++    if (ok) c.dirty = false;
++    card_result(c, ok);
++}
++
++}
++
++// Give the game 50 quiet frames to finish a save. Also collect the result on idle frames.
+ void flush_cards() {
+     if (snapshot::speculating()) return;
+     Card &c = g_card;
+     test_hook(c);
+-    if (!c.dirty || c.quiet.fetch_add(1) + 1 < 50) return;
+-    write_card(false);
++    bool due = c.dirty && c.quiet.fetch_add(1) + 1 >= 50;
++#ifndef __EMSCRIPTEN__
++    due = due || c.pending;
++#endif
++    if (due) write_card(false, true);
+ }
+ 
+ // the end of the run (the window was closed, the frame limit was reached, the game stopped, Ctrl+C): the card file is written now
+@@ -949,7 +1006,12 @@
+ // the copy could not be written.
+ int save_card_after_crash(const char **where) {
+     Card &c = g_card;
+-    if (!c.present || !c.dirty || c.crash_file.empty()) return 0;
++    if (!c.present || c.crash_file.empty()) return 0;
++#ifndef __EMSCRIPTEN__
++    if (!c.dirty && !c.pending) return 0;
++#else
++    if (!c.dirty) return 0;
++#endif
+     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
+     for (int i = 0; i < 100 && !hold.try_lock(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+     if (!hold.owns_lock()) return 2;
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -1,3 +1,4 @@
++#include "ps2/wide.hpp"
+ #include "dmac.hpp"
+ #include "dispatch_cache.hpp"
+ #include "gs/gif.hpp"
+@@ -402,6 +403,7 @@
+ 
+ void vblank() {
+     ++g_frames;
++    wide::tick();
+     if (snapshot::speculating()) {
+         // Continue with the pads latched on the real frame. Never consume a
+         // future replay input, poll the window, flush a card or tick a recorder.

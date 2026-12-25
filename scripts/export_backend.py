@@ -21,7 +21,8 @@ def export(game, revision, archive, expected=None):
     overlay = f"profiles/{game}.diff"
     inputs = ["CMakeLists.txt", "LICENSE", "cmake", "host", "recomp", "runtime",
               "scripts", "tests", "pcsx2-gs", "tools/ps2_disc_toolkit", overlay]
-    data = subprocess.check_output(["git", "-C", ROOT, "archive", "--format=tar", revision, *inputs])
+    data = subprocess.check_output(["git", "-C", ROOT, "-c", "core.autocrlf=false",
+                                    "archive", "--format=tar", revision, *inputs])
     with tempfile.TemporaryDirectory(dir=archive.parent) as temp:
         stage = Path(temp).resolve()
         source = stage / "sdk"
