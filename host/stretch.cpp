@@ -222,6 +222,7 @@ constexpr double kTrimSeconds = 0.9;   // correct the queue gradually across fra
 constexpr double kLevelTau = 0.12;     // smoothing of the level the controller looks at (it climbs and falls by 13 ms with every burst)
 constexpr double kFloorMs = Stretcher::lookahead() * 1000.0 / kRate + 4.0;  // below this waiting a step may not be possible
 constexpr double kHealthy = 0.98;      // a game that makes this much sound per second of running time needs no stretching
+constexpr double kStallAtSpeed = 0.032;
 constexpr double kEnter = 0.995;       // stretching starts only when it asks for less than this
 constexpr double kRecoveredUp = 0.03;  // a healthy producer with enough buffered sound can recover promptly
 constexpr double kSmoothUp = 0.15;     // the tempo may rise only this fast (seconds); it may fall at once
@@ -305,7 +306,7 @@ void SoundPipe::frame(double now) {
 
 double SoundPipe::choose_tempo(double now, double waiting_ms) {
     const double rate = rate_.load(std::memory_order_relaxed), gap = frame_gap_.load(std::memory_order_relaxed);
-    const double last = last_push_.load(std::memory_order_relaxed), s_min = 1.0 / config_.max_ratio;
+    const double last = last_push_.load(std::memory_order_relaxed);
     if (last >= 0.0 && now - last > kHeld) return 1.0;  // the game is held (a window dragged, a message box): what is left plays out at the plain speed
     double s = 1.0;
     if (rate < kHealthy) s = rate + (level_ms_ - config_.target_ms) / 1000.0 / kTrimSeconds;
@@ -313,7 +314,13 @@ double SoundPipe::choose_tempo(double now, double waiting_ms) {
     // Allow the observed frame interval plus 2 ms of jitter. A steady 40 FPS
     // producer is on time at 25 ms. Never wait beyond two PAL frames.
     const double overdue = std::clamp(gap + 0.002, 0.022, 0.040);
-    if (last >= 0.0 && now - last > overdue && waiting_ms < config_.pace_ms) {
+    const bool overdue_push = last >= 0.0 && now - last > overdue && waiting_ms < config_.pace_ms;
+    // At low speed, allow three PAL fields at the measured rate. A full
+    // queue can also block the producer and needs no extra reserve.
+    const double stall = rate >= kHealthy ? kStallAtSpeed : 0.060 / std::max(0.02, rate);
+    const bool stalled = overdue_push && now - last >= stall;
+    const double s_min = 1.0 / stretch_limit(now, stalled);
+    if (overdue_push) {
         const double usable = std::max(0.0, waiting_ms - kFloorMs);
         s = std::min(s, usable / 100.0);
     }

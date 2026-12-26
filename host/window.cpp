@@ -2324,7 +2324,9 @@ void show_speed() {
     static std::uint64_t previous = 0;
     if (g_auto_scale.enabled && cur_scale == 2 && !other) {
         const double ms = previous && !g_menu.is_open() ? (now - previous) * 1000.0 / SDL_GetPerformanceFrequency() : 0;
-        if (g_auto_scale.observe(ms, ps2::g_options.pal)) {
+        const bool lower = g_auto_scale.observe(ms, ps2::g_options.pal);
+        if (g_auto_scale.needs_audio_reserve() && g_pipe) g_pipe->cover_scale_change(audio_seconds());
+        if (lower) {
             g_auto_lowered = true;
             ps2::set_video_scale(1);
         }
@@ -2835,7 +2837,10 @@ bool open_window(bool fullscreen) {
     g_slow_locked = !stretch.empty();
     config.stretch = g_slow_locked ? stretch != "0" : !g_keys.sound_as_it_comes;
     if (const double limit = std::atof(stretch_max.c_str()); limit >= 1.5 && limit <= 20.0) config.max_ratio = limit;
+    const bool automatic = g_auto_scale.enabled && stretch_max.empty() && config.stretch;
+    if (automatic) config.max_ratio = 8.0;
     static ps2sound::SoundPipe pipe(config);
+    if (automatic) pipe.enable_scale_recovery();
     g_pipe = &pipe;
     const char *named = SDL_getenv("SDL_AUDIO_DEVICE_NAME");  // SDL's own switch: which device "the default" is
     g_device_locked = named && *named;

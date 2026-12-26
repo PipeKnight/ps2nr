@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../host/stretch.hpp"
+#include "../host/auto_scale.hpp"
 
 using namespace ps2sound;
 
@@ -670,6 +671,34 @@ int trace_main(double frame_ms, double seconds) {
     return 0;
 }
 
+void test_scale_recovery() {
+    for (bool pal : {false, true}) {
+        for (int n : {3, 5, 12}) {
+            AutoScale scale;
+            scale.enabled = true;
+            const double ms = n == 3 ? 125 : n == 5 ? 85 : 42;
+            scale.observe(ms, pal);
+            scale.observe(300, pal);
+            for (int i = 1; i <= n; ++i) {
+                check(scale.observe(ms, pal) == (i == n), "sustained load lowers the scale at the intended frame");
+                check(scale.needs_audio_reserve() == (n == 3 && i >= 2), "audio covers repeated extreme frames");
+            }
+            check(!scale.enabled && !scale.observe(ms, pal), "automatic scale changes only once");
+        }
+    }
+    PipeConfig config;
+    config.max_ratio = 8.0;
+    SoundPipe automatic(config);
+    automatic.enable_scale_recovery();
+    check(automatic.stretch_limit(1, false) == 5 && automatic.stretch_limit(1, true) == 8, "temporary stall reserve");
+    automatic.cover_scale_change(1);
+    check(automatic.stretch_limit(1.79, false) == 8 && automatic.stretch_limit(1.81, false) == 5, "scale reserve expires");
+    config.max_ratio = 3.0;
+    SoundPipe manual(config);
+    manual.cover_scale_change(1);
+    check(manual.stretch_limit(1.1, true) == 3 && manual.stretch_limit(3, false) == 3, "manual limit survives stalls");
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && std::string(argv[1]) == "trace") return trace_main(std::atof(argv[2]), std::atof(argv[3]));
     if (argc == 3 && std::string(argv[1]) == "replay") return replay_main(argv[2]);
@@ -686,6 +715,7 @@ int main(int argc, char **argv) {
         }
         test_switching();
     }
+    test_scale_recovery();
     const int sim = simulation_main();
     std::printf("\n%d of %d checks passed\n", g_checked - g_failed, g_checked);
     return (g_failed || sim) ? 1 : 0;

@@ -128,9 +128,9 @@
 +    const double lookahead = Stretcher::lookahead() * 1000.0 / kRate;
 +    if (rate >= kHealthy && gap <= 0.020 && !stretcher_.stretching() &&
 +        now - last < 0.040 && waiting_ms > block + lookahead) return 1.0;
-     if (last >= 0.0 && now - last > overdue && waiting_ms < config_.pace_ms) {
-         const double usable = std::max(0.0, waiting_ms - kFloorMs);
-         s = std::min(s, usable / 100.0);
+     const bool overdue_push = last >= 0.0 && now - last > overdue && waiting_ms < config_.pace_ms;
+     // At low speed, allow three PAL fields at the measured rate. A full
+     // queue can also block the producer and needs no extra reserve.
 @@ -346,13 +369,27 @@
          }
      }

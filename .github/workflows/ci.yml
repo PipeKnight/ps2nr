@@ -14,16 +14,12 @@ permissions:
   contents: read
 
 concurrency:
-  # The event is part of the group: in a private repo a push run skips its jobs, and must not cancel a run started by hand.
   group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
   unix:
     name: ${{ matrix.name }}
-    # A private copy of the repo has few free Actions minutes (macOS counts ten times), so there it runs only when started by hand;
-    # a public repo runs it on every push and pull request.
-    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:
@@ -162,7 +158,6 @@ jobs:
     # PCSX2's graphics part (pcsx2-gs), which players get on Windows and on Linux. A job of its own, so the tests above keep their time.
     # There is no graphics card here: it compiles, and the parts that need none are tested. macOS leaves the renderer out.
     name: pcsx2-renderer-linux
-    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -201,7 +196,6 @@ jobs:
     # The browser build (scripts/build_web.sh): compile the runtime with the pinned Emscripten SDK so it can't stop
     # compiling unnoticed again. No game, no tests: building ps2runtime is the check.
     name: web-ps2runtime
-    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

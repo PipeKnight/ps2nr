@@ -127,6 +127,15 @@ public:
 
     PipeStats stats() const;
     const PipeConfig &config() const { return config_; }
+    void enable_scale_recovery() { scale_deadline_.store(0.0, std::memory_order_relaxed); }
+    void cover_scale_change(double now) {
+        if (scale_deadline_.load(std::memory_order_relaxed) >= 0.0)
+            scale_deadline_.store(now + 0.8, std::memory_order_relaxed);
+    }
+    double stretch_limit(double now, bool stalled) const {
+        const double deadline = scale_deadline_.load(std::memory_order_relaxed);
+        return deadline >= 0.0 && now >= deadline && !stalled ? 5.0 : config_.max_ratio;
+    }
     // The sound the stretcher made (no silence added where it ran dry), and everything the speaker got (silence included).
     Tap device_tap, heard_tap;
 
@@ -141,6 +150,7 @@ private:
     static constexpr double kGapWindow = 0.6; // the longest frame within this much running time is what the controller plans for
 
     PipeConfig config_;
+    std::atomic<double> scale_deadline_{-1.0};
     Stretcher stretcher_;
     std::atomic<bool> flush_{false};
     std::atomic<bool> stretch_{true};  // PipeConfig::stretch, as it is now

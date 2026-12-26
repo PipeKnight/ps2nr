@@ -17,6 +17,10 @@ The desktop racing support comes from PipeKnight's local Tourist Trophy and R: R
 Evolution patch sets (MIT). It adapts the pressure and wheel paths to four controller
 slots and the new USB controller, adds virtual device checks, and carries over audio,
 presentation, shader cache, input recording, achievements and VU compilation changes.
+The [Sega Rally 2006](https://github.com/PipeKnight/sega-rally-2006/tree/main/patches)
+and [R: Racing Evolution](https://github.com/PipeKnight/r-racing-evolution/tree/main/patches)
+load and audio pacing patches (PipeKnight, MIT) now use the shared scale monitor.
+The profiles retain their 32 or 40 ms stall thresholds at full speed.
 The optional RetroAchievements integration pins rcheevos at
 `1376722fa59c223a7e7e79edc978e1c5fb6f74aa` (see `host/rcheevos-LICENSE.txt`).
 Set `RECOMP_NO_RA=1` to configure offline without that optional library.

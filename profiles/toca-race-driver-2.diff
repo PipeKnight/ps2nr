@@ -1,3 +1,10 @@
+--- a/host/stretch.cpp
++++ b/host/stretch.cpp
+@@ -224,3 +224,3 @@
+ constexpr double kHealthy = 0.98;      // a game that makes this much sound per second of running time needs no stretching
+-constexpr double kStallAtSpeed = 0.032;
++constexpr double kStallAtSpeed = 0.040;
+ constexpr double kEnter = 0.995;       // stretching starts only when it asks for less than this
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -15,6 +15,7 @@
