@@ -538,6 +538,41 @@
      set(Start, {SDL_SCANCODE_ESCAPE});
      set(Select, {SDL_SCANCODE_TAB, SDL_SCANCODE_BACKSPACE});
      set(Roll, {SDL_SCANCODE_LCTRL, kMouseX1});
+--- a/host/pad_test.cpp
++++ b/host/pad_test.cpp
+@@ -400,7 +400,13 @@
+         key(SDL_SCANCODE_SPACE, true);
++        check(buttons(poll_state(0)) == circle, "Space is the handbrake");
++        key(SDL_SCANCODE_SPACE, false);
++        key(SDL_SCANCODE_S, true);
++        check(buttons(poll_state(0)) == square, "S is the brake");
++        key(SDL_SCANCODE_S, false);
++        key(SDL_SCANCODE_W, true);
+         button(0, kB, true);
+-        check(buttons(poll_state(0)) == (cross | circle), "default mode: Space and B of the controller together (%04X)", buttons(poll_state(0)));
++        check(buttons(poll_state(0)) == (cross | circle), "default mode: W and B of the controller together (%04X)", buttons(poll_state(0)));
+         button(0, kB, false);
+-        key(SDL_SCANCODE_SPACE, false);
++        key(SDL_SCANCODE_W, false);
+
+         keys_page(1 + keymap::Cross);
+@@ -434,5 +440,5 @@
+         press({kRight, kGuide});
+-        key(SDL_SCANCODE_SPACE, true);
++        key(SDL_SCANCODE_W, true);
+         check(buttons(poll_state(0)) == 0, "Controller mode: the keyboard stays out");
+-        key(SDL_SCANCODE_SPACE, false);
++        key(SDL_SCANCODE_W, false);
+         check(seen(0, kA, 0) == cross, "Controller mode: the controller plays");
+@@ -440,6 +446,6 @@
+         press({kRight, kGuide});
+-        key(SDL_SCANCODE_SPACE, true);
++        key(SDL_SCANCODE_W, true);
+         check(buttons(poll_state(0)) == cross, "one step on is the first mode again: there are two");
+-        key(SDL_SCANCODE_SPACE, false);
++        key(SDL_SCANCODE_W, false);
+
+         // two controllers of the same model
 --- a/host/window.cpp
 +++ b/host/window.cpp
 @@ -71,3 +71,5 @@
@@ -556,7 +591,54 @@
 +        std::fprintf(stderr, "[window] SDL renderer %s on %s\n", info.name, SDL_GetCurrentVideoDriver());
      return true;
  }
-@@ -1164,4 +1169,30 @@
+@@ -524,3 +529,4 @@
+ struct Step {
+-    enum Kind { kPlug, kUnplug, kButton, kAxis };
++    // <frame> key 0 <SDL scancode name> <frames> drives both menus and gameplay.
++    enum Kind { kPlug, kUnplug, kButton, kAxis, kKey };
+     std::uint64_t frame = 0, frames = 0;
+@@ -534,4 +540,16 @@
+     bool axis = false;
++    bool key = false;
+ };
++bool scripted_keys[SDL_NUM_SCANCODES]{};
++
++void script_key(int code, bool down) {
++    scripted_keys[code] = down;
++    SDL_Event event{};
++    event.type = down ? SDL_KEYDOWN : SDL_KEYUP;
++    event.key.state = down ? SDL_PRESSED : SDL_RELEASED;
++    event.key.keysym.scancode = static_cast<SDL_Scancode>(code);
++    event.key.keysym.sym = SDL_GetKeyFromScancode(event.key.keysym.scancode);
++    SDL_PushEvent(&event);
++}
+
+ struct VirtualPad {
+@@ -587,2 +606,6 @@
+             ok = step.control != SDL_CONTROLLER_BUTTON_INVALID;
++        } else if (ok && w == "key" && std::sscanf(line, "%*u %*s %*d %*s %llu", &frames) == 1) {
++            step.kind = Step::kKey;
++            step.control = SDL_GetScancodeFromName(name);
++            ok = step.control != SDL_SCANCODE_UNKNOWN;
+         } else if (ok && w == "axis" && std::sscanf(line, "%*u %*s %*d %*s %d %llu", &value, &frames) == 2) {
+@@ -660,2 +683,3 @@
+-        if (SDL_Joystick *j = g_virtual[h->pad].joystick) {
++        if (h->key) script_key(h->control, false);
++        else if (SDL_Joystick *j = g_virtual[h->pad].joystick) {
+             if (h->axis) SDL_JoystickSetVirtualAxis(j, h->control, raw_axis(h->control, 0));
+@@ -667,2 +691,7 @@
+         const Step &s = g_script[g_next_step];
++        if (s.kind == Step::kKey) {
++            script_key(s.control, true);
++            g_holds.push_back(Hold{now + s.frames, s.pad, s.control, false, true});
++            continue;
++        }
+         if (s.kind == Step::kPlug || s.kind == Step::kUnplug) {
+@@ -930,2 +959,2 @@
+-        default: return input > 0 && input < SDL_NUM_SCANCODES && keys[input] != 0;
++        default: return input > 0 && input < SDL_NUM_SCANCODES && (keys[input] != 0 || scripted_keys[input]);
+         }
+@@ -1164,4 +1193,30 @@
 +bool am_fullscreen(int change = -1) {
 +    const auto path = ps2::os::env("PS2_ENHANCED_SETTINGS");
 +    if (path.empty()) return false;
@@ -596,7 +678,16 @@
      if (g_window) {
 +        std::fprintf(stderr, "[window] started %s\n", SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN ? "fullscreen" : "windowed");
          int actual_w = 0, actual_h = 0;
-@@ -3102,3 +3134,4 @@
+@@ -3020,4 +3076,8 @@
+         destroy_metal_view();
+ #endif
++        wheel_force::stop();
++        wheel::close();
++        if (g_card.state.load() == 0) SDL_Quit();
++        std::fprintf(stderr, "[window] closed\n");
+         return result;
+     }
+@@ -3102,3 +3162,4 @@
      wheel::close();
      if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
 +    std::fprintf(stderr, "[window] closed\n");
