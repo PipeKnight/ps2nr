@@ -1091,17 +1091,17 @@
      // button layouts for pads SDL does not know by itself: a gamecontrollerdb.txt next to ps2run (SDL_GAMECONTROLLERCONFIG_FILE
      // and SDL_GAMECONTROLLERCONFIG work too)
      if (char *base = SDL_GetBasePath()) {
-@@ -2792,6 +2923,10 @@
-     const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
+@@ -2793,6 +2924,10 @@
      // Window dimensions and the guest's aspect ratio are independent.
      int width = ps2::g_options.widescreen ? 1280 : 960, height = 720;
-+    if (requested_size.empty() && !ps2::g_options.widescreen) {
+     const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
++    if (requested.empty() && !ps2::g_options.widescreen) {
 +        g_own_width = width;
 +        g_own_height = height;
 +    }
-     const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
      if (!requested.empty()) {
          int w = 0, h = 0;
+         char tail = 0;
 @@ -2808,6 +2943,7 @@
      if (g_window) {
          int actual_w = 0, actual_h = 0;

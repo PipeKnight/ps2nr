@@ -595,7 +595,7 @@
  struct Step {
 -    enum Kind { kPlug, kUnplug, kButton, kAxis };
 +    // <frame> key 0 <SDL scancode name> <frames> drives both menus and gameplay.
-+    enum Kind { kPlug, kUnplug, kButton, kAxis, kKey };
++    enum Kind { kPlug, kUnplug, kButton, kAxis, kKey, kMotion };
      std::uint64_t frame = 0, frames = 0;
 @@ -534,4 +540,16 @@
      bool axis = false;
@@ -614,20 +614,30 @@
 +}
 
  struct VirtualPad {
-@@ -587,2 +606,6 @@
+@@ -587,2 +606,8 @@
              ok = step.control != SDL_CONTROLLER_BUTTON_INVALID;
 +        } else if (ok && w == "key" && std::sscanf(line, "%*u %*s %*d %*s %llu", &frames) == 1) {
 +            step.kind = Step::kKey;
 +            step.control = SDL_GetScancodeFromName(name);
-+            ok = step.control != SDL_SCANCODE_UNKNOWN;
++            ok = step.control != SDL_SCANCODE_UNKNOWN && frames > 0;
++        } else if (ok && pad == 0 && w == "motion" && std::sscanf(line, "%*u %*s %*d %d %d", &step.control, &step.value) == 2) {
++            step.kind = Step::kMotion;
          } else if (ok && w == "axis" && std::sscanf(line, "%*u %*s %*d %*s %d %llu", &value, &frames) == 2) {
 @@ -660,2 +683,3 @@
 -        if (SDL_Joystick *j = g_virtual[h->pad].joystick) {
 +        if (h->key) script_key(h->control, false);
 +        else if (SDL_Joystick *j = g_virtual[h->pad].joystick) {
              if (h->axis) SDL_JoystickSetVirtualAxis(j, h->control, raw_axis(h->control, 0));
-@@ -667,2 +691,7 @@
+@@ -667,2 +693,15 @@
          const Step &s = g_script[g_next_step];
++        if (s.kind == Step::kMotion) {
++            SDL_Event event{};
++            event.type = SDL_MOUSEMOTION;
++            event.motion.xrel = s.control;
++            event.motion.yrel = s.value;
++            SDL_PushEvent(&event);
++            continue;
++        }
 +        if (s.kind == Step::kKey) {
 +            script_key(s.control, true);
 +            g_holds.push_back(Hold{now + s.frames, s.pad, s.control, false, true});
