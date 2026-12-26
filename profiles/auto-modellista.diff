@@ -648,6 +648,11 @@
 -        default: return input > 0 && input < SDL_NUM_SCANCODES && keys[input] != 0;
 +        default: return input > 0 && input < SDL_NUM_SCANCODES && (keys[input] != 0 || scripted_keys[input]);
          }
+@@ -1105,3 +1144,3 @@
+             if (pressed & (1u << i)) names += std::string(" ") + kNames[i];
+-        std::fprintf(stderr, "[pad] frame %llu port %d buttons %04X%s, left stick %u %u, right stick %u %u, l2 %u r2 %u\n",
++        std::fprintf(stderr, "[pad] frame %llu port %d buttons %04X%s, left stick %u %u, right stick %u %u, lt %u rt %u\n",
+                      static_cast<unsigned long long>(ps2::frames_run()), port + 1, pressed, names.empty() ? " none" : names.c_str(), lx, ly, rx, ry,
 @@ -1164,4 +1193,30 @@
 +bool am_fullscreen(int change = -1) {
 +    const auto path = ps2::os::env("PS2_ENHANCED_SETTINGS");
