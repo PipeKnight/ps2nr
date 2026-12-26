@@ -13,6 +13,36 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# Keep the service IDs and regional title checks from the game projects.
+# Without a confirmed ID, only accept an exact normalized PS2 title.
+GAME_IDS = {
+    "r-racing-evolution": 22885,
+    "toca-race-driver-3": 22388,
+    "tokyo-xtreme-racer-3": 20776,
+    "tokyo-xtreme-racer-drift-2": 20775,
+    "tokyo-xtreme-racer-zero": 20774,
+    "wrc-rally-evolved": 19283,
+}
+ALIASES = {
+    "kaido-battle-2": ("kaidoracer", "kaidobattle2chainreaction"),
+    "toca-race-driver-2": ("dtmracedriver2", "v8supercars2"),
+    "tokyo-xtreme-racer-drift": ("kaidobattle",),
+    "tourist-trophy": ("touristtrophytherealridingsimulator",),
+    "wrc-3": ("wrc3worldrallychampionship",),
+    "wrc-4": ("wrc4worldrallychampionship",),
+}
+
+
+def achievement_identity(game):
+    agent = "".join(word.capitalize() for word in game.split("-")) + "Recomp"
+    if game in GAME_IDS:
+        rule = f"(id) == {GAME_IDS[game]}"
+    else:
+        names = (game.replace("-", ""), *ALIASES.get(game, ()))
+        rule = " || ".join(f'(name) == "{name}"' for name in names)
+    return (f'#pragma once\n#define PS2_RA_AGENT "{agent}"\n'
+            f'#define PS2_RA_MATCH(id, name) ({rule})\n').encode("ascii")
+
 
 def export(game, revision, archive, expected=None):
     if not re.fullmatch(r"[a-z0-9-]+", game) or not re.fullmatch(r"[0-9a-f]{40}", revision):
@@ -43,6 +73,7 @@ def export(game, revision, archive, expected=None):
             subprocess.run(["git", "-c", "core.autocrlf=false", "apply", "--no-index",
                             "--whitespace=nowarn", patch], cwd=source, env=env, check=True)
         patch.unlink()
+        (source / "host/ra_game.hpp").write_bytes(achievement_identity(game))
         (source / "PIPEKNIGHT").write_bytes(f"{game}\n{revision}\n".encode())
         out = stage / "sdk.zip"
         # Stable across Git versions, time zones, Windows file modes and zlib releases.

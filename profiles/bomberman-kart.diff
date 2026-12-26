@@ -246,20 +246,6 @@
              pump();
          };
          const auto keys_page = [&](int down) {  // Guide, up over Quit to Change keys, and `down` lines into the page
---- a/host/ra.cmake
-+++ b/host/ra.cmake
-@@ -27,8 +27,9 @@
-     endif()
-     set(src "${CMAKE_BINARY_DIR}/rcheevos-${pin}")
-     file(ARCHIVE_EXTRACT INPUT "${bundle}" DESTINATION "${CMAKE_BINARY_DIR}")
--    file(GLOB files "${src}/src/api/*.c" "${src}/src/client/*.c" "${src}/src/runtime/*.c"
--                    "${src}/src/util/*.c" "${src}/src/hash/*.c")
-+    string(REGEX REPLACE "([][])" "[\\1]" pattern "${src}")  # square brackets in the folder's name are not a pattern
-+    file(GLOB files "${pattern}/src/api/*.c" "${pattern}/src/client/*.c" "${pattern}/src/runtime/*.c"
-+                    "${pattern}/src/util/*.c" "${pattern}/src/hash/*.c")
-     list(FILTER files EXCLUDE REGEX "(rc_client_external|rc_client_raintegration)\\.c$")
-     add_library(recomp_rc STATIC ${files})
-     target_include_directories(recomp_rc PUBLIC "${src}/include")
 --- /dev/null
 +++ b/host/start_sdl.hpp
 @@ -0,0 +1,19 @@

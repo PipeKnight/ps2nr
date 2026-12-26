@@ -20,6 +20,11 @@ presentation, shader cache, input recording, achievements and VU compilation cha
 The optional RetroAchievements integration pins rcheevos at
 `1376722fa59c223a7e7e79edc978e1c5fb6f74aa` (see `host/rcheevos-LICENSE.txt`).
 Set `RECOMP_NO_RA=1` to configure offline without that optional library.
+The exporter uses the RetroAchievements IDs and title checks from PipeKnight's
+MIT game patches, including [TOCA 2](https://github.com/PipeKnight/toca-race-driver-2/tree/main/patches)
+and [Tokyo Xtreme Racer Drift](https://github.com/PipeKnight/tokyo-xtreme-racer-drift/tree/main/patches).
+Games without a confirmed ID require an exact normalized PS2 title match.
+The standalone backend accepts no achievement set without a game profile.
 
 `python scripts/export_backend.py GAME FULL_COMMIT OUTPUT.zip` exports a reproducible,
 title-specific SDK using committed files only. The game projects pin its SHA-256.

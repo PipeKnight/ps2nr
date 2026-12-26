@@ -1,6 +1,7 @@
 #pragma once
 #include "achievements_memory.hpp"
 #include "ra_http.hpp"
+#include "ra_game.hpp"
 #include <rc_client.h>
 #include <rc_hash.h>
 #include <rc_consoles.h>
@@ -30,11 +31,11 @@ inline std::string identify(const std::string& disc) {
 }
 
 #ifdef _WIN32
-constexpr auto agent = "RRacingEvolutionRecomp/1.0 (Windows x64) rcheevos/12.5.0";
+constexpr auto agent = PS2_RA_AGENT "/1.0 (Windows x64) rcheevos/12.5.0";
 #elif defined(__APPLE__)
-constexpr auto agent = "RRacingEvolutionRecomp/1.0 (macOS arm64) rcheevos/12.5.0";
+constexpr auto agent = PS2_RA_AGENT "/1.0 (macOS arm64) rcheevos/12.5.0";
 #else
-constexpr auto agent = "RRacingEvolutionRecomp/1.0 (Linux x64) rcheevos/12.5.0";
+constexpr auto agent = PS2_RA_AGENT "/1.0 (Linux x64) rcheevos/12.5.0";
 #endif
 
 // Check the server's game before rc_client can start a session. Different PS2
@@ -46,7 +47,7 @@ inline bool matches(const rc_api_fetch_game_sets_response_t& game) {
         if (c >= 'A' && c <= 'Z') c += 32;
         if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) name += char(c);
     }
-    return game.id == 22885;
+    return PS2_RA_MATCH(game.id, name);
 }
 
 struct Job {
