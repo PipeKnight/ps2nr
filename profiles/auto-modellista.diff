@@ -513,3 +513,105 @@
              if (opened) {
                  chosen = &t;
                  break;
+--- a/host/keymap.cpp
++++ b/host/keymap.cpp
+@@ -378,16 +378,16 @@
+     set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
+-    set(LeftUp, {SDL_SCANCODE_W}), set(LeftDown, {SDL_SCANCODE_S}), set(LeftLeft, {SDL_SCANCODE_A}), set(LeftRight, {SDL_SCANCODE_D});
++    set(LeftUp, {}), set(LeftDown, {}), set(LeftLeft, {SDL_SCANCODE_A}), set(LeftRight, {SDL_SCANCODE_D});
+     set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
+-    set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
+-    set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
+-    set(Square, {kMouseLeft});
++    set(Cross, {SDL_SCANCODE_W, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
++    set(Circle, {SDL_SCANCODE_SPACE, SDL_SCANCODE_E, kMouseMiddle});
++    set(Square, {SDL_SCANCODE_S, kMouseLeft});
+     set(Triangle, {kMouseRight});
+     set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
+     set(R1, {SDL_SCANCODE_F});
+     set(L2, {SDL_SCANCODE_Q});
+-    set(R2, {SDL_SCANCODE_R});
++    set(R2, {SDL_SCANCODE_C, SDL_SCANCODE_R});
+     set(L3, {SDL_SCANCODE_X});
+-    set(R3, {SDL_SCANCODE_C});
++    set(R3, {SDL_SCANCODE_B});
+     set(Start, {SDL_SCANCODE_ESCAPE});
+     set(Select, {SDL_SCANCODE_TAB, SDL_SCANCODE_BACKSPACE});
+     set(Roll, {SDL_SCANCODE_LCTRL, kMouseX1});
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -71,3 +71,5 @@
+ #include <cmath>
+ #include <filesystem>
++#include <cerrno>
++#include <fstream>
+ #include <functional>
+@@ -240,6 +241,9 @@
+     if (!g_renderer) {
+         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
+         return false;
+     }
++    SDL_RendererInfo info{};
++    if (SDL_GetRendererInfo(g_renderer, &info) == 0)
++        std::fprintf(stderr, "[window] SDL renderer %s on %s\n", info.name, SDL_GetCurrentVideoDriver());
+     return true;
+ }
+@@ -1164,4 +1169,30 @@
++bool am_fullscreen(int change = -1) {
++    const auto path = ps2::os::env("PS2_ENHANCED_SETTINGS");
++    if (path.empty()) return false;
++    std::ifstream input(ps2::os::path(path));
++    if (!input && errno != ENOENT) return false;
++    std::string line, other;
++    bool saved = false;
++    while (std::getline(input, line)) {
++        const auto key = line.find_first_not_of(" \t");
++        const auto sep = line.find('=');
++        if (key != line.npos && line.compare(key, 10, "fullscreen") == 0 &&
++            sep != line.npos && line.find_first_not_of(" \t", key + 10) == sep)
++            saved = line.find("on", sep + 1) == line.find_first_not_of(" \t", sep + 1) && line.find("on", sep + 1) != line.npos;
++        else other += line + "\n";
++    }
++    if (change < 0 || input.bad()) return saved;
++    input.close();
++    other += change ? "fullscreen = on\n" : "fullscreen = off\n";
++    if (!ps2::os::replace_file(path, other.data(), other.size()))
++        std::fprintf(stderr, "[window] could not save fullscreen setting\n");
++    return change;
++}
++
+ void toggle_fullscreen() {
+     const bool full = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
+-    SDL_SetWindowFullscreen(g_window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
++    if (SDL_SetWindowFullscreen(g_window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0) return;
++    const bool now = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
++    if (now != full) am_fullscreen(now);
++    std::fprintf(stderr, "[window] switched to %s\n", now ? "fullscreen" : "windowed");
+ }
+@@ -2785,2 +2815,3 @@
++    if (!fullscreen && ps2::os::env("AM_WINDOWED") != "1") fullscreen = am_fullscreen();
+     Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0u);
+ #ifdef __APPLE__
+@@ -2808,2 +2839,3 @@
+     if (g_window) {
++        std::fprintf(stderr, "[window] started %s\n", SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN ? "fullscreen" : "windowed");
+         int actual_w = 0, actual_h = 0;
+@@ -3102,3 +3134,4 @@
+     wheel::close();
+     if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
++    std::fprintf(stderr, "[window] closed\n");
+     if (ps2::g_options.on_exit) ps2::g_options.on_exit();  // the host's log copy hands over the last lines before the process ends
+--- a/runtime/src/disc.cpp
++++ b/runtime/src/disc.cpp
+@@ -201,3 +201,11 @@
+     static const bool trace = !os::env("PS2_TRACE_DISC").empty();
++    static const bool assets = os::env("PS2_TRACE_DISC") == "assets";
++    if (assets && g_indexed && count && got >= kSector) {
++        const auto *bytes = static_cast<const std::uint8_t *>(out);
++        std::uint64_t hash = 0xCBF29CE484222325ull;
++        for (std::size_t i = 0; i < kSector; ++i) hash = (hash ^ bytes[i]) * 0x100000001B3ull;
++        std::fprintf(stderr, "[asset] sector %u count %u first-fnv1a %016llx\n",
++                     sector, count, static_cast<unsigned long long>(hash));
++    }
+     static std::uint32_t short_reads = 0, layer1_reads = 0;
+     if (g_indexed && g_layer1 && count && sector + count > g_layer1 && (!layer1_reads++ || trace))

@@ -9,6 +9,7 @@
 #include "iop/iop.hpp"
 #include "iop/kernel.hpp"
 #include "iop/spu2.hpp"
+#include "ps2/state.hpp"
 
 #include <cstdint>
 #include <cstdio>
@@ -148,6 +149,51 @@ std::uint64_t run(std::uint64_t seed) {
     return hash.h;
 }
 
+// In-memory rollback preserves the filter history. A disk load resets it,
+// so compare two restores of that checkpoint instead of a continuous run.
+bool check_rewind(bool transient) {
+    Rng rng{12345};
+    iop::reset();
+    fill_ram(rng);
+    for (unsigned core = 0; core < 2; ++core) {
+        core_setup(rng, core);
+        reg(core * 0x400 + 0x19A, 0x8080);
+    }
+    iop::run(800000);
+    std::vector<std::uint8_t> saved;
+    struct Checkpoint : ps2::state::Stream {
+        std::vector<std::uint8_t> &data;
+        std::size_t offset = 0;
+        Checkpoint(std::vector<std::uint8_t> &buffer, bool save, bool memory)
+            : Stream(save, memory), data(buffer) { set_version(13); }
+        void bytes(void *p, std::size_t size) override {
+            auto *src = static_cast<std::uint8_t *>(p);
+            if (saving()) data.insert(data.end(), src, src + size);
+            else {
+                if (size > data.size() - offset) throw std::runtime_error("truncated test checkpoint");
+                std::memcpy(p, data.data() + offset, size);
+                offset += size;
+            }
+        }
+    };
+    Checkpoint writer(saved, true, transient);
+    iop::state(writer);
+    std::vector<std::int16_t> pcm[2];
+    for (int pass = 0; pass < 2; ++pass) {
+        if (pass || !transient) {
+            Checkpoint reader(saved, false, transient);
+            iop::state(reader);
+            if (reader.offset != saved.size()) return false;
+        }
+        spu2::set_sink([&](const std::int16_t *p, std::size_t n) {
+            pcm[pass].insert(pcm[pass].end(), p, p + 2 * n);
+        });
+        iop::run(800000);
+        spu2::set_sink(nullptr);
+    }
+    return !pcm[0].empty() && pcm[0] == pcm[1];
+}
+
 }
 
 int main(int argc, char **argv) {
@@ -160,5 +206,9 @@ int main(int argc, char **argv) {
     }
     std::printf("spu2 mix random: %d set-ups, %llu samples (%llu not quiet), fingerprint %016llX\n", seeds, static_cast<unsigned long long>(g_samples),
                 static_cast<unsigned long long>(g_loud), static_cast<unsigned long long>(all.h));
+    if (!check_rewind(true)) return 2;
+    std::puts("SPU2 rewind: sample-exact in memory");
+    if (!check_rewind(false)) return 3;
+    std::puts("SPU2 disk reload: repeatable");
     return g_loud ? 0 : 1;
 }

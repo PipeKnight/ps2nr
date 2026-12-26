@@ -1080,7 +1080,9 @@ if(NOT EMSCRIPTEN)
 endif()
 
 if(PS2_GENERATED)
-    file(GLOB PS2_UNITS CONFIGURE_DEPENDS "${PS2_GENERATED}/*.cpp")
+    # A launcher may install into a literal path such as "Games [PS2]".
+    string(REGEX REPLACE "([][])" "[\\1]" generated_glob "${PS2_GENERATED}")
+    file(GLOB PS2_UNITS CONFIGURE_DEPENDS "${generated_glob}/*.cpp")
     add_library(ps2game STATIC ${PS2_UNITS})
     # a unit that crashed the compiler is built with lower optimisation (scripts/build_units.sh); no list, no change
     include("${CMAKE_SOURCE_DIR}/cmake/lowopt.cmake")
