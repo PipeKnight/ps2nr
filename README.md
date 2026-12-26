@@ -33,6 +33,10 @@ The runtime keeps the snapshot's argument copying and wait-list cleanup.
 The Tourist Trophy profile adapts PipeKnight's MIT
 [menu-hold and resume-input patches](https://github.com/PipeKnight/tourist-trophy/tree/95a38f44a0962db23276abb5c60ed80097e8c699/patches)
 to the current controller menu and refreshes all host pad slots after a load.
+Battle Gear 3 and Rumble Racing use PipeKnight's MIT
+[VU0 shared exit patch](https://github.com/PipeKnight/battle-gear-3/blob/84b43be5e4bf677e71e9b386605089e5dab7b0aa/patches/vu0-fixed-jumps.patch).
+The profiles give the generator a distinct cache version and run the shared
+exit tests alongside the snapshot's live compilation tests.
 
 Clone `https://github.com/PipeKnight/ps2nr.git` beside the game repository or set
 `PIPEKNIGHT_PS2_SOURCE` to the checkout. The game selects its own commit and profile.
