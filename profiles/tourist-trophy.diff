@@ -223,10 +223,10 @@
 +++ b/host/window.cpp
 @@ -3,6 +3,7 @@
  #include "stick_map.hpp"
- 
+
  #include "ps2/system.hpp"
 +#include "ps2/vu_live.hpp"
- 
+
  #ifdef _WIN32
  #define NOMINMAX
 @@ -67,6 +68,7 @@
@@ -237,11 +237,10 @@
  #include <chrono>
  #include <cmath>
  #include <filesystem>
-@@ -99,6 +101,15 @@
- #ifdef PS2_GPU
+@@ -100,6 +102,15 @@
  #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
  #endif
-+
+
 +int virtual_rumble_success() {
 +    // sdl2-compat through 2.32.76 forwards the SDL2 int to SDL3 as a bool.
 +    // Returning 0 there leaves SDL3's cached motor state at zero, so it
@@ -250,10 +249,21 @@
 +    SDL_GetVersion(&v);
 +    return v.major == 2 && v.minor == 32 && v.patch >= 50 && v.patch <= 76 ? 1 : 0;
 +}
-
++
  namespace {
- 
-@@ -204,6 +215,7 @@
+
+ enum Button : std::uint16_t {
+@@ -189,6 +200,9 @@
+ // nothing until its buttons are all let go (the Enter or Cross that chose "Resume" must not reach the game).
+ quickmenu::Menu g_menu;
+ std::atomic<bool> g_menu_hold{false};
++// A menu save/load still has to reach the emulation thread's safe point.
++std::atomic<bool> g_menu_state_request{false};
++double g_menu_audio_until_service = -1.0;  // emulation thread only
+ std::string g_key_note;  // the keys page's message line: what the last change did
+ // The quick menu's Sound page. The settings themselves are g_keys' (keys.ini).
+ std::vector<std::string> g_sound_devices;  // the PC's output devices, as SDL names them
+@@ -204,6 +218,7 @@
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
  bool g_block_input[4] = {};
@@ -261,16 +271,35 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
-@@ -551,7 +563,7 @@
+@@ -551,7 +566,7 @@
          std::fprintf(stderr, "[pad] frame %llu virtual controller %d rumbles: low %u high %u\n", static_cast<unsigned long long>(ps2::frames_run()), n, low, high);
      v.low = low;
      v.high = high;
 -    return 0;
 +    return virtual_rumble_success();
  }
- 
+
  Sint16 raw_axis(int control, int value) {
-@@ -913,7 +925,11 @@
+@@ -783,16 +798,14 @@
+ KeyCard &g_card = *new KeyCard;
+ Uint32 g_focus_gained_ticks = 0;  // when the window last got the keyboard focus, for the log line when the card opens
+
+-void close_menu_if_open(const char *why);
++void menu_state_request(const char *why, ps2::QuickKey key);
+
+ // what happens after the box: the cursor back, the mouse mode again, the button that was chosen
+ void key_card_answer(int chosen) {
+     SDL_ShowCursor(g_menu.is_open() ? SDL_ENABLE : SDL_DISABLE);
+     apply_mouse_mode();
+     if (chosen == kCardSave || chosen == kCardLoad) {
+-        close_menu_if_open("a button of the key card");  // the card was opened from the menu, which still holds the game
+-        g_note_wanted = true;
+-        ps2::quick_request(chosen == kCardSave ? ps2::QuickKey::save : ps2::QuickKey::load);
++        menu_state_request("a button of the key card", chosen == kCardSave ? ps2::QuickKey::save : ps2::QuickKey::load);
+     }
+ #ifdef _WIN32
+     else if (chosen == kCardEdit) edit_keys_file();
+@@ -913,7 +926,11 @@
  void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
      if (ra::editing()) return;
      static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
@@ -282,7 +311,7 @@
      // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
      const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
      const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
-@@ -1082,9 +1098,10 @@
+@@ -1082,9 +1099,10 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
      if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
@@ -295,7 +324,47 @@
          pressed = 0;
          lx = ly = rx = ry = 0x80;
          l2 = r2 = 0xFF;
-@@ -1947,7 +1964,6 @@
+@@ -1311,6 +1329,7 @@
+     g_menu.set_key_rows(keymap::kChangeableCount);
+     g_menu.set_input_mode(static_cast<int>(g_keys.input_mode));
+     refresh_controllers();
++    g_menu_state_request.store(false, std::memory_order_relaxed);
+     g_menu_hold.store(true, std::memory_order_release);
+     g_menu_opened_ticks = SDL_GetTicks();
+     SDL_SetRelativeMouseMode(SDL_FALSE);  // the pointer can click the entries
+@@ -1335,7 +1354,13 @@
+     g_menu_hold.store(false, std::memory_order_release);
+ }
+
+-void close_menu_if_open(const char *why) { close_menu(why); }
++void menu_state_request(const char *why, ps2::QuickKey key) {
++    g_note_wanted = true;
++    // Publish the request before waking an emulation thread waiting in the menu.
++    ps2::quick_request(key);
++    g_menu_state_request.store(true, std::memory_order_relaxed);
++    close_menu(why);
++}
+
+ void set_notice(const std::string &text) {
+     g_notice_text = text;
+@@ -1585,14 +1610,10 @@
+     case Command::none: menu_paint(); return;  // (Quit asked once: the entry shows the question)
+     case Command::resume: close_menu("Resume"); return;
+     case Command::save:
+-        close_menu("Quick save");
+-        g_note_wanted = true;  // the answer ("Saved") is shown over the picture
+-        ps2::quick_request(ps2::QuickKey::save);
++        menu_state_request("Quick save", ps2::QuickKey::save);
+         return;
+     case Command::load:
+-        close_menu("Quick load");
+-        g_note_wanted = true;
+-        ps2::quick_request(ps2::QuickKey::load);
++        menu_state_request("Quick load", ps2::QuickKey::load);
+         return;
+     case Command::renderer:  // two of them: left, right and Enter all mean the other one
+         close_menu("Renderer");
+@@ -1947,7 +1968,6 @@
              }
          }
          if (n.kind == 2) g_slow_watch.reset();
@@ -303,7 +372,7 @@
          if (g_beep_on && n.kind > 0 && n.kind < 5) g_beep_request = n.kind;
          refresh_title();
      } else if (!g_notice_text.empty() && static_cast<Sint32>(SDL_GetTicks() - g_notice_until) >= 0) {
-@@ -2031,6 +2047,8 @@
+@@ -2031,6 +2051,8 @@
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
              menu_paint();  // the panel for the new size
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
@@ -312,7 +381,30 @@
              if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                  g_focus_gained_ticks = SDL_GetTicks();
                  reload_keys_if_changed();
-@@ -2208,7 +2226,23 @@
+@@ -2199,7 +2221,22 @@
+     }
+ }
+
++void end_menu_audio() {
++    if (!g_pipe) return;
++    // Frame capture and card I/O can block between the menu and quick::service().
++    // Preserve the queue until that service takes ownership of the hold.
++    if (g_audio && g_menu_state_request.exchange(false, std::memory_order_relaxed))
++        g_menu_audio_until_service = audio_seconds();
++    else
++        g_pipe->hold_menu_audio(false);
++}
++
+ void pace() {
++    // The watchdog may have cancelled the request. Never hold into another frame.
++    if (g_menu_audio_until_service >= 0.0) {
++        g_menu_audio_until_service = -1.0;
++        g_pipe->hold_menu_audio(false);
++    }
+     // The first blocking readback can land after five frames. Keep the first
+     // samples queued until that present returns, then resume normal pacing.
+     // Always release before the queue can reach the clock pacing ceiling.
+@@ -2208,7 +2245,23 @@
          SDL_PauseAudioDevice(g_audio, 0);
      }
      if (no_limit()) return;
@@ -337,7 +429,7 @@
      if (g_audio && !audio_paced() && !stuck) {
          g_pipe->frame(audio_seconds());
          const double started = audio_seconds();
-@@ -2225,27 +2259,24 @@
+@@ -2225,27 +2278,24 @@
          }
          // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
          const double hold = audio_seconds();
@@ -371,7 +463,25 @@
          return;
      }
      const std::uint64_t frequency = SDL_GetPerformanceFrequency();
-@@ -2617,6 +2648,8 @@
+@@ -2465,7 +2515,7 @@
+             poll();
+             SDL_Delay(10);
+         }
+-        if (g_pipe) g_pipe->hold_menu_audio(false);
++        end_menu_audio();
+         if (g_pipe) g_pipe->note_wait(audio_seconds() - since);  // the wait is no slowness of the game: no stretched sound after it
+         g_last = 0;
+     }
+@@ -2477,7 +2527,7 @@
+     const double since = audio_seconds();
+     if (g_pipe) g_pipe->hold_menu_audio(true);
+     while (g_menu_hold.load(std::memory_order_acquire)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+-    if (g_pipe) g_pipe->hold_menu_audio(false);
++    end_menu_audio();
+     if (g_pipe) g_pipe->note_wait(audio_seconds() - since);  // the wait is no slowness of the game: no stretched sound after it
+     g_last = 0;
+ }
+@@ -2617,6 +2667,8 @@
  // The sound device asks for its next block (its own thread): the pipe hands over the game's sound, stretched when the game is slow,
  // and the tone for F5, F8 and F9 is mixed on top, and the player's volume comes last.
  // Only the device thread writes these counters. Read them after closing SDL.
@@ -380,7 +490,7 @@
  static std::uint64_t shutdown_frames = 0;
  static bool shutdown_fade = false;
  void audio_callback(void *, Uint8 *stream, int length) {
-@@ -2626,6 +2659,7 @@
+@@ -2626,6 +2678,7 @@
          ps2::crash::enter_thread(ps2::crash::Thread::Sound);
      }
      ps2::crash::test_poll(ps2::crash::Thread::Sound);
@@ -388,7 +498,7 @@
      // A final card write or graphics teardown can outlive the last sample.
      // Drain queued audio first, then use the existing click-free fade. Never
      // enter this path for a slow or stalled race that can still produce sound.
-@@ -2680,6 +2714,11 @@
+@@ -2680,6 +2733,11 @@
          std::fprintf(stderr, "[audio] the device got %.2f s of sound in %.2f s; the queue ran dry %llu times (about %.2f s of silence in between), %llu samples dropped\n",
                       static_cast<double>(s.pushed) / 48000.0, wall, static_cast<unsigned long long>(s.dry), static_cast<double>(s.silence) / 48000.0,
                       static_cast<unsigned long long>(s.dropped));
@@ -400,12 +510,17 @@
          if (g_pipe->stretch())
              std::fprintf(stderr, "[audio] stretching: %.2f s of game sound played as %.2f s, %.2f s of that stretched (slowest tempo x%.2f; %.2f s at the limit of x%.1f, where it runs dry like without stretching)\n",
                           s.consumed / 48000.0, static_cast<double>(s.played) / 48000.0, static_cast<double>(s.stretched) / 48000.0, 1.0 / s.slowest,
-@@ -2871,6 +2910,20 @@
+@@ -2871,6 +2929,25 @@
      }
      // Also without a device: one can come later (plugged in, chosen in the menu). Until then the pipe drops what it cannot hold.
      if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
 +    ps2::set_quick_audio([](ps2::QuickAudio event) {
 +        if (event == ps2::QuickAudio::hold) {
++            if (g_menu_audio_until_service >= 0.0) {
++                std::fprintf(stderr, "[audio] menu to quick key: %.3f ms\n",
++                             (audio_seconds() - g_menu_audio_until_service) * 1000.0);
++                g_menu_audio_until_service = -1.0;
++            }
 +            g_pipe->hold_menu_audio(true);
 +            return;
 +        }
@@ -421,10 +536,10 @@
      ps2host::mic_start();
      for (int i = 0; i < SDL_NumJoysticks(); ++i)
          if (SDL_IsGameController(i)) open_pad(i);
-@@ -2985,6 +3038,17 @@
+@@ -2985,6 +3062,17 @@
  }  // namespace
  #endif
- 
+
 +// The threaded loop calls _Exit instead of returning to main. Finish
 +// bounded QA/setup compilations on both paths after stopping the audio.
 +static int finish_window_run(int result) {
@@ -439,7 +554,7 @@
  int run_window(const std::function<int()> &emulate) {
  #ifdef _WIN32
      // The graphics start compiles the shaders: about 4 s with DXC on the test laptop (7 s without an answer from the window), 37 s with FXC
-@@ -3020,7 +3084,7 @@
+@@ -3020,7 +3108,7 @@
  #ifdef __APPLE__
          destroy_metal_view();
  #endif
@@ -448,7 +563,7 @@
      }
      ps2::g_options.on_vblank = [] {
          ra::tick();
-@@ -3101,6 +3165,7 @@
+@@ -3101,6 +3189,7 @@
      wheel_force::stop();
      wheel::close();
      if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
@@ -919,7 +1034,7 @@
  void record_begin_run() { quick::record_run_start(); }
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
-@@ -521,7 +521,12 @@
+@@ -523,7 +523,12 @@
      if (!g_options.frames_dir.empty() && frame_capture_requested(g_frames)) dump_frame();
      g_preview.ready = false;
      start_vblank_interrupts();
@@ -933,7 +1048,20 @@
      if (g_options.save_state_frame && g_frames == g_options.save_state_frame) g_state_request = g_file_state_request = true;
      if (quick::vblank_tick()) g_state_request = true;  // F5, F8 or F9 was pressed: served at the same safe point
      schedule(hw::kEventVblank, now() + frame_cycles(g_frames), vblank);
-@@ -1405,6 +1410,10 @@
+@@ -775,6 +780,12 @@
+     iop::state(s);
+     sif::state(s);
+     s.tag("end");
++    if (s.loading()) {
++        // SIO2 restored saved buttons and sticks. Even unchanged host input
++        // must reach all ports on the next latch. Replays supply their own.
++        std::lock_guard<std::mutex> lock(g_pad_lock);
++        g_pad_dirty = (1u << kPads) - 1u;
++    }
+     if (s.loading() && !s.transient()) invalidate_window_instances();
+ }
+
+@@ -1407,6 +1418,10 @@
          step(c);
      }
      snapshot::discard();
@@ -944,7 +1072,7 @@
      quick::finish();  // a quick save or a report that is still being written to the disk
      kernel::dump();
      iop::dump();
-@@ -1435,6 +1444,9 @@
+@@ -1437,6 +1452,9 @@
      dmac::stats();
      gif::stats();
      vif::stats();

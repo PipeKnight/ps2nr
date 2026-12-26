@@ -30,6 +30,9 @@ from [Cyberbonzo's Ally](https://github.com/Cyberbonzo/auto-modellista-ally)
 The IOP thread tests and `TH_SELF` start checks adapt PipeKnight's MIT
 [thread-start patch](https://github.com/PipeKnight/battle-gear-3/blob/84b43be5e4bf677e71e9b386605089e5dab7b0aa/patches/ps2-native-recomp-iop-thread-start.patch).
 The runtime keeps the snapshot's argument copying and wait-list cleanup.
+The Tourist Trophy profile adapts PipeKnight's MIT
+[menu-hold and resume-input patches](https://github.com/PipeKnight/tourist-trophy/tree/95a38f44a0962db23276abb5c60ed80097e8c699/patches)
+to the current controller menu and refreshes all host pad slots after a load.
 
 Clone `https://github.com/PipeKnight/ps2nr.git` beside the game repository or set
 `PIPEKNIGHT_PS2_SOURCE` to the checkout. The game selects its own commit and profile.
