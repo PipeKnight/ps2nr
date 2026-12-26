@@ -371,3 +371,145 @@
      }
      for (std::uint32_t i = 0; i < len / 4; ++i) {
          const std::uint32_t v = ld32(base + i * 4);
+--- a/runtime/src/ee_live.cpp
++++ b/runtime/src/ee_live.cpp
+@@ -1466,8 +1466,11 @@
+ 
+ // The text of a marker file in the cache: which windows were translated as a whole, and whether by a quick build that is still to be
+ // followed by one with the normal flags.
+-void write_marker(const std::string &name, bool fast) {
+-    std::ofstream(g->cache / (lb::hex(g->stamp >> 32, 8) + "-whole-" + name + ".mark")) << (fast ? "fast\n" : "whole image translated\n");
++void write_marker(const std::string &name, bool fast, const fs::path &library) {
++    std::ofstream out(g->cache / (lb::hex(g->stamp >> 32, 8) + "-whole-" + name + ".mark"));
++    out << (fast ? "fast " : "whole ") << ps2::os::utf8(library.filename()) << '\n';
++    out.close();
++    if (!out) say("could not write the whole image marker for %s", name.c_str());
+ }
+ 
+ // The marker of a quick library whose upgrade is still to come, next to the library in the cache: what the upgrade is made from, so that a
+@@ -1661,7 +1664,7 @@
+         if (!job->focused) {
+             g->whole.insert(job->name);
+             g->fast.erase(job->name);
+-            write_marker(job->name, false);
++            write_marker(job->name, false, job->library);
+             refresh_views(job->name);
+         }
+         say("switched in the library of window 0x%08X (image %s, %u KiB) made with the normal flags: %.1f s after the quick one (translate %.1f, compile %.1f, link %.1f), %zu instructions, %zu files", job->base, job->name.c_str(), size / 1024,
+@@ -1679,7 +1682,7 @@
+         if (!job->focused) {
+             g->whole.insert(job->name);
+             if (job->quick) g->fast.insert(job->name);
+-            write_marker(job->name, job->quick);
++            write_marker(job->name, job->quick, job->library);
+         }
+         // A successful handoff resets the retry budget. A later overlay at the same
+         // address still deserves a build, even after many successful replacements.
+@@ -1724,7 +1727,7 @@
+     }
+     g->whole.insert(job->name);
+     if (job->quick) g->fast.insert(job->name);
+-    write_marker(job->name, job->quick);
++    write_marker(job->name, job->quick, job->library);
+     remember(job->name, job->base, job->image, {}, false);
+     say("switched in the background translation of window 0x%08X (image %s, %u KiB%s): settled at frame %llu, ready %.1f s later (translate %.1f, compile %.1f, link %.1f), %zu entry points%s%s, %zu instructions, %zu files",
+         job->base, job->name.c_str(), size / 1024, job->quick ? ", quick" : "", static_cast<unsigned long long>(job->frame), lb::seconds_since(job->queued), job->timing.generate, job->timing.compile, job->timing.link, job->entry_points,
+@@ -2202,15 +2205,14 @@
+     std::error_code error;
+     if (fs::is_directory(g->cache, error)) {
+         const std::string mine = lb::hex(g->stamp >> 32, 8);
+-        std::vector<fs::path> libraries;
++        std::vector<fs::path> libraries, markers;
++        std::set<std::string> loaded;
+         for (const auto &e : fs::directory_iterator(g->cache, error)) {
+             std::string prefix;
+             const std::string file = ps2::os::utf8(e.path().filename());
+-            if (e.is_regular_file() && file.size() > 18 && file.ends_with(".mark") && file.compare(8, 7, "-whole-") == 0) {
++            if (e.is_regular_file() && file.size() > 20 && file.ends_with(".mark") && file.compare(8, 7, "-whole-") == 0) {
+                 if (file.compare(0, 8, mine) == 0) {
+-                    const std::string name = file.substr(15, file.size() - 20);
+-                    g->whole.insert(name);
+-                    if (std::ifstream in(e.path()); in && in.get() == 'f') g->fast.insert(name);   // "fast": only a quick library so far
++                    markers.push_back(e.path());
+                 } else {
+                     fs::remove(e.path(), error);
+                 }
+@@ -2233,8 +2235,23 @@
+             const std::string stem = ps2::os::utf8(p.stem());
+             const int rank = stem.find('q', 9) == std::string::npos ? 1 : 0;
+             const bool whole = stem.find('w', 9) != std::string::npos;
+-            if (load_library(p, modules, rank, whole, rank ? &normal_modules : &quick_modules)) ++files;
++            if (load_library(p, modules, rank, whole, rank ? &normal_modules : &quick_modules)) {
++                ++files;
++                loaded.insert(ps2::os::utf8(p.filename()));
++            }
+             else fs::remove(p, error);
++        }
++        // A missing library must not leave the window marked as already translated.
++        for (const auto &path : markers) {
++            std::string kind, library;
++            if (!(std::ifstream(path) >> kind >> library) || !loaded.count(library) || (kind != "fast" && kind != "whole")) {
++                fs::remove(path, error);
++                continue;
++            }
++            const auto file = ps2::os::utf8(path.filename());
++            const auto name = file.substr(15, file.size() - 20);
++            g->whole.insert(name);
++            if (kind == "fast") g->fast.insert(name);
+         }
+         // A loaded image whose quick library is gone has nothing to upgrade.
+         std::erase_if(g->pending, [&](const State::PendingUpgrade &p) {
+@@ -2678,7 +2695,7 @@
+     if (!request.focused) {
+         g->whole.insert(name);
+         if (quick) g->fast.insert(name);
+-        write_marker(name, quick);
++        write_marker(name, quick, built.library);
+     }
+     if (!flat) remember(name, base, image, {pc}, region);   // a loaded program is not an overlay of the build: eerecomp checks those word for word
+     if (quick) {
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -6150,6 +6150,24 @@
+     }
+ #endif
+     // First round: real graphics chips only; second round (when there is more than one API to try): software adapters too.
++#ifdef _WIN32
++    struct Startup {
++        std::filesystem::path marker;
++        void begin() {
++            if (const auto dir = os::env("AM_GPU_STARTUP"); !dir.empty()) {
++                std::error_code ec;
++                const auto path = os::path(dir) / "dx12";
++                if (std::filesystem::create_directory(path, ec)) marker = path;
++            }
++        }
++        void clear() {
++            std::error_code ec;
++            if (!marker.empty()) std::filesystem::remove(marker, ec);
++            marker.clear();
++        }
++        ~Startup() { clear(); }
++    } startup;
++#endif
+     const Try *chosen = nullptr;
+     const std::string dxc = find_dxc();
+     for (int round = 0; round < 2 && !chosen; ++round) {
+@@ -6161,11 +6179,17 @@
+ #endif
+             // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
+             const bool software_ok = !g_hardware_only && (round == 1 || order.size() == 1);
++#ifdef _WIN32
++            if (dx12 && !forced) startup.begin();
++#endif
+             bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
+             if (!opened) {
+                 if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
+                 opened = open_backend(t.backends, t.name, software_ok, std::string());
+             }
++#ifdef _WIN32
++            startup.clear();
++#endif
+             if (opened) {
+                 chosen = &t;
+                 break;
