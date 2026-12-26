@@ -661,6 +661,12 @@ int main() {
         // and back to the first slot
         exchange(2, {0x21, 0x21, 0x00, 0x00, 0x00, 0x00, 0x00});
         check(poll_state(0)[1] == 0x79, "slot 1 answers the first port again: %02X", poll_state(0)[1]);
+        // The layout tests that follow expect no controller in the second port.
+        for (int n = 3; n >= 1; --n) {
+            unplug(n);
+            pump();
+        }
+        check(exchange(1, {0x01, 0x42, 0x00, 0x00, 0x00})[1] == 0xFF, "port 2 empty after multitap teardown");
     }
 
     std::printf("keys.ini: renderer and scale\n");

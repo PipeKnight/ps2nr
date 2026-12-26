@@ -37,6 +37,16 @@ Battle Gear 3 and Rumble Racing use PipeKnight's MIT
 [VU0 shared exit patch](https://github.com/PipeKnight/battle-gear-3/blob/84b43be5e4bf677e71e9b386605089e5dab7b0aa/patches/vu0-fixed-jumps.patch).
 The profiles give the generator a distinct cache version and run the shared
 exit tests alongside the snapshot's live compilation tests.
+The [WRC 3](https://github.com/PipeKnight/wrc-3/tree/e001a2ce6a/patches)
+and [WRC 4](https://github.com/PipeKnight/wrc-4/tree/184b8fae48/patches)
+profiles adapt PipeKnight's camera and aspect ratio patches to both display paths.
+The staged card writer and controller detection come from the MIT patch sets for
+[Wangan Midnight](https://github.com/PipeKnight/wangan-midnight/tree/b556c27071/patches)
+and [The Fast and the Furious](https://github.com/PipeKnight/the-fast-and-the-furious/tree/d6bab3e3b1/patches).
+Wheel pressure calibration leaves digital button presses at full pressure.
+Launchers that set `PS2_EE_LIVE_DRAIN=1` for first-run preparation can set
+`PS2_EE_LIVE_DRAIN_SECONDS` from 1 to 3600 (default 60) to finish compiling
+unpacked code before the preparation process exits.
 
 Clone `https://github.com/PipeKnight/ps2nr.git` beside the game repository or set
 `PIPEKNIGHT_PS2_SOURCE` to the checkout. The game selects its own commit and profile.

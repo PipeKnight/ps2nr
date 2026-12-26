@@ -87,7 +87,45 @@
  }
  
  void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
-@@ -276,6 +276,67 @@
+@@ -230,15 +230,21 @@
+     move(p, 0, 0);
+     move(p, 1, 0);
+     auto a = poll_state(0);
+-    check(a[1] == 0x79 && buttons(a) == 0xc000 && a[15] == 124 && a[16] == 124 &&
++    int gas_low = 1, gas_high = 255, brake_low = 1, brake_high = 255;
++    if (const char *range = SDL_getenv("PS2_PAD_PEDAL_RANGE"); range && !SDL_getenv("PS2_PAD_PEDAL_RANGE_BAD"))
++        check(std::sscanf(range, "%d-%d,%d-%d", &gas_low, &gas_high, &brake_low, &brake_high) == 4, "test pedal range");
++    // The calibrated middle of each virtual pedal gives raw pressure 124.
++    const int gas_mid = gas_low + static_cast<int>((gas_high - gas_low) * (123.0 / 254.0) + 0.5);
++    const int brake_mid = brake_low + static_cast<int>((brake_high - brake_low) * (123.0 / 254.0) + 0.5);
++    check(a[1] == 0x79 && buttons(a) == 0xc000 && a[15] == gas_mid && a[16] == brake_mid &&
+           !a[19] && !a[20], "simultaneous half pressure, no L2/R2: %d %d", a[15], a[16]);
+     SDL_JoystickSetVirtualButton(w, 3, 1); pump();
+-    check(poll_state(0)[15] == 255 && poll_state(0)[16] == 124, "digital Cross wins over pedal");
++    check(poll_state(0)[15] == 255 && poll_state(0)[16] == brake_mid, "digital Cross wins over pedal");
+     SDL_JoystickSetVirtualButton(w, 3, 0); pump();
+-    check(poll_state(0)[15] == 124, "analog pressure resumes");
++    check(poll_state(0)[15] == gas_mid, "analog pressure resumes");
+     move(p, 0, -32768);
+     move(p, 1, 32767);
+-    check(poll_state(0)[15] == 255 && poll_state(0)[16] == 255, "full pedal pressure");
++    check(poll_state(0)[15] == gas_high && poll_state(0)[16] == brake_high, "full pedal pressure");
+     move(p, 0, 32767);
+     move(p, 1, -32768);
+     a = poll_state(0);
+@@ -263,9 +269,9 @@
+     for (int i = 0; i < 5; ++i) key();
+     move(w, 1, 0);
+     move(w, 1, 32767);
+-    check(buttons(poll_state(0)) == 0x4000 && poll_state(0)[15] == 255, "combined throttle");
++    check(buttons(poll_state(0)) == 0x4000 && poll_state(0)[15] == gas_high, "combined throttle");
+     move(w, 1, -32768);
+-    check(buttons(poll_state(0)) == 0x8000 && poll_state(0)[16] == 255, "combined brake");
++    check(buttons(poll_state(0)) == 0x8000 && poll_state(0)[16] == brake_high, "combined brake");
+     SDL_JoystickClose(w);
+     SDL_JoystickDetachVirtual(wi); pump();
+     check(!buttons(poll_state(0)) && poll_state(0)[7] == 128, "wheel unplug neutral");
+@@ -276,6 +282,67 @@
      return g_failed ? 1 : 0;
  }
  
@@ -155,7 +193,7 @@
  int main() {
      std::setvbuf(stdout, nullptr, _IONBF, 0);
      SDL_SetMainReady();
-@@ -291,6 +352,11 @@
+@@ -291,6 +358,11 @@
      ps2::iop::sio2::reset();
      if (wheel::enabled()) return test_wheel();
      pump();
@@ -167,7 +205,7 @@
  
      std::printf("port 1 with no controller (the keyboard drives it)\n");
      {
-@@ -299,6 +365,34 @@
+@@ -299,6 +371,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
  
@@ -202,7 +240,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -513,7 +607,7 @@
+@@ -513,7 +613,7 @@
              return bits;
          };
          const auto key = [](SDL_Scancode k, bool down) {  // SDL has no virtual keyboard: its table of held keys is written
@@ -490,7 +528,7 @@
  }
  
  void poll_port(int port) {
-@@ -1072,19 +1117,20 @@
+@@ -1072,19 +1117,26 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -505,8 +543,15 @@
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
-     if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
+-    if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
 -    if (g_menu.is_open() || wheel::step >= 0) g_block_input[port] = true;
++    if (port == 0 && wheel::enabled()) {
++        // A button is always full pressure. Scale only the analog values written by the pedals.
++        std::uint8_t brake = 0, gas = 0;
++        wheel::read(pressed, lx, brake, gas);
++        if (brake) l2 = pedal_pressure(true, brake);
++        if (gas) r2 = pedal_pressure(false, gas);
++    }
 +    const bool unfocused = g_background && g_script.empty();
 +    if (unfocused || g_menu.is_open() || wheel::step >= 0) g_block_input[port] = true;
      if (g_block_input[port]) {
@@ -515,15 +560,7 @@
          pressed = 0;
          lx = ly = rx = ry = 0x80;
          l2 = r2 = 0xFF;
-@@ -1092,6 +1138,7 @@
-         rumble(port);  // while the game waits its rumble is not sent again, so it stops after 200 ms
-     }
-     if (port == 0) wheel_force::poll(g_window, g_menu.is_open() || g_block_input[port], pressed, lx, r2, l2);
-+    if (port == 0 && wheel::enabled()) l2 = pedal_pressure(true, l2), r2 = pedal_pressure(false, r2);
-     static std::uint64_t last[4] = {~0ull, ~0ull, ~0ull, ~0ull};
-     const std::uint64_t state = pressed | (static_cast<std::uint64_t>(rx) << 16) | (static_cast<std::uint64_t>(ry) << 24) | (static_cast<std::uint64_t>(lx) << 32) |
-                                 (static_cast<std::uint64_t>(ly) << 40) | (static_cast<std::uint64_t>(l2) << 48) | (static_cast<std::uint64_t>(r2) << 56);
-@@ -1947,7 +1994,6 @@
+@@ -1947,7 +1999,6 @@
              }
          }
          if (n.kind == 2) g_slow_watch.reset();
@@ -531,7 +568,7 @@
          if (g_beep_on && n.kind > 0 && n.kind < 5) g_beep_request = n.kind;
          refresh_title();
      } else if (!g_notice_text.empty() && static_cast<Sint32>(SDL_GetTicks() - g_notice_until) >= 0) {
-@@ -2031,6 +2077,8 @@
+@@ -2031,6 +2082,8 @@
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
              menu_paint();  // the panel for the new size
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
@@ -540,7 +577,7 @@
              if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                  g_focus_gained_ticks = SDL_GetTicks();
                  reload_keys_if_changed();
-@@ -2085,6 +2133,12 @@
+@@ -2085,6 +2138,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -553,7 +590,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2208,7 +2262,23 @@
+@@ -2208,7 +2267,23 @@
          SDL_PauseAudioDevice(g_audio, 0);
      }
      if (no_limit()) return;
@@ -578,7 +615,7 @@
      if (g_audio && !audio_paced() && !stuck) {
          g_pipe->frame(audio_seconds());
          const double started = audio_seconds();
-@@ -2225,38 +2295,30 @@
+@@ -2225,38 +2300,30 @@
          }
          // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
          const double hold = audio_seconds();
@@ -624,7 +661,7 @@
  }
  
  double process_cpu_seconds() {
-@@ -2617,6 +2679,8 @@
+@@ -2617,6 +2684,8 @@
  // The sound device asks for its next block (its own thread): the pipe hands over the game's sound, stretched when the game is slow,
  // and the tone for F5, F8 and F9 is mixed on top, and the player's volume comes last.
  // Only the device thread writes these counters. Read them after closing SDL.
@@ -633,7 +670,7 @@
  static std::uint64_t shutdown_frames = 0;
  static bool shutdown_fade = false;
  void audio_callback(void *, Uint8 *stream, int length) {
-@@ -2626,6 +2690,7 @@
+@@ -2626,6 +2695,7 @@
          ps2::crash::enter_thread(ps2::crash::Thread::Sound);
      }
      ps2::crash::test_poll(ps2::crash::Thread::Sound);
@@ -641,7 +678,7 @@
      // A final card write or graphics teardown can outlive the last sample.
      // Drain queued audio first, then use the existing click-free fade. Never
      // enter this path for a slow or stalled race that can still produce sound.
-@@ -2680,6 +2745,11 @@
+@@ -2680,6 +2750,11 @@
          std::fprintf(stderr, "[audio] the device got %.2f s of sound in %.2f s; the queue ran dry %llu times (about %.2f s of silence in between), %llu samples dropped\n",
                       static_cast<double>(s.pushed) / 48000.0, wall, static_cast<unsigned long long>(s.dry), static_cast<double>(s.silence) / 48000.0,
                       static_cast<unsigned long long>(s.dropped));
@@ -653,7 +690,7 @@
          if (g_pipe->stretch())
              std::fprintf(stderr, "[audio] stretching: %.2f s of game sound played as %.2f s, %.2f s of that stretched (slowest tempo x%.2f; %.2f s at the limit of x%.1f, where it runs dry like without stretching)\n",
                           s.consumed / 48000.0, static_cast<double>(s.played) / 48000.0, static_cast<double>(s.stretched) / 48000.0, 1.0 / s.slowest,
-@@ -2720,10 +2790,7 @@
+@@ -2720,10 +2795,7 @@
      g_beep_on = no_beep.empty() || no_beep == "0";
      g_pad_log = !pad_log.empty() && pad_log != "0";
      if (!script.empty()) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
@@ -665,7 +702,7 @@
      // button layouts for pads SDL does not know by itself: a gamecontrollerdb.txt next to ps2run (SDL_GAMECONTROLLERCONFIG_FILE
      // and SDL_GAMECONTROLLERCONFIG work too)
      if (char *base = SDL_GetBasePath()) {
-@@ -2871,6 +2938,20 @@
+@@ -2871,6 +2943,20 @@
      }
      // Also without a device: one can come later (plugged in, chosen in the menu). Until then the pipe drops what it cannot hold.
      if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
@@ -686,7 +723,7 @@
      ps2host::mic_start();
      for (int i = 0; i < SDL_NumJoysticks(); ++i)
          if (SDL_IsGameController(i)) open_pad(i);
-@@ -2985,6 +3066,17 @@
+@@ -2985,6 +3071,17 @@
  }  // namespace
  #endif
  
@@ -704,7 +741,7 @@
  int run_window(const std::function<int()> &emulate) {
  #ifdef _WIN32
      // The graphics start compiles the shaders: about 4 s with DXC on the test laptop (7 s without an answer from the window), 37 s with FXC
-@@ -3020,7 +3112,7 @@
+@@ -3020,7 +3117,7 @@
  #ifdef __APPLE__
          destroy_metal_view();
  #endif
@@ -713,7 +750,7 @@
      }
      ps2::g_options.on_vblank = [] {
          ra::tick();
-@@ -3101,6 +3193,7 @@
+@@ -3101,6 +3198,7 @@
      wheel_force::stop();
      wheel::close();
      if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
@@ -1831,7 +1868,7 @@
  void block(Cpu &c, WaitKind kind, int id);
 --- a/runtime/src/iop/libs.cpp
 +++ b/runtime/src/iop/libs.cpp
-@@ -537,23 +537,8 @@
+@@ -541,23 +541,8 @@
          t->context.r[29] = sp - 0x10u;
          c.r[2] = 0;
      });

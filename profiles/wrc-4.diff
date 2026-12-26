@@ -10,7 +10,7 @@
      add_executable(ps2displaylinestest EXCLUDE_FROM_ALL tests/display_lines.cpp)
      target_include_directories(ps2displaylinestest PRIVATE runtime/src)
      target_link_libraries(ps2displaylinestest PRIVATE ps2runtime)
-@@ -555,6 +558,12 @@
+@@ -555,6 +558,15 @@
      if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
          target_compile_options(ps2vuroundtest PRIVATE -msse4.1)
      endif()
@@ -20,10 +20,13 @@
 +    if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
 +        target_compile_options(ps2vusumtest PRIVATE -msse4.1)
 +    endif()
++    # the picture format chosen in the game's own options (runtime/include/ps2/wide.hpp), no game needed: ninja ps2formattest
++    add_executable(ps2formattest EXCLUDE_FROM_ALL tests/game_format.cpp)
++    target_include_directories(ps2formattest PRIVATE runtime/include)
      # the PS2's float arithmetic: a slow reference model against the recorded hardware results, and ps2/fpu.hpp against the model,
      # no game needed: ninja ps2floatfuzz. tests/float_fuzz.py adds both interpreters and the generated code
      add_executable(ps2floatfuzz EXCLUDE_FROM_ALL tests/float_fuzz.cpp)
-@@ -570,6 +579,9 @@
+@@ -570,6 +582,9 @@
      # no game needed: ninja ps2drawsetuptest
      add_executable(ps2drawsetuptest EXCLUDE_FROM_ALL tests/draw_setup.cpp)
      target_include_directories(ps2drawsetuptest PRIVATE runtime/include runtime/src)
@@ -33,7 +36,7 @@
      # triangle strips set up in one go (gpu::draw_strip) against one gpu::draw per triangle: records, batches, lists and GS state bit for
      # bit; gpu.cpp is compiled into the test, so no graphics chip and no game needed: ninja ps2drawstriptest
      if(EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
-@@ -1071,6 +1083,8 @@
+@@ -1071,6 +1086,8 @@
      if(WIN32)
          target_link_libraries(ps2vifdefertest PRIVATE synchronization)
      endif()
@@ -42,7 +45,7 @@
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1199,8 +1213,13 @@
+@@ -1199,8 +1216,13 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -86,6 +89,137 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
+--- /dev/null
++++ b/host/pad_guess.hpp
+@@ -0,0 +1,128 @@
++#pragma once
++// Controllers for which SDL knows no button layout, for example an 8BitDo pad in its D-input mode on Windows. They used to be ignored. Now such a
++// pad gets the usual layout for its number of buttons, axes and hats. It takes a port only when a button on it is pressed: many other devices
++// also call themselves joysticks and must not take the first player's place. PS2_PAD_GUESS=0 turns it off.
++#include <SDL.h>
++#include <algorithm>
++#include <string>
++#include <vector>
++
++namespace pad_guess {
++struct Waiting {
++    SDL_JoystickID id;
++    SDL_Joystick *handle;
++};
++inline std::vector<Waiting> waiting;
++
++// The name for a message on the screen, whose font has ASCII only. Windows calls most such pads "Controller with 6 axes and 24 buttons".
++inline std::string label(int vendor, const char *name) {
++    if (vendor == 0x2DC8) return "8BitDo controller";
++    std::string out;
++    for (const char *c = name ? name : ""; *c && out.size() < 32; ++c)
++        if (*c >= 32 && *c < 127) out += *c;
++    return out.empty() ? "Unknown controller" : out;
++}
++
++inline std::string label(SDL_Joystick *j) { return label(SDL_JoystickGetVendor(j), SDL_JoystickName(j)); }
++
++// Wheels, flight sticks and the like: made for playing, but no pad.
++inline bool is_other(SDL_JoystickType type) { return type >= SDL_JOYSTICK_TYPE_WHEEL && type <= SDL_JOYSTICK_TYPE_THROTTLE; }
++
++inline bool is_pad(SDL_Joystick *j) {
++    switch (SDL_JoystickGetType(j)) {
++    case SDL_JOYSTICK_TYPE_WHEEL: case SDL_JOYSTICK_TYPE_FLIGHT_STICK: case SDL_JOYSTICK_TYPE_THROTTLE: case SDL_JOYSTICK_TYPE_DANCE_PAD:
++    case SDL_JOYSTICK_TYPE_GUITAR: case SDL_JOYSTICK_TYPE_DRUM_KIT: return false;
++    default: return SDL_JoystickNumButtons(j) >= 8 && (SDL_JoystickNumAxes(j) >= 2 || SDL_JoystickNumHats(j) >= 1);
++    }
++}
++
++// A trigger rests at one end of its axis, a stick in the middle.
++inline bool rests_at_end(SDL_Joystick *j, int axis) {
++    Sint16 first = 0;
++    const Sint16 now = SDL_JoystickGetAxis(j, axis);
++    return (SDL_JoystickGetAxisInitialState(j, axis, &first) ? std::min(first, now) : now) < -24000;
++}
++
++inline std::string layout(SDL_Joystick *j) {
++    const int buttons = SDL_JoystickNumButtons(j), axes = SDL_JoystickNumAxes(j), hats = SDL_JoystickNumHats(j);
++    const bool pad_buttons = !hats && buttons >= 16;  // the d-pad as buttons 12 to 15
++    std::string out;
++    auto bind = [&](const char *what, const std::string &where) { out += std::string(what) + ":" + where + ","; };
++    auto row = [&](std::initializer_list<const char *> names) {
++        int n = 0;
++        for (const char *name : names) {
++            if (*name && n < buttons) bind(name, "b" + std::to_string(n));
++            ++n;
++        }
++    };
++    // Which axes are what. If nothing tells the two usual places of the right stick apart, both count: the unused one stays in the middle.
++    std::string left, right;
++    auto analog = [&](int l, int r) { left = "a" + std::to_string(l), right = "a" + std::to_string(r); };
++    auto stick = [&](int x, int y) { bind("rightx", "a" + std::to_string(x)), bind("righty", "a" + std::to_string(y)); };
++    if (axes >= 2) bind("leftx", "a0"), bind("lefty", "a1");
++    if (axes >= 6) {
++        const bool end[4] = {rests_at_end(j, 2), rests_at_end(j, 3), rests_at_end(j, 4), rests_at_end(j, 5)};
++        if (end[0] && end[3] && !end[1] && !end[2]) analog(2, 5), stick(3, 4);
++        else if (end[1] && end[2] && !end[0] && !end[3]) analog(3, 4), stick(2, 5);
++        else if (end[2] && end[3] && !end[0] && !end[1]) analog(5, 4), stick(2, 3);  // brake and accelerator
++        else stick(2, 5), stick(3, 4);
++    } else if (axes == 5) {
++        stick(3, 4), left = "+a2", right = "-a2";  // both triggers on one axis
++    } else if (axes == 4) {
++        stick(2, 3);
++    }
++    const char *l2 = left.empty() ? "lefttrigger" : "", *r2 = right.empty() ? "righttrigger" : "";
++    if (buttons >= 15 && !pad_buttons)  // the order of the HID standard, with the never built C and Z buttons at 2 and 5
++        row({"a", "b", "", "x", "y", "", "leftshoulder", "rightshoulder", l2, r2, "back", "start", "guide", "leftstick", "rightstick"});
++    else if (buttons >= 12)  // most pads for DirectInput, after the PlayStation's
++        row({"x", "a", "b", "y", "leftshoulder", "rightshoulder", l2, r2, "back", "start", "leftstick", "rightstick", pad_buttons ? "" : "guide"});
++    else  // as on the Xbox
++        row({"a", "b", "x", "y", "leftshoulder", "rightshoulder", "back", "start", "leftstick", "rightstick"});
++    if (!left.empty()) bind("lefttrigger", left), bind("righttrigger", right);
++    if (hats) bind("dpup", "h0.1"), bind("dpright", "h0.2"), bind("dpdown", "h0.4"), bind("dpleft", "h0.8");
++    else if (pad_buttons) bind("dpup", "b12"), bind("dpdown", "b13"), bind("dpleft", "b14"), bind("dpright", "b15");
++    else if (axes >= 2 && axes < 4) bind("dpleft", "-a0"), bind("dpright", "+a0"), bind("dpup", "-a1"), bind("dpdown", "+a1");  // no stick, only a d-pad
++    return out;
++}
++
++// A new device without a layout. True if it is a pad that now waits for its first button.
++inline bool offer(int device) {
++    const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(device);
++    for (const Waiting &w : waiting)
++        if (w.id == id) return false;
++    SDL_Joystick *j = SDL_JoystickOpen(device);
++    if (!j) return false;
++    if (!is_pad(j)) {
++        SDL_JoystickClose(j);
++        return false;
++    }
++    waiting.push_back({id, j});
++    return true;
++}
++
++inline void forget(SDL_JoystickID id) {
++    for (std::size_t i = 0; i < waiting.size(); ++i)
++        if (waiting[i].id == id) {
++            SDL_JoystickClose(waiting[i].handle);
++            waiting.erase(waiting.begin() + static_cast<std::ptrdiff_t>(i));
++            return;
++        }
++}
++
++// The first button of a waiting pad: gives SDL the layout. Returns the device's number for SDL_GameControllerOpen, or -1.
++inline int accept(SDL_JoystickID id, std::string &name, std::string &map) {
++    for (const Waiting &w : waiting) {
++        if (w.id != id) continue;
++        char guid[33] = {};
++        SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(w.handle), guid, sizeof(guid));
++        name = label(w.handle);
++        map = layout(w.handle);
++        std::string plain = name;
++        std::replace(plain.begin(), plain.end(), ',', ' ');
++        if (SDL_GameControllerAddMapping((std::string(guid) + "," + plain + "," + map).c_str()) < 0) return -1;
++        for (int i = 0; i < SDL_NumJoysticks(); ++i)
++            if (SDL_JoystickGetDeviceInstanceID(i) == id) return SDL_IsGameController(i) ? i : -1;
++    }
++    return -1;
++}
++}  // namespace pad_guess
 --- a/host/pad_test.cpp
 +++ b/host/pad_test.cpp
 @@ -101,7 +101,7 @@
@@ -97,7 +231,115 @@
  }
  
  void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
-@@ -299,6 +299,34 @@
+@@ -276,6 +276,107 @@
+     return g_failed ? 1 : 0;
+ }
+ 
++// Pads without a layout in SDL (host/pad_guess.hpp), as Windows shows them: a number of buttons, axes and hats, and no more.
++SDL_Joystick *plug_unknown(int axes, int buttons, int hats, std::initializer_list<int> triggers, SDL_JoystickType type = SDL_JOYSTICK_TYPE_UNKNOWN) {
++    SDL_VirtualJoystickDesc desc;
++    SDL_zero(desc);
++    desc.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
++    desc.type = static_cast<Uint16>(type);
++    desc.naxes = static_cast<Uint16>(axes);
++    desc.nbuttons = static_cast<Uint16>(buttons);
++    desc.nhats = static_cast<Uint16>(hats);
++    desc.vendor_id = 0x2DC8;  // 8BitDo; the product number tells the cases of this test apart
++    desc.product_id = static_cast<Uint16>(0x7000 + axes * 256 + buttons + static_cast<int>(triggers.size() ? *triggers.begin() : 0) * 32);
++    desc.name = "Controller with some axes, buttons and a hat";
++    const int device = SDL_JoystickAttachVirtualEx(&desc);
++    SDL_Joystick *j = device >= 0 ? SDL_JoystickOpen(device) : nullptr;
++    if (!j) return nullptr;
++    for (int a : triggers) SDL_JoystickSetVirtualAxis(j, a, SDL_JOYSTICK_AXIS_MIN);
++    pump();
++    return j;
++}
++
++void unplug_unknown(SDL_Joystick *j) {
++    const SDL_JoystickID id = SDL_JoystickInstanceID(j);
++    SDL_JoystickClose(j);
++    for (int i = 0; i < SDL_NumJoysticks(); ++i)
++        if (SDL_JoystickGetDeviceInstanceID(i) == id) {
++            SDL_JoystickDetachVirtual(i);
++            break;
++        }
++    pump();
++}
++
++void test_unknown_pads(bool classic) {
++    struct Case { const char *name; int axes, buttons, hats; std::initializer_list<int> triggers; int cross, circle, square, triangle, l1, r1, start, r2_axis, r2_button, stick_x; };
++    const Case cases[] = {
++        {"6 axes, 24 buttons, hat, triggers on 2 and 5 (8BitDo, D-input)", 6, 24, 1, {2, 5}, 0, 1, 3, 4, 6, 7, 11, 5, -1, 3},
++        {"6 axes, 16 buttons, hat, triggers on 3 and 4", 6, 17, 1, {3, 4}, 0, 1, 3, 4, 6, 7, 11, 4, -1, 2},
++        {"6 axes, 24 buttons, hat, only trigger buttons", 6, 25, 1, {}, 0, 1, 3, 4, 6, 7, 11, -1, 9, 3},
++        {"4 axes, 12 buttons, hat", 4, 12, 1, {}, 1, 2, 0, 3, 4, 5, 9, -1, 7, 2},
++        {"5 axes, 10 buttons, hat", 5, 10, 1, {}, 0, 1, 2, 3, 4, 5, 7, -1, -1, 3},
++        {"2 axes, 10 buttons (d-pad only)", 2, 10, 0, {}, 0, 1, 2, 3, 4, 5, 7, -1, -1, -1},
++    };
++    for (const Case &c : cases) {
++        std::printf("unknown pad: %s\n", c.name);
++        SDL_Joystick *j = plug_unknown(c.axes, c.buttons, c.hats, c.triggers);
++        check(j && !SDL_IsGameController(SDL_NumJoysticks() - 1), "SDL knows no layout for it");
++        if (!j) continue;
++        auto press = [&](int b, bool down) { SDL_JoystickSetVirtualButton(j, b, down ? SDL_PRESSED : SDL_RELEASED); pump(); };
++        press(c.cross, true);
++        check(buttons(poll_state(0)) == 0, "the first press only lets it join");
++        press(c.cross, false);
++        poll_state(0);
++        const std::pair<int, int> map[] = {{c.cross, 14}, {c.circle, 13}, {c.square, 15}, {c.triangle, 12}, {c.l1, 10}, {c.r1, 11}, {c.start, 3}};
++        for (const auto &[b, bit] : map) {
++            press(b, true);
++            check(buttons(poll_state(0)) == (1u << bit), "button %d: %04X, expected bit %d", b, buttons(poll_state(0)), bit);
++            press(b, false);
++        }
++        if (c.hats) SDL_JoystickSetVirtualHat(j, 0, SDL_HAT_UP);
++        else SDL_JoystickSetVirtualAxis(j, 1, SDL_JOYSTICK_AXIS_MIN);
++        pump();
++        check(buttons(poll_state(0)) & 0x10, "d-pad up: %04X", buttons(poll_state(0)));
++        if (c.hats) SDL_JoystickSetVirtualHat(j, 0, SDL_HAT_CENTERED);
++        else SDL_JoystickSetVirtualAxis(j, 1, 0);
++        SDL_JoystickSetVirtualAxis(j, 0, SDL_JOYSTICK_AXIS_MIN);
++        pump();
++        check(poll_state(0)[7] < 8, "left stick to the left: %02X", poll_state(0)[7]);
++        SDL_JoystickSetVirtualAxis(j, 0, 0);
++        if (classic && c.stick_x >= 0) {
++            SDL_JoystickSetVirtualAxis(j, c.stick_x, SDL_JOYSTICK_AXIS_MAX);
++            pump();
++            check(poll_state(0)[5] > 0xF0, "right stick to the right: %02X", poll_state(0)[5]);
++            SDL_JoystickSetVirtualAxis(j, c.stick_x, 0);
++        }
++        if (classic && c.r2_axis >= 0) {
++            SDL_JoystickSetVirtualAxis(j, c.r2_axis, 0);
++            pump();
++            const int half = poll_state(0)[20];
++            check(half > 0x50 && half < 0xB0, "right trigger half pressed: R2 pressure %02X", half);
++            SDL_JoystickSetVirtualAxis(j, c.r2_axis, SDL_JOYSTICK_AXIS_MIN);
++        }
++        pump();
++        if (classic && c.r2_button >= 0) {
++            press(c.r2_button, true);
++            check(buttons(poll_state(0)) == (1u << 9), "right trigger button: %04X", buttons(poll_state(0)));
++            press(c.r2_button, false);
++        }
++        unplug_unknown(j);
++    }
++    std::printf("devices that nobody touches\n");
++    SDL_Joystick *phantom = plug_unknown(6, 32, 1, {}), *wheel_like = plug_unknown(4, 14, 1, {}, SDL_JOYSTICK_TYPE_WHEEL);
++    plug(0);
++    pump();
++    button(0, SDL_CONTROLLER_BUTTON_A, true);
++    check(buttons(poll_state(0)) == (1u << 14), "a known pad plugged in later is still player 1: %04X", buttons(poll_state(0)));
++    button(0, SDL_CONTROLLER_BUTTON_A, false);
++    check(exchange(1, {0x01, 0x42, 0x00, 0x00, 0x00})[1] == 0xFF, "port 2 is empty");
++    unplug(0);
++    unplug_unknown(wheel_like);
++    unplug_unknown(phantom);
++}
++
+ int main() {
+     std::setvbuf(stdout, nullptr, _IONBF, 0);
+     SDL_SetMainReady();
+@@ -299,6 +400,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
  
@@ -132,7 +374,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -513,7 +541,7 @@
+@@ -513,7 +642,7 @@
              return bits;
          };
          const auto key = [](SDL_Scancode k, bool down) {  // SDL has no virtual keyboard: its table of held keys is written
@@ -141,6 +383,17 @@
              pump();
          };
          const auto keys_page = [&](int down) {  // Guide, up over Quit to Change keys, and `down` lines into the page
+@@ -704,6 +833,10 @@
+ 
+     unplug(0);
+     pump();
++    if (const std::string guess = ps2::os::env("PS2_PAD_GUESS"); guess != "0") {
++        const std::string profile = ps2::os::env("PS2_PAD_PROFILE");
++        test_unknown_pads(profile.empty() || profile == "classic");
++    }
+     std::printf("pad test: %d checks, %d failed\n", g_checks, g_failed);
+     SDL_Quit();
+     return g_failed ? 1 : 0;
 --- /dev/null
 +++ b/host/start_sdl.hpp
 @@ -0,0 +1,19 @@
@@ -406,15 +659,17 @@
  } // namespace wheel_force
 --- a/host/window.cpp
 +++ b/host/window.cpp
-@@ -3,6 +3,7 @@
+@@ -2,7 +2,9 @@
+ #include "big_stack_thread.hpp"
  #include "stick_map.hpp"
  
++#include "ps2/wide.hpp"
  #include "ps2/system.hpp"
 +#include "ps2/vu_live.hpp"
  
  #ifdef _WIN32
  #define NOMINMAX
-@@ -46,6 +47,8 @@
+@@ -46,6 +48,8 @@
  #undef CurrentTime
  #undef CursorShape
  #undef InputFocus
@@ -423,7 +678,7 @@
  #ifdef __APPLE__
  #include <SDL_metal.h>
  #include <mach/mach.h>
-@@ -67,6 +70,7 @@
+@@ -67,6 +71,7 @@
  
  #include <algorithm>
  #include <atomic>
@@ -431,7 +686,15 @@
  #include <chrono>
  #include <cmath>
  #include <filesystem>
-@@ -99,6 +103,15 @@
+@@ -79,6 +84,7 @@
+ #include <vector>
+ 
+ #include "keymap.hpp"
++#include "pad_guess.hpp"
+ #include "auto_scale.hpp"
+ #include "mic.hpp"
+ #include "quickmenu.hpp"
+@@ -99,6 +105,15 @@
  #ifdef PS2_GPU
  #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
  #endif
@@ -447,7 +710,7 @@
  
  namespace {
  
-@@ -204,6 +217,7 @@
+@@ -204,6 +219,7 @@
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
  bool g_block_input[4] = {};
@@ -455,7 +718,59 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
-@@ -551,7 +565,7 @@
+@@ -509,11 +525,51 @@
+     }
+ }
+ 
++// A device without a button layout (host/pad_guess.hpp): it waits for its first button, then takes a port like any other controller.
++std::string g_pad_note;  // for the screen, shown by show_notice() as soon as there is a picture
++
++void offer_pad(int device) {
++    if (wheel::enabled()) return;
++    static const bool on = ps2::os::env("PS2_PAD_GUESS") != "0";
++    const std::string name = or_unknown(SDL_JoystickNameForIndex(device));
++    if (on && pad_guess::offer(device)) {
++        SDL_Joystick *j = pad_guess::waiting.back().handle;
++        std::fprintf(stderr, "[pad] SDL knows no button layout for %s (%04x:%04x, %d axes, %d buttons, %d hats); it joins with its first button\n", name.c_str(),
++                     SDL_JoystickGetVendor(j), SDL_JoystickGetProduct(j), SDL_JoystickNumAxes(j), SDL_JoystickNumButtons(j), SDL_JoystickNumHats(j));
++        if (!g_pads[0]) g_pad_note = pad_guess::label(j) + ": press a button on it to play";
++        return;
++    }
++    for (const auto &w : pad_guess::waiting)
++        if (w.id == SDL_JoystickGetDeviceInstanceID(device)) return;
++    std::fprintf(stderr, "[pad] %s is not used: SDL knows no button layout for it (docs/sound-pad.md: gamecontrollerdb.txt)\n", name.c_str());
++    if (!g_pads[0] && (!on || pad_guess::is_other(SDL_JoystickGetDeviceType(device))))
++        g_pad_note = pad_guess::label(SDL_JoystickGetDeviceVendor(device), SDL_JoystickNameForIndex(device)) + " cannot be used here: no known button layout";
++}
++
++void join_pad(SDL_JoystickID id) {
++    if (pad_guess::waiting.empty()) return;
++    std::string name, map;
++    const int device = pad_guess::accept(id, name, map);
++    if (device < 0) return;
++    open_pad(device);
++    for (int port = 0; port < 2; ++port)
++        if (g_pads[port] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_pads[port])) == id) {
++            std::fprintf(stderr, "[pad] layout by its shape: %s\n", map.c_str());
++            g_block_input[port] = true;  // the button that says "here I am" is not for the game
++            g_pad_note = name + " is player " + std::to_string(port + 1) + ". Wrong buttons? F1, Change keys";
++            pad_guess::forget(id);
++            return;
++        }
++    g_pad_note = name + " is not used: there are two controllers already";
++}
++
+ // --- PS2_PAD_SCRIPT: virtual controllers, to test without hardware ---
+ //
+ // PS2_PAD_SCRIPT=<file> plugs in virtual game controllers (SDL's virtual joysticks, which go through the same game controller
+ // code as a real pad) and plays a sequence on them, one step per line, at a video frame of the game:
+ //   <frame> plug <n>                          plugs in virtual controller n (0 to 3)
++//   <frame> unknown <n>                       plugs in one that SDL knows no layout for: 6 axes, 24 buttons and a hat. The names of the
++//                                             buttons below then stand for its buttons 0 to 14 (a 0, b 1, dpup 11, which is Start)
+ //   <frame> unplug <n>                        pulls it out again
+ //   <frame> button <n> <name> <frames>        holds a button: a b x y back guide start leftstick rightstick leftshoulder
+ //                                             rightshoulder dpup dpdown dpleft dpright
+@@ -551,7 +607,7 @@
          std::fprintf(stderr, "[pad] frame %llu virtual controller %d rumbles: low %u high %u\n", static_cast<unsigned long long>(ps2::frames_run()), n, low, high);
      v.low = low;
      v.high = high;
@@ -464,7 +779,52 @@
  }
  
  Sint16 raw_axis(int control, int value) {
-@@ -913,7 +927,11 @@
+@@ -582,7 +638,10 @@
+         step.pad = pad;
+         const std::string w = what;
+         bool ok = fields >= 3 && pad >= 0 && pad < 4;
+-        if (ok && (w == "plug" || w == "unplug")) step.kind = w == "plug" ? Step::kPlug : Step::kUnplug;
++        if (ok && (w == "plug" || w == "unknown" || w == "unplug")) {
++            step.kind = w == "unplug" ? Step::kUnplug : Step::kPlug;
++            step.control = w == "unknown";
++        }
+         else if (ok && w == "button" && std::sscanf(line, "%*u %*s %*d %*s %llu", &frames) == 1) {
+             step.kind = Step::kButton;
+             step.control = SDL_GameControllerGetButtonFromString(name);
+@@ -605,7 +664,7 @@
+     std::fprintf(stderr, "[pad] playing %zu steps from %s on virtual controllers\n", g_script.size(), path.c_str());
+ }
+ 
+-void plug_virtual(int n, bool on) {
++void plug_virtual(int n, bool on, bool unknown = false) {
+     VirtualPad &v = g_virtual[n];
+     if (on == (v.joystick != nullptr)) return;
+     if (!on) {
+@@ -630,6 +689,14 @@
+     desc.name = kNames[n];
+     desc.userdata = reinterpret_cast<void *>(static_cast<std::intptr_t>(n));
+     desc.Rumble = virtual_rumble;
++    if (unknown) {  // as Windows shows an 8BitDo pad in its D-input mode
++        desc.type = SDL_JOYSTICK_TYPE_UNKNOWN;
++        desc.naxes = 6;
++        desc.nbuttons = 24;
++        desc.nhats = 1;
++        desc.vendor_id = 0x2DC8;
++        desc.product_id = 0x7FFF;
++    }
+     const int device = SDL_JoystickAttachVirtualEx(&desc);
+     v.joystick = device >= 0 ? SDL_JoystickOpen(device) : nullptr;
+     if (!v.joystick) {
+@@ -665,7 +732,7 @@
+     for (; g_next_step < g_script.size() && g_script[g_next_step].frame <= now; ++g_next_step) {
+         const Step &s = g_script[g_next_step];
+         if (s.kind == Step::kPlug || s.kind == Step::kUnplug) {
+-            plug_virtual(s.pad, s.kind == Step::kPlug);
++            plug_virtual(s.pad, s.kind == Step::kPlug, s.control == 1);
+             continue;
+         }
+         SDL_Joystick *j = g_virtual[s.pad].joystick;
+@@ -913,7 +980,11 @@
  void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
      if (ra::editing()) return;
      static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
@@ -476,7 +836,7 @@
      // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
      const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
      const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
-@@ -1082,9 +1100,10 @@
+@@ -1082,9 +1153,10 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
      if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
@@ -489,7 +849,20 @@
          pressed = 0;
          lx = ly = rx = ry = 0x80;
          l2 = r2 = 0xFF;
-@@ -1947,7 +1966,6 @@
+@@ -1927,6 +1999,12 @@
+ }
+ 
+ void show_notice() {
++    if (!g_pad_note.empty() && g_window && !g_menu.is_open()) {
++        g_note_text = std::move(g_pad_note);
++        g_pad_note.clear();
++        g_note_until = SDL_GetTicks() + 6000;
++        menu_paint(false);
++    }
+     ps2::QuickNotice n;
+     if (ps2::quick_notice(n)) {
+         if (n.kind == 5) {  // the choice stays for the next start
+@@ -1947,7 +2025,6 @@
              }
          }
          if (n.kind == 2) g_slow_watch.reset();
@@ -497,7 +870,62 @@
          if (g_beep_on && n.kind > 0 && n.kind < 5) g_beep_request = n.kind;
          refresh_title();
      } else if (!g_notice_text.empty() && static_cast<Sint32>(SDL_GetTicks() - g_notice_until) >= 0) {
-@@ -2031,6 +2049,8 @@
+@@ -1989,7 +2066,36 @@
+     }
+ };
+ 
++// A window that still has the size it was opened with takes the shape of the picture when the game's own option changes it: the same
++// height, wider or narrower around the same middle, as far as the screen allows. A size chosen by the player stays.
++int g_own_width = 0, g_own_height = 0;  // the size this program gave the window; 0: chosen by the player
++
++void follow_shape() {
++    static bool was = false;
++    const bool wide = !ps2::wide::enabled() && ps2::wide::game_wide.load(std::memory_order_relaxed);
++    if (wide == was || !g_window || !g_own_width) return;
++    if ((SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))) return;  // look again afterwards
++    was = wide;
++    int w = 0, h = 0, x = 0, y = 0;
++    SDL_GetWindowSize(g_window, &w, &h);
++    if (w != g_own_width || h != g_own_height) {
++        g_own_width = 0;
++        return;
++    }
++    SDL_GetWindowPosition(g_window, &x, &y);
++    int shaped = wide ? h * 16 / 9 : h * 4 / 3, left = x + (w - shaped) / 2;
++    SDL_Rect screen;
++    if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(g_window), &screen) == 0) {
++        shaped = std::min(shaped, screen.w);
++        left = std::clamp(x + (w - shaped) / 2, screen.x, screen.x + screen.w - shaped);
++    }
++    g_own_width = shaped;
++    SDL_SetWindowSize(g_window, shaped, h);
++    SDL_SetWindowPosition(g_window, left, y);
++}
++
+ void poll() {
++    follow_shape();
+     window_stage("window thread: starting a pass of poll()");
+     if (!g_script.empty()) play_pad_script();
+     ps2::quick_watchdog();
+@@ -2010,6 +2116,8 @@
+             sound_device_event(e.adevice);
+             continue;
+         }
++        if (e.type == SDL_JOYBUTTONDOWN) join_pad(e.jbutton.which);
++        if (e.type == SDL_JOYDEVICEREMOVED) pad_guess::forget(e.jdevice.which);
+         if (wheel::event(e, g_window)) continue;
+         if (menu_event(e)) continue;
+         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
+@@ -2023,6 +2131,8 @@
+             else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
+             else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
+         }
++        if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
++            ps2::wide::resize(e.window.data1, e.window.data2);
+         if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
+             int w = 0, h = 0;
+             SDL_GetWindowSizeInPixels(g_window, &w, &h);
+@@ -2031,6 +2141,8 @@
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
              menu_paint();  // the panel for the new size
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
@@ -506,20 +934,52 @@
              if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                  g_focus_gained_ticks = SDL_GetTicks();
                  reload_keys_if_changed();
-@@ -2085,6 +2105,12 @@
+@@ -2055,9 +2167,7 @@
+             match_port1_controller();
+             if (g_menu.is_open() && g_menu.on_keys_page()) menu_paint();
+         }
+-        if (e.type == SDL_JOYDEVICEADDED && !SDL_IsGameController(e.jdevice.which))
+-            std::fprintf(stderr, "[pad] %s is not used: SDL knows no button layout for it (docs/sound-pad.md: gamecontrollerdb.txt)\n",
+-                         or_unknown(SDL_JoystickNameForIndex(e.jdevice.which)));
++        if (e.type == SDL_JOYDEVICEADDED && !SDL_IsGameController(e.jdevice.which)) offer_pad(e.jdevice.which);
+     }
+     if (g_menu.is_open() && g_menu.capturing()) {
+         bool timed_out = false;
+@@ -2085,17 +2195,25 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
+-    static bool tex_wide = false;
+-    if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
+-        if (w != g_tex_w || h != g_tex_h) {
+-            if (g_texture) SDL_DestroyTexture(g_texture);
+-            g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
+-        }
+-        tex_wide = ps2::g_options.widescreen;  // the quick menu can switch it while the game runs
+-        SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w) * (tex_wide ? 9 : 3) / (tex_wide ? 16 : 4));
 +    // PS2_NO_SDL_PICTURE=1 (a test aid): a machine without a screen draws every picture with SDL's software renderer. This leaves that
 +    // step out, so a timing run shows what the game itself costs.
 +    static const bool skip = std::getenv("PS2_NO_SDL_PICTURE") != nullptr;
 +    if (skip) {
 +        return;
 +    }
-     static bool tex_wide = false;
-     if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
-         if (w != g_tex_w || h != g_tex_h) {
-@@ -2208,7 +2234,23 @@
++    if (w != g_tex_w || h != g_tex_h) {
++        if (g_texture) SDL_DestroyTexture(g_texture);
++        g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
+         g_tex_w = w;
+         g_tex_h = h;
+     }
++    // The game can change its own format without changing the texture.
++    const float aspect = ps2::wide::aspect(ps2::g_options.widescreen);
++    const int lw = ps2::wide::enabled() ? static_cast<int>(aspect * 1080.f + 0.5f) : static_cast<int>(w);
++    const int lh = ps2::wide::enabled() ? 1080 : static_cast<int>(lw / aspect + 0.5f);
++    int current_w = 0, current_h = 0;
++    SDL_RenderGetLogicalSize(g_renderer, &current_w, &current_h);
++    if (current_w != lw || current_h != lh) SDL_RenderSetLogicalSize(g_renderer, lw, lh);
+     SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
+     SDL_RenderClear(g_renderer);
+     SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
+@@ -2208,7 +2326,23 @@
          SDL_PauseAudioDevice(g_audio, 0);
      }
      if (no_limit()) return;
@@ -544,7 +1004,7 @@
      if (g_audio && !audio_paced() && !stuck) {
          g_pipe->frame(audio_seconds());
          const double started = audio_seconds();
-@@ -2225,38 +2267,30 @@
+@@ -2225,38 +2359,30 @@
          }
          // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
          const double hold = audio_seconds();
@@ -590,7 +1050,7 @@
  }
  
  double process_cpu_seconds() {
-@@ -2617,6 +2651,8 @@
+@@ -2617,6 +2743,8 @@
  // The sound device asks for its next block (its own thread): the pipe hands over the game's sound, stretched when the game is slow,
  // and the tone for F5, F8 and F9 is mixed on top, and the player's volume comes last.
  // Only the device thread writes these counters. Read them after closing SDL.
@@ -599,7 +1059,7 @@
  static std::uint64_t shutdown_frames = 0;
  static bool shutdown_fade = false;
  void audio_callback(void *, Uint8 *stream, int length) {
-@@ -2626,6 +2662,7 @@
+@@ -2626,6 +2754,7 @@
          ps2::crash::enter_thread(ps2::crash::Thread::Sound);
      }
      ps2::crash::test_poll(ps2::crash::Thread::Sound);
@@ -607,7 +1067,7 @@
      // A final card write or graphics teardown can outlive the last sample.
      // Drain queued audio first, then use the existing click-free fade. Never
      // enter this path for a slow or stalled race that can still produce sound.
-@@ -2680,6 +2717,11 @@
+@@ -2680,6 +2809,11 @@
          std::fprintf(stderr, "[audio] the device got %.2f s of sound in %.2f s; the queue ran dry %llu times (about %.2f s of silence in between), %llu samples dropped\n",
                       static_cast<double>(s.pushed) / 48000.0, wall, static_cast<unsigned long long>(s.dry), static_cast<double>(s.silence) / 48000.0,
                       static_cast<unsigned long long>(s.dropped));
@@ -619,7 +1079,7 @@
          if (g_pipe->stretch())
              std::fprintf(stderr, "[audio] stretching: %.2f s of game sound played as %.2f s, %.2f s of that stretched (slowest tempo x%.2f; %.2f s at the limit of x%.1f, where it runs dry like without stretching)\n",
                           s.consumed / 48000.0, static_cast<double>(s.played) / 48000.0, static_cast<double>(s.stretched) / 48000.0, 1.0 / s.slowest,
-@@ -2720,10 +2762,7 @@
+@@ -2720,10 +2854,7 @@
      g_beep_on = no_beep.empty() || no_beep == "0";
      g_pad_log = !pad_log.empty() && pad_log != "0";
      if (!script.empty()) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
@@ -631,7 +1091,26 @@
      // button layouts for pads SDL does not know by itself: a gamecontrollerdb.txt next to ps2run (SDL_GAMECONTROLLERCONFIG_FILE
      // and SDL_GAMECONTROLLERCONFIG work too)
      if (char *base = SDL_GetBasePath()) {
-@@ -2871,6 +2910,20 @@
+@@ -2792,6 +2923,10 @@
+     const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
+     // Window dimensions and the guest's aspect ratio are independent.
+     int width = ps2::g_options.widescreen ? 1280 : 960, height = 720;
++    if (requested_size.empty() && !ps2::g_options.widescreen) {
++        g_own_width = width;
++        g_own_height = height;
++    }
+     const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
+     if (!requested.empty()) {
+         int w = 0, h = 0;
+@@ -2808,6 +2943,7 @@
+     if (g_window) {
+         int actual_w = 0, actual_h = 0;
+         SDL_GetWindowSize(g_window, &actual_w, &actual_h);
++        ps2::wide::resize(actual_w, actual_h);
+         std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
+                      fullscreen ? "desktop fullscreen" : "windowed");
+     }
+@@ -2871,10 +3007,26 @@
      }
      // Also without a device: one can come later (plugged in, chosen in the menu). Until then the pipe drops what it cannot hold.
      if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
@@ -652,7 +1131,13 @@
      ps2host::mic_start();
      for (int i = 0; i < SDL_NumJoysticks(); ++i)
          if (SDL_IsGameController(i)) open_pad(i);
-@@ -2985,6 +3038,17 @@
+     match_port1_controller();
++    for (int i = 0; i < SDL_NumJoysticks(); ++i)
++        if (!SDL_IsGameController(i)) offer_pad(i);
+     SDL_ShowCursor(SDL_DISABLE);  // no pointer over the game (the title bar and the window's edge still show it)
+     g_notice_text = kStartNotice;
+     std::fprintf(stderr, "[menu] the quick menu: F1%s on the keyboard, hold Select then press Start (or Guide) on a controller\n",
+@@ -2985,6 +3137,17 @@
  }  // namespace
  #endif
  
@@ -670,7 +1155,7 @@
  int run_window(const std::function<int()> &emulate) {
  #ifdef _WIN32
      // The graphics start compiles the shaders: about 4 s with DXC on the test laptop (7 s without an answer from the window), 37 s with FXC
-@@ -3020,7 +3084,7 @@
+@@ -3020,7 +3183,7 @@
  #ifdef __APPLE__
          destroy_metal_view();
  #endif
@@ -679,7 +1164,7 @@
      }
      ps2::g_options.on_vblank = [] {
          ra::tick();
-@@ -3101,6 +3165,7 @@
+@@ -3101,6 +3264,7 @@
      wheel_force::stop();
      wheel::close();
      if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
@@ -873,6 +1358,189 @@
  PS2_VU_INLINE void vdivz(Vu0Regs &r, std::uint32_t s, std::uint32_t t) { vu::div(r, s, t); }  // no rounding control to rely on
  PS2_VU_INLINE void vdivz(Vu0Regs &r, std::uint32_t s, std::uint32_t t, v4u &operand, v4u) {
      vu::div(r, s, t);
+--- /dev/null
++++ b/runtime/include/ps2/wide.hpp
+@@ -0,0 +1,180 @@
++#pragma once
++#include <atomic>
++#include <cstdint>
++#include <cstdlib>
++#include <cstring>
++
++namespace ps2::wide {
++constexpr float original = 4.f / 3.f;
++
++inline bool enabled() {
++    static const bool on = [] {
++        const char *value = std::getenv("PS2_WIDE_CAMERA");
++        return value && std::strcmp(value, "1") == 0;
++    }();
++    return on;
++}
++
++// The window, EE and renderer may all run on different threads.
++inline std::atomic<float> target{original};
++inline std::atomic<float> active{original};
++
++
++inline void resize(int width, int height) {
++    if (!enabled() || width <= 0 || height <= 0) return;
++    const float ratio = static_cast<float>(width) / height;
++    target.store(ratio < original ? original : ratio > 32.f / 9.f ? 32.f / 9.f : ratio, std::memory_order_relaxed);
++}
++
++// The player chose 16:9 in the game's own options (Format below).
++inline std::atomic<bool> game_wide{false};
++
++inline float aspect(bool legacy) {
++    if (!enabled()) return legacy || game_wide.load(std::memory_order_relaxed) ? 16.f / 9.f : original;
++    return active.load(std::memory_order_relaxed);
++}
++
++// The race camera routine loads a reciprocal aspect constant from its
++// data section. Match the size conversion and scalar calculation before
++// following that reference. Reject unfamiliar layouts and altered values.
++struct Camera {
++    unsigned code = 0, cursor = 0x100000;
++    float last = .75f;
++
++    static unsigned word(const unsigned char *p, int i) {
++        unsigned value;
++        std::memcpy(&value, p + 4*i, 4);
++        return value;
++    }
++    static bool match(const unsigned char *p) {
++        return (word(p, 0) >> 16) == 0x3c01 && word(p, 1) == 0x8e220664 &&
++               word(p, 2) == 0x8444000e && word(p, 3) == 0x8442000c &&
++               word(p, 4) == 0x04400004 && (word(p, 5) >> 16) == 0xc422 &&
++               word(p, 29) == 0x46000803 && word(p, 30) == 0x46001002 &&
++               word(p, 31) == 0xe6200640;
++    }
++    void update(unsigned char *ram, unsigned size) {
++        const float ratio = target.load(std::memory_order_relaxed);
++        if (!code && ratio <= original) return;
++        if (code && !match(ram + code)) code = 0;
++        if (!code) {
++            active.store(original, std::memory_order_relaxed);
++            const unsigned limit = size - 128;
++            unsigned stop = cursor + 1024 * 1024;
++            if (stop > limit) stop = limit;
++            for (unsigned i = cursor; i < stop; i += 4) {
++                if (match(ram + i)) { code = i; break; }
++            }
++            cursor = stop == limit ? 0x100000 : stop;
++            if (!code) return;
++        }
++        const unsigned base = word(ram + code, 0) << 16;
++        const unsigned offset = base + static_cast<std::int16_t>(word(ram + code, 5));
++        if (offset < code + 128 || offset > size - 16 || (offset & 3)) {
++            active.store(original, std::memory_order_relaxed);
++            return;
++        }
++        float value;
++        std::memcpy(&value, ram + offset, 4);
++        if (value != .75f && value != last) {
++            active.store(original, std::memory_order_relaxed);
++            return;
++        }
++        last = 1.f / ratio;
++        std::memcpy(ram + offset, &last, 4);
++        active.store(ratio, std::memory_order_relaxed);
++    }
++};
++
++// The WRC games keep height / width of the picture as a float that their Aspect Ratio option sets to 0.75 or 0.5625. The code that sets
++// it is known by its instructions, so no address is needed and other versions of a disc work too. It is only read. A game without
++// this code is searched for its first five seconds and then left alone. PS2_GAME_FORMAT=0 turns it off.
++struct Format {
++    static constexpr unsigned first = 0x100000, step = 0x40000, passes = 8;
++    unsigned address = 0, cursor = first, pass = 0, global = 0;
++
++    static unsigned signed_low(unsigned w) { return static_cast<unsigned>(static_cast<std::int32_t>(static_cast<std::int16_t>(w))); }
++
++    // The value's address if the code at p sets it, or 0.
++    unsigned match(const unsigned char *p) const {
++        const auto at = [p](int i) { return Camera::word(p, i); };
++        const unsigned reg = at(0) >> 21 & 31u;  // beq reg, zero, ...
++        const auto load = [reg](unsigned high) { return 0x3c000000u | reg << 16 | high; };
++        const auto store = [reg](unsigned base) { return 0xac000000u | base << 21 | reg << 16; };
++        if (at(0) == (0x10000005u | reg << 21) && at(1) == load(0x3f40) && at(2) == load(0x3f10)) {  // WRC 4, Rally Evolved
++            if ((at(3) >> 16) != 0x3c01 || at(4) != 0x10000003u || (at(5) & 0xffff0000u) != store(1) || at(6) != at(3) || at(7) != at(5)) return 0;
++            return (at(3) << 16) + signed_low(at(5));
++        }
++        if (at(0) == (0x10000003u | reg << 21) && at(1) == load(0x3f10) && at(2) == 0x10000003u && at(4) == load(0x3f40)) {  // WRC 3
++            if (!global || (at(3) & 0xffff0000u) != store(28) || at(5) != at(3)) return 0;
++            return global + signed_low(at(3));
++        }
++        return 0;
++    }
++    void update(const unsigned char *ram, unsigned size) {
++        if (!address) {
++            const unsigned limit = size < 0x900000u ? size - 32 : 0x900000u;
++            if (pass >= passes || limit <= first) return;
++            const unsigned stop = cursor + step < limit ? cursor + step : limit;
++            for (unsigned i = cursor; i < stop && !address; i += 4) {
++                const unsigned w = Camera::word(ram + i, 0);
++                // The start of the program sets the global pointer: lui a0, high; ...; addiu a0, a0, low; ...; or gp, a0, zero; li v1, 60
++                if (!global && w == 0x0080e025u && Camera::word(ram + i, 1) == 0x2403003cu && i >= first + 64) {
++                    unsigned high = 0, low = 0;
++                    for (int k = -16; k < 0; ++k) {
++                        const unsigned before = Camera::word(ram + i, k);
++                        if ((before >> 16) == 0x3c04) high = before;
++                        if ((before >> 16) == 0x2484) low = before;
++                    }
++                    if (high && low) global = (high << 16) + signed_low(low);
++                }
++                if ((w >> 26) != 4) continue;
++                const unsigned found = match(ram + i);
++                if (found >= first && found <= size - 4 && !(found & 3u)) address = found;
++            }
++            cursor = stop;
++            if (cursor == limit) { cursor = first; ++pass; }
++            if (!address) return;
++        }
++        game_wide.store(Camera::word(ram + address, 0) == 0x3f100000u, std::memory_order_relaxed);
++    }
++};
++
++inline void follow_format(const unsigned char *ram, unsigned size) {
++    static const bool on = [] {
++        const char *value = std::getenv("PS2_GAME_FORMAT");
++        return !value || std::strcmp(value, "0") != 0;
++    }();
++    if (!on) return;
++    static Format format;
++    format.update(ram, size);
++}
++
++inline void tick(unsigned char *ram, unsigned size) {
++    if (!enabled()) {
++        follow_format(ram, size);
++        return;
++    }
++    static Camera camera;
++    camera.update(ram, size);
++}
++
++template<class Vertex>
++inline bool instruments(Vertex *out, const Vertex *in, int count, unsigned attr,
++                        std::uint64_t xyoffset, std::uint64_t test, std::uint64_t frame, std::uint64_t tex0) {
++    if (((frame >> 16) & 63u) != 8u || ((test >> 17) & 3u) != 1u ||
++        !(attr & (64u | 128u)) || in[0].z != 0u) return false;
++    if ((attr & 16u) && !(attr & 256u)) return false;
++    if (count == 2 && static_cast<int>(in[1].y) - static_cast<int>(in[0].y) > 400*16)
++        return false;
++    const float ratio = active.load(std::memory_order_relaxed);
++    if (ratio <= original) return false;
++    const int center = static_cast<int>(xyoffset & 65535u) + 256 * 16;
++    for (int i = 0; i < count; ++i) {
++        out[i] = in[i];
++        const float corrected = center + (static_cast<int>(in[i].x) - center) * (original / ratio);
++        out[i].x = static_cast<unsigned>(corrected + 0.5f);
++    }
++    return true;
++}
++}  // namespace ps2::wide
 --- a/runtime/src/gs/gif.cpp
 +++ b/runtime/src/gs/gif.cpp
 @@ -297,7 +297,15 @@
@@ -993,7 +1661,11 @@
 +}
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -4,9 +4,11 @@
+@@ -1,12 +1,15 @@
++#include "ps2/wide.hpp"
+ #include "gpu.hpp"
+ #include "hwdraw.hpp"
+ #include "overlay.hpp"
  #include "override_arena.hpp"
  #include "pcsx2tex.hpp"
  #include "setup.hpp"
@@ -1005,7 +1677,7 @@
  #include "ps2/os.hpp"
  #include "ps2/system.hpp"
  #include "ps2/video.hpp"
-@@ -93,6 +95,7 @@
+@@ -93,6 +96,7 @@
  WGPUAdapter g_adapter = nullptr;
  #ifdef _WIN32
  bool g_prime_startup_uploads = false;
@@ -1013,7 +1685,7 @@
  #endif
  WGPUSurface g_surface = nullptr;
  WGPUTextureFormat g_surface_format = WGPUTextureFormat_Undefined;
-@@ -136,6 +139,13 @@
+@@ -136,6 +140,13 @@
  bool g_scale_edges = true;  // PS2_SCALE_EDGES=0: upscaled 2D pieces drawn as triangles may read past their texels (EDGE_CLAMP in gs.wgsl)
  
  std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1u) * g_field_words; }
@@ -1027,7 +1699,7 @@
  
  bool g_timestamps = false;
  std::uint32_t g_vendor_id = 0;  // PCI vendor id of the chosen adapter (0x8086 Intel), 0 when unknown
-@@ -1088,6 +1098,11 @@
+@@ -1088,6 +1099,11 @@
  };
  
  WGPUBuffer g_cache = nullptr;
@@ -1039,7 +1711,7 @@
  std::vector<std::uint32_t> g_cache_copy;
  std::deque<CacheEntry> g_cache_ring;
  std::unordered_multimap<std::uint64_t, CacheEntry *> g_cache_index;
-@@ -1159,8 +1174,13 @@
+@@ -1159,8 +1175,13 @@
      to[words - 1] = 0;
      to[words - 2] = 0;
      std::memcpy(to, bytes, n);
@@ -1055,7 +1727,7 @@
      g_cache_ring.push_back({key, offset, words, n, g_serial, ++g_cache_uids});
      g_cache_uid = g_cache_uids;
      g_cache_index.emplace(key, &g_cache_ring.back());
-@@ -3524,6 +3544,9 @@
+@@ -3524,6 +3545,9 @@
      if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
      ++g_dec_batch;
      static const int kKey[] = {12, 13, 14, 15, 16, 17, 20, 22};
@@ -1065,7 +1737,7 @@
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
          if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
-@@ -3538,8 +3561,9 @@
+@@ -3538,8 +3562,9 @@
              for (int k : kKey) same = same && a[k] == c[k];
              return same;
          };
@@ -1076,7 +1748,7 @@
              const std::uint32_t *o = b.setups.data() + d.setup * kSetupWords;
              if (!same_key(o, w)) continue;
              // Full decodes (cached or full-height pictures) cover every row; partial picture decodes
-@@ -4177,8 +4201,34 @@
+@@ -4177,8 +4202,34 @@
              for (std::size_t k = i; k < j; ++k) clut ? hw::live_reader(g_pre[k].range.lo, g_pre[k].range.hi) : hw::live_writer(g_pre[k].range.lo, g_pre[k].range.hi);
          }
          const std::size_t before = g_commands.size();
@@ -1113,7 +1785,7 @@
          if (g_bench.capturing && hw::enabled() && g_commands.size() > before) {
              Range both;
              for (std::size_t k = i; k < j; ++k) both.add(g_pre[k].range.lo, g_pre[k].range.hi);
-@@ -4356,6 +4406,177 @@
+@@ -4356,6 +4407,177 @@
      else g_query_pending = false;
  }
  
@@ -1291,7 +1963,7 @@
  namespace post {
  // The calls submit() makes after recording, in the same order (upload_data, the parameter records, finish, submit, the timestamps' map,
  // the poll; then present()'s present and releases).
-@@ -4363,13 +4584,30 @@
+@@ -4363,13 +4585,30 @@
      const auto from = std::chrono::steady_clock::now();
      if (j.blit) wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, j.blit_words, sizeof j.blit_words);
      j.blit = false;
@@ -1323,7 +1995,16 @@
      wgpuCommandBufferRelease(cmd);
      wgpuCommandEncoderRelease(j.enc);
      if (j.measure) {
-@@ -4699,14 +4937,14 @@
+@@ -4543,7 +4782,7 @@
+     rd.timestampWrites = timestamps;
+     WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
+     const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = wide::aspect(g_options.widescreen);
+     const float vw = std::min(w, h * aspect), vh = vw / aspect;
+     wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
+     // Log the viewport actually submitted, including changes after resizing.
+@@ -4699,14 +4938,14 @@
          for (std::uint32_t i = 0; t && i < n; ++i) {
              while (info < g_command_info.size() && g_command_info[info].index < i) ++info;
              std::fprintf(g_profile_out, "%llu %u %s %llu %u %u", static_cast<unsigned long long>(frame_count()), i, kEntryPoints[g_commands[i].pipeline],
@@ -1340,7 +2021,7 @@
                           post::g_blit[1], post::g_blit[4], post::g_blit[7]);  // window size, picture size, blend of two fields, look
          wgpuBufferUnmap(g_profile_read);
      }
-@@ -4747,6 +4985,7 @@
+@@ -4747,6 +4986,7 @@
          return;
      }
      post::drain();  // the last hand-over is submitted (and its picture presented) before anything of this one reaches the queue
@@ -1348,7 +2029,7 @@
      finish_tiles(true);  // the helper's lists go into the arena before it is measured, copied or uploaded
      place_shapes();
      if (g_bench.capturing) bench_capture();
-@@ -4785,7 +5024,7 @@
+@@ -4785,7 +5025,7 @@
              std::uint64_t t[2];
              std::memcpy(t, mapped, sizeof t);
              if (t[1] > t[0]) {
@@ -1357,7 +2038,7 @@
                  ++g_measured;
              }
          }
-@@ -5982,6 +6221,7 @@
+@@ -5982,6 +6222,7 @@
      g_vendor_id = 0;
  #ifdef _WIN32
      g_prime_startup_uploads = false;
@@ -1365,7 +2046,7 @@
  #endif
      WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
      if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
-@@ -5990,6 +6230,7 @@
+@@ -5990,6 +6231,7 @@
          g_prime_startup_uploads = (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12) &&
                                    info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
                                    os::env("PS2_GPU_PRIME_UPLOAD") != "0";
@@ -1373,7 +2054,7 @@
  #endif
          g_gl = info.backendType == WGPUBackendType_OpenGL || info.backendType == WGPUBackendType_OpenGLES;
          g_vendor_id = info.vendorID;
-@@ -6001,8 +6242,11 @@
+@@ -6001,8 +6243,11 @@
                                                                               : "other";
          const bool software = info.adapterType == WGPUAdapterType_CPU;
  #ifdef _WIN32
@@ -1386,7 +2067,7 @@
                             os::env("PS2_GPU_LIMIT_READBACK") != "0";
  #endif
          if (software && !software_ok)
-@@ -6032,10 +6276,22 @@
+@@ -6032,10 +6277,22 @@
      limits.maxBufferSize = supported.maxBufferSize;
      WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
      dd.requiredLimits = &limits;
@@ -1410,7 +2091,7 @@
      dd.requiredFeatures = features;
      dd.uncapturedErrorCallbackInfo.callback = on_error;
      bool device_done = false;
-@@ -6181,6 +6437,12 @@
+@@ -6181,6 +6438,12 @@
      else if (order.size() > 1) std::fprintf(stderr, "[gpu] graphics API: %s (%s could not be used, see above)\n", chosen->name, order[0].name);
      if (g_dx12_compiler) std::fprintf(stderr, "[gpu] Direct3D 12 shader compiler: %s (PS2_DX12_COMPILER=fxc|dxc picks)\n", g_dx12_compiler);
      g_queue = wgpuDeviceGetQueue(g_device);
@@ -1423,7 +2104,7 @@
  
      if (const std::string spec = os::env("PS2_GPU_PROFILE"); !spec.empty()) {
          char path[512] = {};
-@@ -7577,6 +7839,15 @@
+@@ -7577,6 +7840,15 @@
      if (clut.size() >= kClutEntries) wgpuQueueWriteBuffer(g_queue, g_clut, static_cast<std::uint64_t>(g_clut_slot) * kClutEntries * 4, clut.data(), kClutEntries * 4);
      if (g_live) hw::pal_state(from == to && to == 1 && vram.size() == words ? vram.data() : nullptr, vram.size());
      if (g_live) hw::live_state_loaded();  // memory is the truth: the card's pictures are dropped, nothing is written back
@@ -1439,7 +2120,7 @@
      wait_idle();
  }
  
-@@ -7591,6 +7862,15 @@
+@@ -7591,6 +7863,15 @@
      std::fprintf(stderr, "[gpu] %llu submits, dispatches:", static_cast<unsigned long long>(g_submits));
      for (int i = 0; i < kPipelines; ++i) std::fprintf(stderr, " %s %llu", kEntryPoints[i], static_cast<unsigned long long>(g_dispatches[i]));
      std::fprintf(stderr, "\n");
@@ -1455,7 +2136,43 @@
      std::fprintf(stderr, "[gpu] mipmaps: %llu setups (%llu shapes) read levels above 0, %llu setups (%llu shapes) only pick the filter per pixel\n",
                   static_cast<unsigned long long>(g_mip_setups), static_cast<unsigned long long>(g_mip_shapes), static_cast<unsigned long long>(g_filter_setups),
                   static_cast<unsigned long long>(g_filter_shapes));
-@@ -8375,15 +8655,6 @@
+@@ -8022,7 +8303,7 @@
+         const std::uint32_t param = display_params(g_last_src, current);
+         push_display(g_last_src, current, param);
+         const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-        const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++        const float aspect = wide::aspect(g_options.widescreen);
+         const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+         const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+         wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
+@@ -8067,7 +8348,7 @@
+     const DisplayOverlay &o = src.overlay;
+     const std::uint32_t words[30] = {src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby,
+                                      static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height, g_surface_width, g_surface_height,
+-                                     g_options.widescreen ? 1u : 0u, ps2::video_options(), g_scale, g_overlay.on ? 1u : 0u, g_overlay.x, g_overlay.y, g_overlay.width, g_overlay.height, g_picture_epoch,
++                                     static_cast<std::uint32_t>(wide::aspect(g_options.widescreen) * 65536.f), ps2::video_options(), g_scale, g_overlay.on ? 1u : 0u, g_overlay.x, g_overlay.y, g_overlay.width, g_overlay.height, g_picture_epoch,
+                                      static_cast<std::uint32_t>(ps2::deinterlace_mode())};
+     std::memcpy(key, words, sizeof words);
+ }
+@@ -8123,7 +8404,7 @@
+     const std::uint32_t param = display_params(src, current);
+     push_display(src, current, param);
+     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = wide::aspect(g_options.widescreen);
+     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+     const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+     post::drain();  // the last picture is presented before this one's acquire
+@@ -8333,7 +8614,7 @@
+     // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
+     // window's size, the picture look and the Deinterlace choice of now
+     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = wide::aspect(g_options.widescreen);
+     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+     const std::uint32_t tail[4] = {blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+     wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
+@@ -8375,15 +8656,6 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
@@ -1471,7 +2188,7 @@
  #ifdef __EMSCRIPTEN__
      wgpuInstanceProcessEvents(g_instance);
  #else
-@@ -8410,13 +8681,26 @@
+@@ -8410,13 +8682,26 @@
              }
              if (c.busy && (!oldest || c.order < oldest->order)) oldest = &c;
          }
@@ -1670,7 +2387,12 @@
 +};
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -797,11 +797,19 @@
+@@ -1,3 +1,4 @@
++#include "ps2/wide.hpp"
+ #include "gs.hpp"
+ 
+ #include "backend.hpp"
+@@ -797,11 +798,19 @@
      }
  }
  
@@ -1690,16 +2412,47 @@
      // Run-ahead rewinds the CPU painter's own VRAM. A card's commands and private memory cannot be rolled back with it.
      if (g_options.run_ahead) return;
      const std::string chosen = os::env("PS2_GS");
-@@ -1083,7 +1091,7 @@
+@@ -1083,10 +1092,35 @@
      if (s.count < needed) return;
      if (draw) {
          if (!trace::any() || trace::draw(s, needed)) {
 -            if (cpu_raster()) raster::draw(s, s.queue, needed);
-+            if (!cache_only && cpu_raster()) raster::draw(s, s.queue, needed);
- #ifdef PS2_GPU
-             if (gpu_on()) gpu::draw(s, s.queue, needed);
- #endif
-@@ -1192,6 +1200,7 @@
+-#ifdef PS2_GPU
+-            if (gpu_on()) gpu::draw(s, s.queue, needed);
+-#endif
++            Vertex adjusted[3];
++             const Vertex *vertices = s.queue;
++             Context *clipped = nullptr;
++             std::uint64_t saved = 0;
++             if (wide::enabled()) {
++                 const auto attr = static_cast<unsigned>(s.prmodecont & 1u ? s.prim : (s.prim & 7u) | (s.prmode & ~7ull));
++                 auto &ctx = s.ctx[(attr >> 9) & 1u];
++                 if (wide::instruments(adjusted, s.queue, needed, attr, ctx.xyoffset, ctx.test, ctx.frame, ctx.tex0)) {
++                     vertices = adjusted;
++                     const unsigned left = ctx.scissor & 2047u;
++                     const unsigned right = (ctx.scissor >> 16) & 2047u;
++                     if (right > left && (left > 0 || right < 511) && right - left > 2) {
++                         // Mini-map clips use physical pixels, just like vertices.
++                         const float scale = wide::original / wide::aspect(false);
++                         auto fit = [scale](float x) {
++                             return static_cast<unsigned>(256.5f + (x - 256.f) * scale);
++                         };
++                         saved = ctx.scissor;
++                         clipped = &ctx;
++                         ctx.scissor = (saved & ~0x07ff07ffull) | fit(left) | ((fit(right + 1) - 1) << 16);
++                         ++g_setup_generation;
++                     }
++                 }
++             }
++             if (!cache_only && cpu_raster()) raster::draw(s, vertices, needed);
++#ifdef PS2_GPU
++            if (gpu_on()) gpu::draw(s, vertices, needed);
++#endif
++            if (clipped) { clipped->scissor = saved; ++g_setup_generation; }
+         }
+         ++g_primitives;
+     }
+@@ -1192,6 +1226,7 @@
      case 0x3B: s.texa = value; break;
      case 0x3D: s.fogcol = value; break;
      case 0x3F:
@@ -1707,7 +2460,7 @@
  #ifdef PS2_GPU
          if (gpu_on()) gpu::texflush();
  #endif
-@@ -1214,6 +1223,7 @@
+@@ -1214,6 +1249,7 @@
      case 0x51: s.trxpos = value; break;
      case 0x52: s.trxreg = value; break;
      case 0x53:
@@ -1715,7 +2468,7 @@
          if (trace_display()) {
              std::fprintf(stderr, "[gs] trx dir %llu buf 0x%016llX pos 0x%016llX reg 0x%016llX\n", static_cast<unsigned long long>(value & 3u),
                           static_cast<unsigned long long>(s.bitbltbuf), static_cast<unsigned long long>(s.trxpos), static_cast<unsigned long long>(s.trxreg));
-@@ -2710,6 +2720,7 @@
+@@ -2710,6 +2746,7 @@
      // The single-threaded CPU painter reads directly from VRAM. It has no pending draws, download cache or renderer extras.
      if (!s.transient()) flush_and_wait();
      if (!s.transient() && s.loading()) {
@@ -1899,7 +2652,7 @@
  void block(Cpu &c, WaitKind kind, int id);
 --- a/runtime/src/iop/libs.cpp
 +++ b/runtime/src/iop/libs.cpp
-@@ -537,23 +537,8 @@
+@@ -541,23 +541,8 @@
          t->context.r[29] = sp - 0x10u;
          c.r[2] = 0;
      });
@@ -2223,7 +2976,12 @@
  void record_begin_run() { quick::record_run_start(); }
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
-@@ -199,6 +199,43 @@
+@@ -1,3 +1,4 @@
++#include "ps2/wide.hpp"
+ #include "dmac.hpp"
+ #include "dispatch_cache.hpp"
+ #include "gs/gif.hpp"
+@@ -199,6 +200,43 @@
      if (std::fclose(f) != 0 || !written) std::fprintf(stderr, "[capture] Failed to write %s\n", name);
  }
  
@@ -2267,7 +3025,7 @@
  void apply_presses() {
      // Once the last press is over the pad is left alone, so the web page's live input works after a scripted start.
      std::uint64_t last = 0;
-@@ -229,6 +266,7 @@
+@@ -229,6 +267,7 @@
              if (g_frames >= p.frame && g_frames < p.frame + p.frames) axes[p.axis] = p.value;
          for (int a = 0; a < 4; ++a) set_pad_axis(a, axes[a], 0);
      }
@@ -2275,7 +3033,15 @@
  }
  
  std::mutex g_pad_lock;
-@@ -523,7 +561,12 @@
+@@ -404,6 +443,7 @@
+ 
+ void vblank() {
+     ++g_frames;
++    wide::tick(g_ram, kRamSize);
+     if (snapshot::speculating()) {
+         // Continue with the pads latched on the real frame. Never consume a
+         // future replay input, poll the window, flush a card or tick a recorder.
+@@ -523,7 +563,12 @@
      if (!g_options.frames_dir.empty() && frame_capture_requested(g_frames)) dump_frame();
      g_preview.ready = false;
      start_vblank_interrupts();
@@ -2289,7 +3055,7 @@
      if (g_options.save_state_frame && g_frames == g_options.save_state_frame) g_state_request = g_file_state_request = true;
      if (quick::vblank_tick()) g_state_request = true;  // F5, F8 or F9 was pressed: served at the same safe point
      schedule(hw::kEventVblank, now() + frame_cycles(g_frames), vblank);
-@@ -726,7 +769,9 @@
+@@ -726,7 +771,9 @@
      // 11 preserves a VU0 program waiting for a VI write from the EE.
      // 12 adds the four host pads and the selected slot of the multitap (sio2.cpp); an older state has two pads and no slot.
      // 13 adds the HLE RPC calls that wait for their server's IOP thread (sif.cpp, g_hle_waiting); an older state has none.
@@ -2300,7 +3066,7 @@
      s.set_version(version);
      s.tag("ee");
      s.pod(g_cpu);
-@@ -802,6 +847,13 @@
+@@ -802,6 +849,13 @@
          // The state's memory may come from a build with other patches (a cave's data words, a table): put the patches that hold
          // every frame back now, before the first frame runs, not at its end.
          apply_patches(false);
@@ -2314,7 +3080,7 @@
          // The memory was set from the state before the patches went back, and the program's units were looked at then (machine_state):
          // a state from a build with other code patches had other words at the units' sample points, and those units stayed off.
          check_program_units();
-@@ -1407,6 +1459,10 @@
+@@ -1407,6 +1461,10 @@
          step(c);
      }
      snapshot::discard();
@@ -2325,7 +3091,7 @@
      quick::finish();  // a quick save or a report that is still being written to the disk
      kernel::dump();
      iop::dump();
-@@ -1437,6 +1493,9 @@
+@@ -1437,6 +1495,9 @@
      dmac::stats();
      gif::stats();
      vif::stats();
@@ -2616,6 +3382,72 @@
 +    expect(!next_picture_due(last, 1000 + 2 * 500, 500) && last == 2000, "two pictures late: counts again from now", static_cast<double>(last));
 +    expect(next_picture_due(last, 1900, 500) && last == 2500, "ready before the last one was due: still waits", static_cast<double>(last));
 +    return g_failed != 0;
++}
+--- /dev/null
++++ b/tests/game_format.cpp
+@@ -0,0 +1,63 @@
++// The picture format chosen in the game's own options: wide::Format finds the value by the code that sets it. Made-up memory, no game.
++#include "ps2/wide.hpp"
++
++#include <cstdio>
++#include <vector>
++
++using namespace ps2::wide;
++
++namespace {
++int checks = 0, failed = 0;
++void check(bool ok, const char *what) {
++    ++checks;
++    if (!ok) { ++failed; std::printf("FAILED: %s\n", what); }
++}
++struct Memory {
++    std::vector<unsigned char> ram = std::vector<unsigned char>(32u << 20);
++    void put(unsigned a, unsigned w) { std::memcpy(&ram[a], &w, 4); }
++    void put(unsigned a, std::initializer_list<unsigned> words) { for (unsigned w : words) { put(a, w); a += 4; } }
++    void run(Format &f, int frames) { for (int i = 0; i < frames; ++i) f.update(ram.data(), static_cast<unsigned>(ram.size())); }
++};
++constexpr unsigned narrow = 0x3f400000, wide16 = 0x3f100000;
++
++void follow(Memory &m, Format &f, unsigned value, const char *what) {
++    m.put(value, narrow);
++    m.run(f, 40);
++    check(f.address == value, what);
++    check(!game_wide && aspect(false) == original, "4:3 in the game stays 4:3");
++    check(aspect(true) > original, "a window asked for 16:9 stays 16:9");
++    m.put(value, wide16);
++    m.run(f, 1);
++    check(game_wide && aspect(false) == 16.f / 9.f, "16:9 in the game shows at once");
++    m.put(value, narrow);
++    m.run(f, 1);
++    check(!game_wide && aspect(false) == original, "and back");
++}
++}  // namespace
++
++int main() {
++    {   // lui at, high; sw reg, low(at), with a negative low half
++        Memory m; Format f;
++        m.put(0x3ffff0, {0x10600005, 0x3c033f40, 0x3c033f10, 0x3c010048, 0x10000003, 0xac23bb00, 0x3c010048, 0xac23bb00});
++        follow(m, f, 0x47bb00, "absolute form, across the border of two searches");
++    }
++    {   // sw reg, low(gp)
++        Memory m; Format f;
++        m.put(0x100148, {0x3c040049, 0x3c0501fb, 0x2484f230, 0x24a50000, 0x0080e025, 0x2403003c});
++        m.put(0x201000, {0x10400003, 0x3c023f10, 0x10000003, 0xaf8285e8, 0x3c023f40, 0xaf8285e8});
++        follow(m, f, 0x48f230 - 0x7a18, "form with the global pointer");
++    }
++    {   // the two stores must name one value, and a similar table of constants is no match
++        Memory m; Format f;
++        m.put(0x200000, {0x10600005, 0x3c033f40, 0x3c033f10, 0x3c010048, 0x10000003, 0xac23bb00, 0x3c010048, 0xac23bb04});
++        m.put(0x210000, {0x10400003, 0x3c023f10, 0x10000003, 0xaf8285e8, 0x3c023f40, 0xaf8285e8});  // no global pointer known
++        m.run(f, 300);
++        check(!f.address && !game_wide, "other code is left alone");
++        check(f.pass == Format::passes, "the search ends");
++        const unsigned cursor = f.cursor;
++        m.run(f, 3);
++        check(f.cursor == cursor, "and stays ended");
++    }
++    std::printf("format test: %d checks, %d failed\n", checks, failed);
++    return failed != 0;
 +}
 --- a/tests/iop_thbase.cpp
 +++ b/tests/iop_thbase.cpp
