@@ -1,4 +1,4 @@
-"""Export an offline game SDK from a local private Git checkout. Never read build caches."""
+"""Export an offline game SDK from a local ps2nr checkout. Never read build caches."""
 import argparse
 import hashlib
 import io

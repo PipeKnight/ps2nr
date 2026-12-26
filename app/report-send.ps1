@@ -16,7 +16,7 @@ $ReportSendFile = $PSCommandPath                 # for Start-ReportOnline's back
 # Sends one report. $report is New-ProblemReport's table (Name, Code, Text). Returns @{ Id = 'K7M2QX9D' } when it arrived, or
 # @{ Error = 'a plain sentence for the player' }. Waits 15 seconds at most; runs on the caller's thread (Start-ReportOnline does not).
 function Send-ReportOnline($report, [string]$note = '', [string]$contact = '', [string]$url = $ReportInboxUrl, [switch]$Test) {
-    if (!$url) { return @{ Id = ''; Error = 'Online reports are disabled in this private build.' } }
+    if (!$url) { return @{ Id = ''; Error = 'Online reports are disabled in this build.' } }
     try {
         $text = [string]$report.Text
         if (-not $text.Trim()) { return @{ Id = ''; Error = 'The report is empty, so there is nothing to send.' } }

@@ -791,7 +791,7 @@ void Menu::draw(int window_width, int window_height, const Values &values, Pictu
         return;
     }
     static const std::string kTitleText = "Quick menu - the game waits", kHint = "Enter / Cross: OK     F1 / Esc / Circle: back",
-                             kLicense[] = {"MIT License", "Private build: PipeKnight/ps2-native-recomp"};
+                             kLicense[] = {"MIT License", "PipeKnight/ps2nr"};
     std::string lines[kEntries];
     int shown_entries = 0;
     for (int i = 0; i < kEntries; ++i) {
