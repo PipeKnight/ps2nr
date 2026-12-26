@@ -26,8 +26,8 @@ void check_eq(std::int64_t got, std::int64_t want, const char *message) {
 }
 
 // Import tables inside the loaded image: thbase at 0x000, thsemap at 0x100. Code: 0x1C0 spins (b .), 0x1E0 is the module start (jr ra).
-const std::vector<unsigned> kThbase{7, 22, 24, 25, 29, 30, 31, 32, 42, 44, 45, 46, 47};
-const std::vector<unsigned> kThsemap{4, 8};
+const std::vector<unsigned> kThbase{6, 7, 10, 22, 24, 25, 29, 30, 31, 32, 42, 44, 45, 46, 47};
+const std::vector<unsigned> kThsemap{4, 6, 8};
 
 std::vector<std::uint8_t> module() {
     std::vector<std::uint8_t> elf(0x300);
@@ -126,7 +126,7 @@ int main() {
         if (const kernel::Thread *tn = kernel::thread(nofill)) check(iop::ram32(tn->stack) != 0xFFFFFFFFu, "TH_NO_FILLSTACK leaves the stack as it was");
         kernel::delete_thread(nofill);
     }
-    kernel::start_thread(A, 0);
+    check_eq(th(6, A), 0, "StartThread starts a dormant thread");
     run();
     check_eq(status(A), kernel::kRun, "thread A runs");
     check_eq(th(42), 20, "GetThreadCurrentPriority inside thread A");
@@ -177,6 +177,14 @@ int main() {
     check(has(id_list(9), B) && !has(id_list(9), S), "GetThreadmanIdList(dormant threads)");
     check_eq(th(22, S, g_scratch), 0, "ReferThreadStatus");
     check_eq(iop::ram32(g_scratch + 36), 1, "ReferThreadStatus: wait type SLEEP");
+    const auto sleep_context = kernel::thread(S)->context;
+    check_eq(th(6, 0), -406, "StartThread refuses TH_SELF");
+    check_eq(th(7, 0, 16, g_scratch), -406, "StartThreadArgs refuses TH_SELF");
+    check_eq(th(6, S), -414, "StartThread refuses a sleeping thread");
+    check_eq(th(7, S, 16, g_scratch), -414, "StartThreadArgs refuses a sleeping thread");
+    check_eq(status(S), kernel::kWait, "a rejected start preserves the wait");
+    check(std::memcmp(&sleep_context, &kernel::thread(S)->context, sizeof sleep_context) == 0,
+          "a rejected start preserves the thread context");
     check_eq(th(46, S), 0x1000 - 0x10, "GetThreadStackFreeSize of a sleeping thread");
     check_eq(th(29, S), 0, "SuspendThread of a sleeping thread");
     check_eq(status(S), kernel::kWaitSuspend, "S is WAIT-SUSPEND");
@@ -228,6 +236,14 @@ int main() {
     check_eq(iop::ram32(g_scratch + 0x1F0), 10, "GetThreadmanIdList still counts all objects");
     check_eq(th(47, 2, g_scratch + 0x100, 3, 0), 3, "GetThreadmanIdList accepts a NULL count");
     check_eq(th(47, 12345, g_scratch + 0x100, 4, 0), -431, "GetThreadmanIdList: an id that is no object");
+
+    // WRC terminates its sound worker while it waits, then restarts and signals it before it runs.
+    check_eq(th(10, W), 0, "TerminateThread succeeds on the semaphore waiter");
+    check_eq(status(W), kernel::kDormant, "the terminated waiter is dormant");
+    check_eq(th(6, W, static_cast<std::uint32_t>(sema)), 0, "StartThread restarts the terminated worker");
+    check_eq(call(g_thsemap, 6, sema), 0, "SignalSema before the restarted worker runs succeeds");
+    run();
+    check_eq(status(W), kernel::kDormant, "the restarted worker consumes the signal and exits");
 
     // 7 StartThreadArgs: copies the argument bytes onto the target thread's stack before the caller reuses the buffer
     const int C1 = kernel::create_thread(spin, 0x1000, 40, 0, 0, 0);

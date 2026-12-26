@@ -64,6 +64,7 @@ namespace {
 // larger the value, the sooner.
 constexpr std::uint64_t kDelayWakeCycles = 1500;
 
+constexpr int kErrorIllegalThreadId = -406;
 constexpr int kErrorUnknownThread = -407;
 constexpr int kErrorNotDormant = -414;
 constexpr int kErrorUnknownSema = -408;
@@ -506,6 +507,8 @@ void install_thbase() {
         c.r[2] = delete_thread(t->id) ? 0u : static_cast<std::uint32_t>(kErrorNotDormant);
     });
     def("thbase", 6, "StartThread", [](Cpu &c) {
+        // thread(0) resolves TH_SELF for queries. Neither start operation accepts it.
+        if (!arg(c, 0)) { c.r[2] = static_cast<std::uint32_t>(kErrorIllegalThreadId); return; }
         Thread *t = thread(static_cast<int>(arg(c, 0)));
         if (!t) { c.r[2] = static_cast<std::uint32_t>(kErrorUnknownThread); return; }
         if (t->status != kDormant) { c.r[2] = static_cast<std::uint32_t>(kErrorNotDormant); return; }  // it goes on as it was (thbase.c)
@@ -516,6 +519,7 @@ void install_thbase() {
     // copies `args` bytes from `argp` onto the top of the target thread's stack (8-byte aligned) so
     // the caller can reuse or pop its own buffer before the target thread runs, then passes (args, copy).
     def("thbase", 7, "StartThreadArgs", [](Cpu &c) {
+        if (!arg(c, 0)) { c.r[2] = static_cast<std::uint32_t>(kErrorIllegalThreadId); return; }
         Thread *t = thread(static_cast<int>(arg(c, 0)));
         if (!t) { c.r[2] = static_cast<std::uint32_t>(kErrorUnknownThread); return; }
         if (t->status != kDormant) { c.r[2] = static_cast<std::uint32_t>(kErrorNotDormant); return; }  // before the copy: its stack is in use

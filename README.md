@@ -27,6 +27,10 @@ Profiles are adapted from the MIT patches in PipeKnight's local game projects na
 by their file stems. Auto Modellista includes the US garage hooks adapted by PipeKnight
 from [Cyberbonzo's Ally](https://github.com/Cyberbonzo/auto-modellista-ally)
 (`3cc031d35821cab71db39c08e11c13099311262a`, MIT; `ally/LICENSE` in the export).
+The IOP thread tests and `TH_SELF` start checks adapt PipeKnight's MIT
+[thread-start patch](https://github.com/PipeKnight/battle-gear-3/blob/84b43be5e4bf677e71e9b386605089e5dab7b0aa/patches/ps2-native-recomp-iop-thread-start.patch).
+The runtime keeps the snapshot's argument copying and wait-list cleanup.
+
 Clone `https://github.com/PipeKnight/ps2nr.git` beside the game repository or set
 `PIPEKNIGHT_PS2_SOURCE` to the checkout. The game selects its own commit and profile.
 Profiles under evaluation do not imply that a game has switched its release builds.
