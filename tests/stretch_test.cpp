@@ -180,9 +180,12 @@ void test_identity() {
 void test_ratio(const char *name, const Frames &in, double hz, double ratio, bool pitch_check = true, bool smooth_check = true) {
     const double tempo = 1.0 / ratio;
     const Run run = run_stretcher(in, tempo);
-    const double expected = (static_cast<double>(in.size() / 2) - (Stretcher::kSeek + Stretcher::kHop)) * ratio;  // the last step needs its search range in the input
+    // At the end only the left edge of the search has to fit. The chosen
+    // position still needs one output hop and one hop of continuation.
+    const double last = static_cast<double>(in.size() / 2) - 2 * Stretcher::kHop + Stretcher::kSeek;
+    const double expected = std::ceil((last + 1) * ratio / Stretcher::kHop) * Stretcher::kHop;
     const double got = static_cast<double>(run.out.size() / 2);
-    check(std::fabs(got - expected) < Stretcher::kHop + 1024, fmt("length: %.0f frames for %.0f expected (ratio %.1f)", got, expected, ratio).c_str(), name);
+    check(got == expected, fmt("length: %.0f frames for %.0f expected (ratio %.1f)", got, expected, ratio).c_str(), name);
     check(run.starved == 0, "no block came back short while there was input", fmt("%.0f short blocks", run.starved));
     if (pitch_check) {
         const std::size_t from = run.out.size() / 4 / 2;  // somewhere in the middle
