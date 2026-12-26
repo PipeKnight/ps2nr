@@ -27,8 +27,11 @@ function(recomp_achievements)
     endif()
     set(src "${CMAKE_BINARY_DIR}/rcheevos-${pin}")
     file(ARCHIVE_EXTRACT INPUT "${bundle}" DESTINATION "${CMAKE_BINARY_DIR}")
-    file(GLOB files "${src}/src/api/*.c" "${src}/src/client/*.c" "${src}/src/runtime/*.c"
-                    "${src}/src/util/*.c" "${src}/src/hash/*.c")
+    # Treat brackets in the player's installation path literally, just as
+    # for the generated translation units. Keep the real path for includes.
+    string(REGEX REPLACE "([][])" "[\\1]" src_glob "${src}")
+    file(GLOB files "${src_glob}/src/api/*.c" "${src_glob}/src/client/*.c" "${src_glob}/src/runtime/*.c"
+                    "${src_glob}/src/util/*.c" "${src_glob}/src/hash/*.c")
     list(FILTER files EXCLUDE REGEX "(rc_client_external|rc_client_raintegration)\\.c$")
     add_library(recomp_rc STATIC ${files})
     target_include_directories(recomp_rc PUBLIC "${src}/include")
