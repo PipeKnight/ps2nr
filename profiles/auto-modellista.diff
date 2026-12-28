@@ -664,7 +664,20 @@
 
  #include <algorithm>
  #include <cmath>
-@@ -173,6 +175,22 @@
+@@ -101,7 +103,11 @@
+     v.low = low;
+     v.high = high;
+     ++v.rumbles;
+-    return 0;
++    // sdl2-compat 2.32.76 forwards this SDL2 result as an SDL3 bool.
++    // Returning zero there leaves SDL's cached motors off, losing the stop.
++    SDL_version version{};
++    SDL_GetVersion(&version);
++    return version.major == 2 && version.minor == 32 && version.patch == 76 ? 1 : 0;
+ }
+
+ void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
+@@ -173,6 +179,22 @@
      {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, "d-pad right -> right", 5, 0},
  };
 
@@ -687,7 +700,7 @@
  }
 
  int test_wheel() {
-@@ -339,12 +357,41 @@
+@@ -339,12 +361,41 @@
      // until it is closed, and pressing Guide again closes it
      check(buttons(poll_state(0)) == 0, "Guide/Xbox/PS button: no PS2 button (it has none; it opens the quick menu)");
      button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);
@@ -734,7 +747,19 @@
      const char *profile = SDL_getenv("PS2_PAD_PROFILE");
      const bool racing = profile && std::string(profile) == "racing-triggers";
      std::printf("triggers with pressure (%s layout)\n", racing ? "racing" : "classic");
-@@ -523,10 +570,16 @@
+@@ -433,9 +484,10 @@
+         pump();
+         check(g_virtual[0].rumbles > 0 && g_virtual[0].high == 0xFFFF && std::abs(g_virtual[0].low - static_cast<int>(std::sqrt(0xC0 / 255.0) * 65535.0)) < 64,
+               "game asks for small motor on, large motor 0xC0: the controller gets low %u high %u", g_virtual[0].low, g_virtual[0].high);
++        const int running = g_virtual[0].rumbles;
+         poll_state(0, 0, 0);
+         pump();
+-        check(g_virtual[0].low == 0 && g_virtual[0].high == 0, "game stops the motors: low %u high %u", g_virtual[0].low, g_virtual[0].high);
++        check(g_virtual[0].rumbles > running && g_virtual[0].low == 0 && g_virtual[0].high == 0, "game stops the motors: low %u high %u", g_virtual[0].low, g_virtual[0].high);
+         poll_state(0, 1, 0xFF);
+         pump();
+         unplug(0);
+@@ -523,10 +575,16 @@
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
 
          key(SDL_SCANCODE_SPACE, true);
@@ -753,7 +778,7 @@
 
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -543,15 +596,15 @@
+@@ -543,15 +601,15 @@
 
          keys_page(0);
          press({kRight, kGuide});
@@ -773,7 +798,7 @@
 
          // two controllers of the same model
          unplug(0);
-@@ -704,6 +757,7 @@
+@@ -704,6 +762,7 @@
 
      unplug(0);
      pump();
@@ -4485,3 +4510,47 @@
  std::string with_scale(const std::string &file_text, int scale);
  // the same for the 'renderer' line (the quick menu's renderer)
  // How a keys.ini starts that the Windows app wrote before the game's first start: it holds nothing but the renderer (app/app.ps1 has the same words).
+--- a/host/ra_ui.hpp
++++ b/host/ra_ui.hpp
+@@ -28,7 +28,7 @@
+ }
+ inline bool event(const SDL_Event& e, bool busy) {
+     if (!editing()) {
+-        if (busy || e.type != SDL_KEYDOWN || e.key.keysym.scancode != SDL_SCANCODE_F10) return false;
++        if (busy || e.type != SDL_KEYDOWN || e.key.keysym.scancode != SDL_SCANCODE_F10 || !(e.key.keysym.mod & (KMOD_CTRL | KMOD_SHIFT))) return false;
+         if (e.key.repeat) return true;
+         const bool logout = (e.key.keysym.mod & KMOD_SHIFT) != 0;
+         if (session.active) session.command(logout);
+@@ -102,7 +102,7 @@
+ inline bool editing() { return false; }
+ inline void tick() {}
+ inline bool event(const SDL_Event& e, bool busy) {
+-    if (busy || e.type != SDL_KEYDOWN || e.key.keysym.scancode != SDL_SCANCODE_F10) return false;
++    if (busy || e.type != SDL_KEYDOWN || e.key.keysym.scancode != SDL_SCANCODE_F10 || !(e.key.keysym.mod & (KMOD_CTRL | KMOD_SHIFT))) return false;
+     message = "RA  Optional client missing. Rebuild with rcheevos.";
+     return true;
+ }
+--- a/host/ra_client.hpp
++++ b/host/ra_client.hpp
+@@ -133,10 +133,10 @@
+ inline void loaded(int code, const char*, rc_client_t* client, void*) {
+     if (session.stopping) return;
+     if (session.mismatch) return session.end("RA  Disc matched another game. Disabled.");
+-    if (session.offline) return session.end("RA  Network error. F10 to retry.");
++    if (session.offline) return session.end("RA  Network error. Ctrl+F10 to retry.");
+     if (code == RC_NO_GAME_LOADED) return session.end("RA  Unsupported disc version");
+     if (code != RC_OK || rc_client_get_hardcore_enabled(client))
+-        return session.end("RA  Could not load achievements. F10 to retry.");
++        return session.end("RA  Could not load achievements. Ctrl+F10 to retry.");
+     rc_client_user_game_summary_t stats{};
+     rc_client_get_user_game_summary(client, &stats);
+     if (!stats.num_promoted_achievements) return session.end("RA  No published achievements");
+@@ -146,7 +146,7 @@
+ inline void logged_in(int code, const char*, rc_client_t* client, void*) {
+     if (session.stopping) return;
+     if (code != RC_OK) return session.end(session.offline ?
+-        "RA  Network error. F10 to retry." : "RA  Sign-in failed. F10 to retry.");
++        "RA  Network error. Ctrl+F10 to retry." : "RA  Sign-in failed. Ctrl+F10 to retry.");
+     rc_client_begin_load_game(client, session.hash.c_str(), loaded, nullptr);
+ }
+ inline void Session::frame(const std::string& disc, bool restored) {
