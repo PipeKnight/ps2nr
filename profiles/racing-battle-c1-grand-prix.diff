@@ -80,7 +80,39 @@
 +}
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
-@@ -380,8 +380,8 @@
+@@ -25,11 +25,11 @@
+     {"dpad_down", ""},
+     {"dpad_left", ""},
+     {"dpad_right", ""},
+-    {"left_up", "left stick directions (left and right steer in the standard racing layout)"},
++    {"left_up", "left stick directions (left and right steer, too)"},
+     {"left_down", ""},
+     {"left_left", ""},
+     {"left_right", ""},
+-    {"right_up", "right stick directions"},
++    {"right_up", "right stick directions (one key may stand in several lines)"},
+     {"right_down", ""},
+     {"right_left", ""},
+     {"right_right", ""},
+@@ -52,6 +52,7 @@
+ };
+
+ constexpr int kScancodes = SDL_NUM_SCANCODES;
++constexpr const char *kLayoutMark = "# layout: driving keys (this line tells the program that the keys above are not the old ones)";
+
+ std::string squash(const std::string &text) {
+     std::string out;
+@@ -372,7 +373,8 @@
+     return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
+ }
+
+-Config defaults() {
++// the layout of the versions before the driving layout
++Config old_defaults() {
+     Config c;
+     const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
+     set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
+@@ -380,8 +382,8 @@
      set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
      set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
      set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
@@ -91,17 +123,112 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
+@@ -416,6 +418,29 @@
+     set_pad_btn(DpadDown, SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+     set_pad_btn(DpadLeft, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+     set_pad_btn(DpadRight, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
++    return c;
++}
++
++// The driving layout. W and S are the throttle and the brake, A and D or the left and right arrow keys steer (with the D-pad, so they work in the
++// menus, too). In this game only Cross is the throttle, and it also chooses in the menus: so the up arrow stays a menu key and does not drive.
++// Esc is Start (pause) and Triangle (back in the menus).
++Config defaults() {
++    Config c;
++    const Config old = old_defaults();
++    std::copy_n(old.pad_inputs, ActionCount, c.pad_inputs);
++    const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
++    set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN});
++    set(DpadLeft, {SDL_SCANCODE_LEFT, SDL_SCANCODE_A}), set(DpadRight, {SDL_SCANCODE_RIGHT, SDL_SCANCODE_D});
++    set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
++    set(Cross, {SDL_SCANCODE_W, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
++    set(Circle, {SDL_SCANCODE_B});
++    set(Square, {SDL_SCANCODE_S, SDL_SCANCODE_LCTRL});
++    set(Triangle, {SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_ESCAPE});
++    set(L1, {SDL_SCANCODE_Q}), set(R1, {SDL_SCANCODE_E});
++    set(L2, {SDL_SCANCODE_Z}), set(R2, {SDL_SCANCODE_SPACE});
++    set(L3, {SDL_SCANCODE_X}), set(R3, {SDL_SCANCODE_C});
++    set(Start, {SDL_SCANCODE_ESCAPE, SDL_SCANCODE_P});
++    set(Select, {SDL_SCANCODE_TAB});
+     return c;
+ }
+
+@@ -737,6 +762,7 @@
+         "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
+         "# input_mode = keyboard_mouse\n"
+         "# pad_cross = a\n";
++    t += "\n" + std::string(kLayoutMark) + "\n";
+     return t;
+ }
+
+@@ -774,8 +800,8 @@
+ const char *action_label(int action) {
+     static const char *const labels[kChangeableCount] = {
+         "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
+-        "Right stick Up", "Right stick Down", "Right stick Left", "Right stick Right", "Cross", "Circle", "Square", "Triangle",
+-        "L1", "R1", "L2", "R2", "L3", "R3", "Start", "Select", "Mirror to right stick", "L3 + R3"};
++        "Right stick Up", "Right stick Down", "Right stick Left", "Right stick Right", "Cross (gas, OK)", "Circle (look back)", "Square (brake)", "Triangle (back)",
++        "L1 (gear down)", "R1 (gear up)", "L2", "R2 (handbrake)", "L3", "R3 (camera)", "Start (pause)", "Select", "Mirror to right stick", "L3 + R3"};
+     return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
+ }
+
+@@ -815,8 +841,15 @@
+     }
+     // what moves to the other button: the keys this line had (without the one it takes)
+     std::vector<int> moved;
+-    for (int k : old)
+-        if (k != input) moved.push_back(k);
++    int holders = 0;  // the other buttons with this key; the keys can only move to one of them
++    for (int other = 0; other < ActionCount; ++other)
++        if (other != action && std::find(config.inputs[other].begin(), config.inputs[other].end(), input) != config.inputs[other].end()) ++holders;
++    for (int k : old) {
++        bool elsewhere = k == input || holders > 1;  // a key that still works another button stays there alone
++        for (int other = 0; other < ActionCount; ++other)
++            if (other != action && std::find(config.inputs[other].begin(), config.inputs[other].end(), k) != config.inputs[other].end()) elsewhere = true;
++        if (!elsewhere) moved.push_back(k);
++    }
+     config.inputs[action] = {input};
+     changed.push_back(action);
+     std::string swapped;
+@@ -838,6 +871,26 @@
+     return true;
+ }
+
++bool renew_defaults(std::string &text, Config &base) {
++    base = defaults();
++    if (text.find(kLayoutMark) != std::string::npos) return false;
++    // A file of an older version: a line that is missing there means the old key.
++    const Config old = old_defaults(), now = defaults();
++    Config held = old;
++    std::vector<std::string> problems;
++    parse(text, held, problems);
++    for (int a = 0; a < ActionCount; ++a)
++        if (held.inputs[a] != old.inputs[a]) {
++            base = old;
++            return false;
++        }
++    for (int a = 0; a < ActionCount; ++a)
++        if (now.inputs[a] != old.inputs[a]) text = with_inputs(text, a, now.inputs[a]);
++    if (!text.empty() && text.back() != '\n') text += '\n';
++    text += std::string(kLayoutMark) + "\n";
++    return true;
++}
++
+ void restore_default_inputs(Config &config, std::vector<int> &changed) {
+     changed.clear();
+     const Config d = defaults();
 --- a/host/pad_test.cpp
 +++ b/host/pad_test.cpp
-@@ -20,6 +20,7 @@
+@@ -20,6 +20,8 @@
  #include <SDL.h>
  #include "ps2/os.hpp"
  #include "wheel.hpp"
++#include "start_hint.hpp"
 +#include "pad_ports.hpp"
 
  #include <algorithm>
  #include <cmath>
-@@ -38,9 +39,12 @@
+@@ -38,9 +40,12 @@
 
  // One pass of the window's input code, then the frame boundary the emulation would reach: the host's pad state only goes on to the
  // console's ports when the emulation takes it over once per frame (latch_pads in runtime/src/system.cpp, since 2026-10-25).
@@ -114,7 +241,7 @@
  }
 
  void check(bool ok, const char *format, ...) {
-@@ -101,7 +105,7 @@
+@@ -101,7 +106,7 @@
      v.low = low;
      v.high = high;
      ++v.rumbles;
@@ -123,7 +250,7 @@
  }
 
  void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
-@@ -276,6 +280,294 @@
+@@ -276,6 +281,371 @@
      return g_failed ? 1 : 0;
  }
 
@@ -182,12 +309,12 @@
 +    unplug(0), plug(0), pump();
 +    check(on(0), "a break shorter than one picture is not shown to the game");
 +    drives(0, 0), out(0), later();
-+    tt_test_keys[SDL_SCANCODE_Z] = 1, pump();
++    tt_test_keys[SDL_SCANCODE_BACKSPACE] = 1, pump();
 +    check(buttons(poll_state(0)) == 0x1000, "a moment later the keyboard has port 1");
-+    tt_test_keys[SDL_SCANCODE_Z] = 0, pump();
++    tt_test_keys[SDL_SCANCODE_BACKSPACE] = 0, pump();
 +    in(0), drives(0, 0);
-+    tt_test_keys[SDL_SCANCODE_Z] = 1, pump();
-+    tt_test_keys[SDL_SCANCODE_Z] = 0, pump();
++    tt_test_keys[SDL_SCANCODE_BACKSPACE] = 1, pump();
++    tt_test_keys[SDL_SCANCODE_BACKSPACE] = 0, pump();
 +    out(0);
 +    check(on(0), "player 1 used the keyboard last: a controller that goes to sleep does not empty the port");
 +    in(0), drives(0, 0);
@@ -415,18 +542,95 @@
 +    return g_failed ? 1 : 0;
 +}
 +
++// the driving layout, and that it replaces the old default keys only where nobody has changed them
++void test_key_layout() {
++    using namespace keymap;
++    std::string fresh = default_file_text();
++    Config base;
++    check(!renew_defaults(fresh, base) && base.inputs[Circle] == defaults().inputs[Circle], "a new file is left alone");
++    Config read = defaults();
++    std::vector<std::string> problems;
++    parse(fresh, read, problems);
++    bool same = problems.empty();
++    for (int a = 0; a < ActionCount; ++a) same = same && read.inputs[a] == defaults().inputs[a];
++    check(same, "the written file gives the default keys back");
++
++    std::string old = "# my notes\nvolume = 83\n";
++    for (int a = 0; a < ActionCount; ++a) old = with_inputs(old, a, old_defaults().inputs[a]);
++    std::string text = old;
++    check(renew_defaults(text, base), "the old default keys are replaced");
++    read = base, problems.clear();
++    parse(text, read, problems);
++    same = problems.empty() && read.volume == 83 && text.find("# my notes") != std::string::npos;
++    for (int a = 0; a < ActionCount; ++a) same = same && read.inputs[a] == defaults().inputs[a];
++    check(same, "by the new ones, and the other lines stay");
++    std::string again = text;
++    check(!renew_defaults(again, base) && again == text, "once only");
++
++    text = with_inputs(old, Square, {SDL_SCANCODE_N});
++    again = text;
++    check(!renew_defaults(again, base) && again == text && base.inputs[Cross] == old_defaults().inputs[Cross], "a file with one changed key is not touched");
++    text = "square = N\n";
++    check(!renew_defaults(text, base) && base.inputs[L1] == old_defaults().inputs[L1], "a line missing in a changed file still means the old key");
++    text.clear();
++    check(renew_defaults(text, base), "a file without keys gets the new ones");
++
++    Config c = defaults();
++    std::vector<int> changed;
++    std::string message;
++    assign_input(c, L3, SDL_SCANCODE_ESCAPE, changed, message);
++    check(c.inputs[L3] == std::vector<int>{SDL_SCANCODE_ESCAPE} && c.inputs[Start] == std::vector<int>{SDL_SCANCODE_P} && c.inputs[Triangle] == std::vector<int>{SDL_SCANCODE_BACKSPACE},
++          "a key taken from two buttons goes, and nothing odd comes in its place");
++    c = defaults();
++    assign_input(c, L1, SDL_SCANCODE_E, changed, message);
++    check(c.inputs[L1] == std::vector<int>{SDL_SCANCODE_E} && c.inputs[R1] == std::vector<int>{SDL_SCANCODE_Q}, "two buttons still swap their keys");
++
++    // through the pad protocol. The bytes: [3], [4] buttons, [7] left x, [15] and [16] pressure of Cross and Square
++    const auto held = [](SDL_Scancode k) {
++        tt_test_keys[k] = 1, pump();
++        const auto state = poll_state(0);
++        tt_test_keys[k] = 0, pump();
++        poll_state(0);
++        return state;
++    };
++    const auto gas = held(SDL_SCANCODE_W), brake = held(SDL_SCANCODE_S), escape = held(SDL_SCANCODE_ESCAPE);
++    check(buttons(gas) == 1u << 14 && gas[15] == 255, "W: the throttle, fully pressed");
++    check(buttons(brake) == 1u << 15 && brake[16] == 255, "S: the brake, fully pressed");
++    for (const SDL_Scancode k : {SDL_SCANCODE_LEFT, SDL_SCANCODE_A}) check(buttons(held(k)) == 1u << 7 && held(k)[7] == 128, "left: the D-pad steers");
++    for (const SDL_Scancode k : {SDL_SCANCODE_RIGHT, SDL_SCANCODE_D}) check(buttons(held(k)) == 1u << 5, "right: the D-pad steers");
++    check(buttons(held(SDL_SCANCODE_UP)) == 1u << 4, "up: only the D-pad, so it chooses nothing in a menu");
++    check(buttons(held(SDL_SCANCODE_SPACE)) == 1u << 9, "Space: R2, the handbrake");
++    check(buttons(escape) == ((1u << 3) | (1u << 12)), "Esc: Start and Triangle");
++}
++
++// the note at the start that says how to leave the game
++void test_start_hint() {
++    const auto shown = [](int pictures, bool wanted, int menu_at, int other_until) {
++        start_hint::Hint hint;
++        int times = 0, first = 0;
++        for (int i = 1; i <= pictures; ++i)
++            if (hint.due(wanted, i == menu_at, i < other_until) && ++times == 1) first = i;
++        return std::pair<int, int>{times, first};
++    };
++    const int n = start_hint::kPictures;
++    check(shown(1000, true, 0, 0) == std::pair<int, int>{1, n}, "the start hint comes once, after the first second of pictures");
++    check(shown(1000, true, 0, 700) == std::pair<int, int>{1, 700}, "it waits for another note to go");
++    check(shown(1000, true, 10, 0).first == 0, "not after the player has opened the menu");
++    check(shown(1000, false, 0, 0).first == 0, "PS2_START_HINT=0 leaves it out");
++}
++
  int main() {
      std::setvbuf(stdout, nullptr, _IONBF, 0);
      SDL_SetMainReady();
-@@ -299,6 +591,34 @@
+@@ -299,6 +669,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
 
 +    set_up_pad(0);
-+    tt_test_keys[SDL_SCANCODE_B] = tt_test_keys[SDL_SCANCODE_A] = 1;
++    tt_test_keys[SDL_SCANCODE_S] = tt_test_keys[SDL_SCANCODE_A] = 1;
 +    pump();
 +    const auto brake = poll_state(0);
-+    check(buttons(brake) == 0x8000 && brake[16] == 255 && brake[7] < 128, "keyboard brake and steering");
++    check(buttons(brake) == 0x8080 && brake[16] == 255 && brake[7] == 128, "keyboard brake and steering");
 +    auto focus = [](Uint8 event) {
 +        SDL_Event e{};
 +        e.type = SDL_WINDOWEVENT;
@@ -439,21 +643,21 @@
 +    check(!buttons(lost) && !lost[16] && lost[7] == 128, "focus loss releases brake and steering");
 +    focus(SDL_WINDOWEVENT_FOCUS_GAINED);
 +    check(!buttons(poll_state(0)), "held brake stays blocked on refocus");
-+    tt_test_keys[SDL_SCANCODE_B] = tt_test_keys[SDL_SCANCODE_A] = 0;
++    tt_test_keys[SDL_SCANCODE_S] = tt_test_keys[SDL_SCANCODE_A] = 0;
 +    pump();
-+    tt_test_keys[SDL_SCANCODE_SPACE] = 1;
++    tt_test_keys[SDL_SCANCODE_W] = 1;
 +    pump();
 +    check(buttons(poll_state(0)) == 0x4000 && poll_state(0)[15] == 255, "keyboard throttle after release");
-+    tt_test_keys[SDL_SCANCODE_SPACE] = 0;
-+    tt_test_keys[SDL_SCANCODE_Z] = 1;
++    tt_test_keys[SDL_SCANCODE_W] = 0;
++    tt_test_keys[SDL_SCANCODE_BACKSPACE] = 1;
 +    pump();
 +    check(buttons(poll_state(0)) == 0x1000, "keyboard triangle");
-+    tt_test_keys[SDL_SCANCODE_Z] = 0;
++    tt_test_keys[SDL_SCANCODE_BACKSPACE] = 0;
 +    pump();
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -455,8 +775,10 @@
+@@ -455,8 +853,10 @@
          check(buttons(poll_state(0)) == (1u << 14), "plugged in again while running: A -> cross works");
          unplug(0);
          pump();
@@ -465,7 +669,7 @@
          plug(0);
          pump();
          axis(0, SDL_CONTROLLER_AXIS_LEFTX, -32768);
-@@ -513,7 +835,7 @@
+@@ -513,7 +913,7 @@
              return bits;
          };
          const auto key = [](SDL_Scancode k, bool down) {  // SDL has no virtual keyboard: its table of held keys is written
@@ -474,7 +678,42 @@
              pump();
          };
          const auto keys_page = [&](int down) {  // Guide, up over Quit to Change keys, and `down` lines into the page
-@@ -704,6 +1026,15 @@
+@@ -522,11 +922,11 @@
+         };
+         constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
+
+-        key(SDL_SCANCODE_SPACE, true);
++        key(SDL_SCANCODE_RETURN, true);
+         button(0, kB, true);
+-        check(buttons(poll_state(0)) == (cross | circle), "default mode: Space and B of the controller together (%04X)", buttons(poll_state(0)));
++        check(buttons(poll_state(0)) == (cross | circle), "default mode: Enter and B of the controller together (%04X)", buttons(poll_state(0)));
+         button(0, kB, false);
+-        key(SDL_SCANCODE_SPACE, false);
++        key(SDL_SCANCODE_RETURN, false);
+
+         keys_page(1 + keymap::Cross);
+         press({kRight, kA, kX, kGuide});
+@@ -543,15 +943,15 @@
+
+         keys_page(0);
+         press({kRight, kGuide});
+-        key(SDL_SCANCODE_SPACE, true);
++        key(SDL_SCANCODE_RETURN, true);
+         check(buttons(poll_state(0)) == 0, "Controller mode: the keyboard stays out");
+-        key(SDL_SCANCODE_SPACE, false);
++        key(SDL_SCANCODE_RETURN, false);
+         check(seen(0, kA, 0) == cross, "Controller mode: the controller plays");
+         keys_page(0);
+         press({kRight, kGuide});
+-        key(SDL_SCANCODE_SPACE, true);
++        key(SDL_SCANCODE_RETURN, true);
+         check(buttons(poll_state(0)) == cross, "one step on is the first mode again: there are two");
+-        key(SDL_SCANCODE_SPACE, false);
++        key(SDL_SCANCODE_RETURN, false);
+
+         // two controllers of the same model
+         unplug(0);
+@@ -704,6 +1104,17 @@
 
      unplug(0);
      pump();
@@ -487,6 +726,8 @@
 +        test_unknown_pads(profile.empty() || profile == "classic");
 +    }
 +    test_ports();
++    test_start_hint();
++    test_key_layout();
      std::printf("pad test: %d checks, %d failed\n", g_checks, g_failed);
      SDL_Quit();
      return g_failed ? 1 : 0;
@@ -682,7 +923,7 @@
  #include <chrono>
  #include <cmath>
  #include <filesystem>
-@@ -79,6 +83,8 @@
+@@ -79,10 +83,13 @@
  #include <vector>
 
  #include "keymap.hpp"
@@ -691,7 +932,12 @@
  #include "auto_scale.hpp"
  #include "mic.hpp"
  #include "quickmenu.hpp"
-@@ -100,6 +106,15 @@
+ #include "slow_hint.hpp"
++#include "start_hint.hpp"
+ #include "ps2/card_wait.hpp"
+ #include "ps2/crash.hpp"
+ #include "ps2/hitch.hpp"
+@@ -100,6 +107,15 @@
  #include "../runtime/src/gs/gpu/gpu.hpp"
  #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
  #endif
@@ -707,7 +953,7 @@
 
  namespace {
 
-@@ -205,6 +220,7 @@
+@@ -205,6 +221,7 @@
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
  bool g_block_input[4] = {};
@@ -715,7 +961,7 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
-@@ -419,6 +435,7 @@
+@@ -419,6 +436,7 @@
          }
          if (other_port > 0) {
              std::swap(g_pads[0], g_pads[other_port]);
@@ -723,7 +969,7 @@
              std::fprintf(stderr, "[pad] %s switched to port 1 (swapped with port %d)\n", dev.name.c_str(), other_port + 1);
          } else {
              if (g_pads[0]) {
-@@ -432,6 +449,7 @@
+@@ -432,6 +450,7 @@
                  std::fprintf(stderr, "[pad] cannot open controller %d: %s\n", dev.device_index, SDL_GetError());
          }
      }
@@ -731,7 +977,7 @@
      g_keys.controller_port1_guid = dev.guid;
      g_keys.controller_port1_name = dev.name;
      if (persist) {
-@@ -481,24 +499,33 @@
+@@ -481,24 +500,33 @@
      bind_port1_controller(next, true);
  }
 
@@ -777,7 +1023,7 @@
  }
 
  void close_pad(SDL_JoystickID id) {
-@@ -508,7 +535,87 @@
+@@ -508,7 +536,87 @@
          std::fprintf(stderr, "[pad] %s unplugged from port %d\n", or_unknown(SDL_GameControllerName(pad)), port + 1);
          SDL_GameControllerClose(pad);
          pad = nullptr;
@@ -866,7 +1112,7 @@
  }
 
  // --- PS2_PAD_SCRIPT: virtual controllers, to test without hardware ---
-@@ -516,6 +623,8 @@
+@@ -516,6 +624,8 @@
  // PS2_PAD_SCRIPT=<file> plugs in virtual game controllers (SDL's virtual joysticks, which go through the same game controller
  // code as a real pad) and plays a sequence on them, one step per line, at a video frame of the game:
  //   <frame> plug <n>                          plugs in virtual controller n (0 to 3)
@@ -875,7 +1121,7 @@
  //   <frame> unplug <n>                        pulls it out again
  //   <frame> button <n> <name> <frames>        holds a button: a b x y back guide start leftstick rightstick leftshoulder
  //                                             rightshoulder dpup dpdown dpleft dpright
-@@ -553,7 +662,7 @@
+@@ -553,7 +663,7 @@
          std::fprintf(stderr, "[pad] frame %llu virtual controller %d rumbles: low %u high %u\n", static_cast<unsigned long long>(ps2::frames_run()), n, low, high);
      v.low = low;
      v.high = high;
@@ -884,7 +1130,7 @@
  }
 
  Sint16 raw_axis(int control, int value) {
-@@ -584,7 +693,10 @@
+@@ -584,7 +694,10 @@
          step.pad = pad;
          const std::string w = what;
          bool ok = fields >= 3 && pad >= 0 && pad < 4;
@@ -896,7 +1142,7 @@
          else if (ok && w == "button" && std::sscanf(line, "%*u %*s %*d %*s %llu", &frames) == 1) {
              step.kind = Step::kButton;
              step.control = SDL_GameControllerGetButtonFromString(name);
-@@ -607,7 +719,7 @@
+@@ -607,7 +720,7 @@
      std::fprintf(stderr, "[pad] playing %zu steps from %s on virtual controllers\n", g_script.size(), path.c_str());
  }
 
@@ -905,7 +1151,7 @@
      VirtualPad &v = g_virtual[n];
      if (on == (v.joystick != nullptr)) return;
      if (!on) {
-@@ -632,6 +744,14 @@
+@@ -632,6 +745,14 @@
      desc.name = kNames[n];
      desc.userdata = reinterpret_cast<void *>(static_cast<std::intptr_t>(n));
      desc.Rumble = virtual_rumble;
@@ -920,7 +1166,7 @@
      const int device = SDL_JoystickAttachVirtualEx(&desc);
      v.joystick = device >= 0 ? SDL_JoystickOpen(device) : nullptr;
      if (!v.joystick) {
-@@ -667,7 +787,7 @@
+@@ -667,7 +788,7 @@
      for (; g_next_step < g_script.size() && g_script[g_next_step].frame <= now; ++g_next_step) {
          const Step &s = g_script[g_next_step];
          if (s.kind == Step::kPlug || s.kind == Step::kUnplug) {
@@ -929,7 +1175,21 @@
              continue;
          }
          SDL_Joystick *j = g_virtual[s.pad].joystick;
-@@ -915,7 +1035,11 @@
+@@ -719,6 +840,13 @@
+     }
+     keymap::Config config = keymap::defaults();
+     std::vector<std::string> problems;
++    if (have && keymap::renew_defaults(text, config)) {
++        if (std::FILE *out = ps2::os::open(g_keys_path, "wb")) {
++            std::fwrite(text.data(), 1, text.size(), out);
++            std::fclose(out);
++        }
++        std::fprintf(stderr, "[keys] the old default keys were unchanged: replaced by the driving layout\n");
++    }
+     if (have) keymap::parse(text, config, problems);
+     // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
+     if (have && text.starts_with(keymap::kAppMark)) {
+@@ -915,7 +1043,11 @@
  void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
      if (ra::editing()) return;
      static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
@@ -941,7 +1201,7 @@
      // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
      const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
      const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
-@@ -1007,18 +1131,22 @@
+@@ -1007,18 +1139,22 @@
      static std::uint16_t shifted[4] = {};
      static Uint32 select_since[4] = {}, select_tap_until[4] = {};
      static bool select_combo[4] = {};
@@ -969,7 +1229,7 @@
      if (!use_pad) {
          shifted[port] = 0;
          select_since[port] = select_tap_until[port] = 0;
-@@ -1083,10 +1211,12 @@
+@@ -1083,10 +1219,12 @@
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
@@ -984,7 +1244,7 @@
          pressed = 0;
          lx = ly = rx = ry = 0x80;
          l2 = r2 = 0xFF;
-@@ -1694,6 +1824,13 @@
+@@ -1694,6 +1832,13 @@
          std::fprintf(stderr, "[menu] input mode: %s\n", keymap::input_mode_name(g_keys.input_mode));
          break;
      }
@@ -998,7 +1258,7 @@
      case Command::controller_device:
          cycle_controller_port1(step);
          g_key_note = g_controllers.empty() ? "No controllers detected." : ("Controller: " + g_keys.controller_port1_name);
-@@ -1940,6 +2077,12 @@
+@@ -1940,6 +2085,12 @@
  }
 
  void show_notice() {
@@ -1011,7 +1271,7 @@
      ps2::QuickNotice n;
      if (ps2::quick_notice(n)) {
          if (n.kind == 5) {  // the choice stays for the next start
-@@ -1960,7 +2103,6 @@
+@@ -1960,7 +2111,6 @@
              }
          }
          if (n.kind == 2) g_slow_watch.reset();
@@ -1019,10 +1279,12 @@
          if (g_beep_on && n.kind > 0 && n.kind < 5) g_beep_request = n.kind;
          refresh_title();
      } else if (!g_notice_text.empty() && static_cast<Sint32>(SDL_GetTicks() - g_notice_until) >= 0) {
-@@ -1977,6 +2119,32 @@
+@@ -1975,6 +2125,40 @@
+         g_note_text = std::move(g_slow_text);
+         g_slow_text.clear();
          g_note_until = SDL_GetTicks() + 10000;
-         menu_paint(false);
-     }
++        menu_paint(false);
++    }
 +#ifdef PS2_GPU
 +    // No usable graphics card: say so for 12 s in all. Another note may stand in between; then this one comes back.
 +    // Its last moment counts too, although the note is already cleared above: otherwise some time is always left and it never goes.
@@ -1049,10 +1311,16 @@
 +        }
 +    }
 +#endif
++    static start_hint::Hint hint;
++    static const bool hint_wanted = ps2::os::env("PS2_START_HINT") != "0";
++    if (g_window && hint.due(hint_wanted, g_menu.is_open(), !g_note_text.empty())) {
++        std::fprintf(stderr, "[window] the player is told: %s\n", start_hint::kText);
++        g_note_text = start_hint::kText;
++        g_note_until = SDL_GetTicks() + start_hint::kMilliseconds;
+         menu_paint(false);
+     }
  }
-
- // PS2_HITCH_LOG=<ms>: SDL_PollEvent also pumps the system's messages and looks for controllers; say when it, or the handling of
-@@ -2023,6 +2191,8 @@
+@@ -2023,6 +2207,8 @@
              sound_device_event(e.adevice);
              continue;
          }
@@ -1061,7 +1329,7 @@
          if (wheel::event(e, g_window)) continue;
          if (menu_event(e)) continue;
          if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
-@@ -2044,6 +2214,8 @@
+@@ -2044,6 +2230,8 @@
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
              menu_paint();  // the panel for the new size
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
@@ -1070,7 +1338,7 @@
              if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                  g_focus_gained_ticks = SDL_GetTicks();
                  reload_keys_if_changed();
-@@ -2068,9 +2240,7 @@
+@@ -2068,9 +2256,7 @@
              match_port1_controller();
              if (g_menu.is_open() && g_menu.on_keys_page()) menu_paint();
          }
@@ -1081,7 +1349,7 @@
      }
      if (g_menu.is_open() && g_menu.capturing()) {
          bool timed_out = false;
-@@ -2098,6 +2268,12 @@
+@@ -2098,6 +2284,12 @@
  }
 
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -1094,7 +1362,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2221,7 +2397,23 @@
+@@ -2221,7 +2413,23 @@
          SDL_PauseAudioDevice(g_audio, 0);
      }
      if (no_limit()) return;
@@ -1119,7 +1387,7 @@
      if (g_audio && !audio_paced() && !stuck) {
          g_pipe->frame(audio_seconds());
          const double started = audio_seconds();
-@@ -2238,38 +2430,30 @@
+@@ -2238,38 +2446,30 @@
          }
          // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
          const double hold = audio_seconds();
@@ -1165,7 +1433,33 @@
  }
 
  double process_cpu_seconds() {
-@@ -2646,6 +2830,8 @@
+@@ -2389,8 +2589,24 @@
+                          target_hz, size.c_str(), tenths / 10, tenths % 10);
+         }
+     }
++    const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
++    // A second that was too slow says so in the log. Many waits: the program and the card waited for each other over values that the game reads
++    // back. Few waits and little load on the processor: the card is at its limit. (The card's load in the title is only an estimate.)
++#ifdef PS2_GPU
++    static std::uint32_t waits_start = 0;
++    static std::uint64_t wait_us_start = 0;
++    const std::uint32_t waits = ps2::gs::gpu::g_card_waits.load();
++    const std::uint64_t wait_us = ps2::gs::gpu::g_card_wait_us.load();
++    static int slow_lines = 0;
++    if (!mixed && frames < 0.95 * target_hz * seconds && slow_lines < 600) {
++        ++slow_lines;
++        std::fprintf(stderr, "[video] slow second at frame %llu: processor %.0f%%, %u waits for values from the card, %.0f ms\n", static_cast<unsigned long long>(ps2::frames_run()),
++                     (cpu - cpu_start) / seconds * 100.0, waits - waits_start, static_cast<double>(wait_us - wait_us_start) / 1000.0);
++    }
++    waits_start = waits;
++    wait_us_start = wait_us;
++#endif
+     mixed = false;
+-    const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
+     char title[192];
+     const double queued = queued_ms();
+     char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
+@@ -2646,6 +2862,8 @@
  // The sound device asks for its next block (its own thread): the pipe hands over the game's sound, stretched when the game is slow,
  // and the tone for F5, F8 and F9 is mixed on top, and the player's volume comes last.
  // Only the device thread writes these counters. Read them after closing SDL.
@@ -1174,7 +1468,7 @@
  static std::uint64_t shutdown_frames = 0;
  static bool shutdown_fade = false;
  void audio_callback(void *, Uint8 *stream, int length) {
-@@ -2655,6 +2841,7 @@
+@@ -2655,6 +2873,7 @@
          ps2::crash::enter_thread(ps2::crash::Thread::Sound);
      }
      ps2::crash::test_poll(ps2::crash::Thread::Sound);
@@ -1182,7 +1476,7 @@
      // A final card write or graphics teardown can outlive the last sample.
      // Drain queued audio first, then use the existing click-free fade. Never
      // enter this path for a slow or stalled race that can still produce sound.
-@@ -2709,6 +2896,11 @@
+@@ -2709,6 +2928,11 @@
          std::fprintf(stderr, "[audio] the device got %.2f s of sound in %.2f s; the queue ran dry %llu times (about %.2f s of silence in between), %llu samples dropped\n",
                       static_cast<double>(s.pushed) / 48000.0, wall, static_cast<unsigned long long>(s.dry), static_cast<double>(s.silence) / 48000.0,
                       static_cast<unsigned long long>(s.dropped));
@@ -1194,7 +1488,7 @@
          if (g_pipe->stretch())
              std::fprintf(stderr, "[audio] stretching: %.2f s of game sound played as %.2f s, %.2f s of that stretched (slowest tempo x%.2f; %.2f s at the limit of x%.1f, where it runs dry like without stretching)\n",
                           s.consumed / 48000.0, static_cast<double>(s.played) / 48000.0, static_cast<double>(s.stretched) / 48000.0, 1.0 / s.slowest,
-@@ -2749,10 +2941,7 @@
+@@ -2749,10 +2973,7 @@
      g_beep_on = no_beep.empty() || no_beep == "0";
      g_pad_log = !pad_log.empty() && pad_log != "0";
      if (!script.empty()) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
@@ -1206,7 +1500,7 @@
      // button layouts for pads SDL does not know by itself: a gamecontrollerdb.txt next to ps2run (SDL_GAMECONTROLLERCONFIG_FILE
      // and SDL_GAMECONTROLLERCONFIG work too)
      if (char *base = SDL_GetBasePath()) {
-@@ -2906,10 +3095,26 @@
+@@ -2906,10 +3127,26 @@
      }
      // Also without a device: one can come later (plugged in, chosen in the menu). Until then the pipe drops what it cannot hold.
      if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
@@ -1233,7 +1527,7 @@
      SDL_ShowCursor(SDL_DISABLE);  // no pointer over the game (the title bar and the window's edge still show it)
      g_notice_text = kStartNotice;
      std::fprintf(stderr, "[menu] the quick menu: F1%s on the keyboard, hold Select then press Start (or Guide) on a controller\n",
-@@ -3020,6 +3225,17 @@
+@@ -3020,6 +3257,17 @@
  }  // namespace
  #endif
 
@@ -1251,7 +1545,7 @@
  int run_window(const std::function<int()> &emulate) {
  #ifdef _WIN32
      // The graphics start compiles the shaders: about 4 s with DXC on the test laptop (7 s without an answer from the window), 37 s with FXC
-@@ -3056,7 +3272,7 @@
+@@ -3056,7 +3304,7 @@
  #ifdef __APPLE__
          destroy_metal_view();
  #endif
@@ -1260,7 +1554,7 @@
      }
      ps2::g_options.on_vblank = [] {
          ra::tick();
-@@ -3137,6 +3353,7 @@
+@@ -3137,6 +3385,7 @@
      wheel_force::stop();
      wheel::close();
      if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
@@ -1807,7 +2101,24 @@
                  ++g_measured;
              }
          }
-@@ -5901,9 +6119,19 @@
+@@ -4933,7 +5151,16 @@
+     return slow_reads <= 20 || slow_reads % 100 == 0;
+ }
+
++struct CountWait {  // counts one wait for the card
++    std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
++    ~CountWait() {
++        ++g_card_waits;
++        g_card_wait_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from).count());
++    }
++};
++
+ void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
++    CountWait count;
+     post::drain();
+     const bool diagnose = readback_log_enabled();
+     const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+@@ -5901,9 +6128,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
 
@@ -1829,7 +2140,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -5961,6 +6189,7 @@
+@@ -5961,6 +6198,7 @@
      g_vendor_id = 0;
  #ifdef _WIN32
      g_prime_startup_uploads = false;
@@ -1837,7 +2148,7 @@
  #endif
      WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
      if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
-@@ -5969,6 +6198,7 @@
+@@ -5969,6 +6207,7 @@
          g_prime_startup_uploads = (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12) &&
                                    info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
                                    os::env("PS2_GPU_PRIME_UPLOAD") != "0";
@@ -1845,7 +2156,7 @@
  #endif
          g_gl = info.backendType == WGPUBackendType_OpenGL || info.backendType == WGPUBackendType_OpenGLES;
          g_vendor_id = info.vendorID;
-@@ -5980,12 +6210,15 @@
+@@ -5980,12 +6219,15 @@
                                                                               : "other";
          const bool software = info.adapterType == WGPUAdapterType_CPU;
  #ifdef _WIN32
@@ -1863,7 +2174,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6011,10 +6244,22 @@
+@@ -6011,10 +6253,22 @@
      limits.maxBufferSize = supported.maxBufferSize;
      WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
      dd.requiredLimits = &limits;
@@ -1887,7 +2198,7 @@
      dd.requiredFeatures = features;
      dd.uncapturedErrorCallbackInfo.callback = on_error;
      bool device_done = false;
-@@ -6319,10 +6564,11 @@
+@@ -6319,10 +6573,11 @@
  #endif
      }
  #endif
@@ -1901,7 +2212,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6330,7 +6576,7 @@
+@@ -6330,7 +6585,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -1910,7 +2221,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -6356,6 +6602,12 @@
+@@ -6356,6 +6611,12 @@
          ScaleSet stale;
          exchange_programs(stale, entry);
      }
@@ -1923,7 +2234,7 @@
 
      if (const std::string spec = os::env("PS2_GPU_PROFILE"); !spec.empty()) {
          char path[512] = {};
-@@ -6996,6 +7248,7 @@
+@@ -6996,6 +7257,7 @@
              setup_index = static_cast<std::uint32_t>(setups);
              new_setup = true;
              b.setups.insert(b.setups.end(), setup, setup + kSetupWords);
@@ -1931,7 +2242,7 @@
              b.mips.insert(b.mips.end(), cache.mip, cache.mip + kMipWords);
              if (cache.mip[0]) {
                  b.any_mip = true;
-@@ -7087,6 +7340,7 @@
+@@ -7087,6 +7349,7 @@
      }
      if (g_exact.pending_valid || g_exact.state == 1) [[unlikely]] exact_follow(rec, setup);  // it does nothing else (most shapes: a call saved)
      if (g_live && b.route == 1) [[unlikely]] hw::live_shape(cache.look, setup, rec, fresh_batch);  // the card's checks start now
@@ -1939,7 +2250,7 @@
      b.minx = std::min(b.minx, minx);
      b.miny = std::min(b.miny, miny);
      b.maxx = std::max(b.maxx, maxx);
-@@ -7101,7 +7355,13 @@
+@@ -7101,7 +7364,13 @@
  // out of the per-triangle loop and writes triangle records directly into g_batch.prims. Falls back to
  // per-triangle draw() whenever mipmaps, the centred 1:1 copies of an upscaled picture, a smooth texture above 1x that may lie on pages
  // the GS drew (kUpscaledSource; asked once per strip, for all its pages), fb/z texture overlap, a shared fb/z page, or live/trace modes are active so output is bit-for-bit identical (tests/draw_strip.cpp).
@@ -1954,7 +2265,7 @@
      if (verts < 3 || !draw_mask) return;
      const auto fallback = [&](int start) {
          for (int i = start; i <= verts - 3; ++i)
-@@ -7212,15 +7472,27 @@
+@@ -7212,15 +7481,27 @@
      std::uint32_t zpage_w, zpage_h, zcells = ~0u;
      page_size(b.zpsm, zpage_w, zpage_h);
      const int zpage_x = std::countr_zero(zpage_w), zpage_y = std::countr_zero(zpage_h);
@@ -1989,7 +2300,15 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -7725,6 +7997,15 @@
+@@ -7549,6 +7830,7 @@
+     for (PendingDownload &p : g_pending)
+         if (p.busy && p.serial == serial) target = &p;
+     if (!target) return false;
++    CountWait count;
+     const bool diagnose = readback_log_enabled();
+     const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+     wt::Scope s(wt::kWait);
+@@ -7725,6 +8007,15 @@
      if (clut.size() >= kClutEntries) wgpuQueueWriteBuffer(g_queue, g_clut, static_cast<std::uint64_t>(g_clut_slot) * kClutEntries * 4, clut.data(), kClutEntries * 4);
      if (g_live) hw::pal_state(from == to && to == 1 && vram.size() == words ? vram.data() : nullptr, vram.size());
      if (g_live) hw::live_state_loaded();  // memory is the truth: the card's pictures are dropped, nothing is written back
@@ -2005,7 +2324,7 @@
      wait_idle();
  }
 
-@@ -7739,6 +8020,15 @@
+@@ -7739,6 +8030,15 @@
      std::fprintf(stderr, "[gpu] %llu submits, dispatches:", static_cast<unsigned long long>(g_submits));
      for (int i = 0; i < kPipelines; ++i) std::fprintf(stderr, " %s %llu", kEntryPoints[i], static_cast<unsigned long long>(g_dispatches[i]));
      std::fprintf(stderr, "\n");
@@ -2021,7 +2340,7 @@
      std::fprintf(stderr, "[gpu] mipmaps: %llu setups (%llu shapes) read levels above 0, %llu setups (%llu shapes) only pick the filter per pixel\n",
                   static_cast<unsigned long long>(g_mip_setups), static_cast<unsigned long long>(g_mip_shapes), static_cast<unsigned long long>(g_filter_setups),
                   static_cast<unsigned long long>(g_filter_shapes));
-@@ -8502,15 +8792,6 @@
+@@ -8502,15 +8802,6 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
@@ -2037,7 +2356,7 @@
  #ifdef __EMSCRIPTEN__
      wgpuInstanceProcessEvents(g_instance);
  #else
-@@ -8537,13 +8818,26 @@
+@@ -8537,13 +8828,26 @@
              }
              if (c.busy && (!oldest || c.order < oldest->order)) oldest = &c;
          }
@@ -3645,15 +3964,18 @@
  #include <cstdint>
  #include <string>
  #include <vector>
-@@ -27,6 +28,7 @@
+@@ -27,6 +28,10 @@
 
  extern Mode g_current_mode;  // set by init(); read through mode() on every shape, so it is not a call
  inline Mode mode() { return g_current_mode; }
++// Waits for values that the game reads back from the card: how many and how long, since the start. For the log line of a slow second.
++inline std::atomic<std::uint32_t> g_card_waits{0};
++inline std::atomic<std::uint64_t> g_card_wait_us{0};
 +inline std::atomic<bool> g_no_card{false};  // a card was wanted and none could be used: the software renderer draws, and the window says so
  bool init(Mode m, std::uint32_t scale = 0);  // scale 0: PS2_SCALE
  // The same with real graphics chips only: false, and nothing kept open, when every API offers only a software adapter (Direct3D's WARP,
  // "Microsoft Basic Render Driver") or none. gs.cpp asks this first when another renderer is built in (it may have a real chip on Direct3D 11).
-@@ -34,7 +36,10 @@
+@@ -34,7 +39,10 @@
  // Windows: whether Direct3D 11 opens on a real graphics chip, named in `adapter` (d3d11_probe.cpp). Elsewhere false.
  bool hardware_d3d11(std::string &adapter);
  void draw(const State &s, const Vertex *v, int count);
@@ -4429,3 +4751,47 @@
 +                static_cast<unsigned long long>(holes), static_cast<unsigned long long>(differ), card ? "" : " (no card, not compared)");
 +    return lit == 0 || holes || differ;
 +}
+--- a/host/keymap.hpp
++++ b/host/keymap.hpp
+@@ -135,6 +135,10 @@
+ // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
+ void restore_default_inputs(Config &config, std::vector<int> &changed);
+ Config defaults();
++Config old_defaults();  // of the versions before the driving layout
++// For the text of a key file from an older version: when all its keys are still the old defaults, they are replaced by the new ones and true
++// comes back. Otherwise nothing changes. `base` is what a line that is missing in the file stands for.
++bool renew_defaults(std::string &text, Config &base);
+
+ // Reads the text of a key file on top of `config` (which starts as defaults()). Every problem becomes a line in `problems`; the
+ // line it is about is ignored, the rest still counts.
+--- /dev/null
++++ b/host/start_hint.hpp
+@@ -0,0 +1,28 @@
++#pragma once
++
++// How to leave the game: a full screen has no title bar, and most games never say it. The window shows this note once per start.
++namespace start_hint {
++
++inline constexpr const char *kText = "F1: menu and quit";
++inline constexpr unsigned kMilliseconds = 5000;
++inline constexpr int kPictures = 50;  // a second of pictures first: a window that has just gone to full screen may not be visible yet
++
++class Hint {
++    int pictures_ = 0;
++    bool over_ = false;
++
++public:
++    // Called for every picture. True once: show the note now. It waits while another note is up. A player who has opened the menu knows it.
++    bool due(bool wanted, bool menu_open, bool other_note) {
++        if (over_) return false;
++        if (!wanted || menu_open) {
++            over_ = true;
++            return false;
++        }
++        if (pictures_ < kPictures) ++pictures_;
++        if (pictures_ < kPictures || other_note) return false;
++        return over_ = true;
++    }
++};
++
++}  // namespace start_hint
