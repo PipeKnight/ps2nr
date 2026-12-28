@@ -72,7 +72,8 @@ jobs:
           echo "CI_NINJA=$CI_NINJA" >> "$GITHUB_ENV"
           cat > "$RUNNER_TEMP/qa-bin/ninja" <<'SH'
           #!/bin/sh
-          exec "$CI_NINJA" "$@" -j "${PS2_JOBS:-4}"
+          # Ninja passes arguments after -t to the tool (e.g. CMake's restat).
+          exec "$CI_NINJA" -j "${PS2_JOBS:-4}" "$@"
           SH
           chmod +x "$RUNNER_TEMP/qa-bin/ninja"
           export PATH="$RUNNER_TEMP/qa-bin:$PATH"
