@@ -138,7 +138,7 @@ Battle Gear 3 and Rumble Racing adapt PipeKnight's MIT
 The generator checks entry registers and subroutine keys before skipping a
 rollback copy. It counts incoming edges to keep the step limit on loops
 and their successors, and retains ps2nr's vector arithmetic and VU1 guards.
-The thirteen profiles with the updated controller ports adapt PipeKnight's
+The profiles with the updated controller ports adapt PipeKnight's
 [Wangan Midnight GPU fallback](https://github.com/PipeKnight/wangan-midnight/blob/8f391f60a6dc7c1e1140879f29a3fb4c18e47be3/patches/no-software-card.patch)
 to the hardware-only probe and multiline notifications. Enthusia and
 [Kaido](https://github.com/PipeKnight/kaido-battle-2/tree/b028623253a9da9f4d26b8b9c32acb8ef17f74ed/patches)
@@ -165,6 +165,10 @@ F1 hint waits for the twelve-second software-rendering warning to clear.
 The same MIT source supplies the Select + L3 shortcut, mixer gain and
 audio headroom controls. The gain applies to host output only, leaving
 the guest audio buffers and the original 0 dB mix unchanged.
+The [Sega Rally first-page depth probe](https://github.com/PipeKnight/sega-rally-2006/blob/f7ad338bc4dad85b668fc80528b19fd57abfe87c/patches/ps2-native-recomp-zzzzzzz-queue-depth.patch)
+uses the four pending slots and falls back to an immediate copy when
+all slots are busy. Both TOCA titles and all four Tokyo Xtreme Racer
+profiles use the same deferred VU0 flag writes as R: Racing Evolution.
 These MIT adaptations retain the original Samir Nuri and exoteric33
 credits. PipeKnight's [R: Racing Evolution arithmetic tests](https://github.com/PipeKnight/r-racing-evolution/blob/9eea9504d1ea6ca94eaa27b71bf6183737e65078/scripts/check_vu0_add.py)
 identified a VU0 overflow when the host rounds towards zero. The shared
@@ -756,3 +760,26 @@ PS2_TEX_OVERRIDES=tex_dump ./ps2run game.elf --window
 
 Set `PS2_TEX_OVERRIDES=<folder>` (or `PS2_TEX_OVERRIDE_DIR=<folder>`) to load modified `.png` files from that folder at 1x, 2x, 4x, or 8x resolution. Only files whose size or modification time differs from the `textures_index.tsv` baseline are loaded; set `PS2_TEX_HOT_RELOAD=1` to poll tracked files every 120 frames while the game runs. Screen copies and dynamic text pages are runtime snapshots that should not be edited.
 
+
+### Driving controls and diagnostics
+
+PipeKnight's MIT changes below supply the driving keys, key-file upgrades,
+startup hint and slow-frame diagnostics. The adaptations preserve ps2nr's
+controller overrides and account for queued GPU reads. Enthusia uses
+the game's driving function to distinguish pedals from menu input.
+Sega Rally, TOCA and Tokyo Xtreme Racer also use the WRC fullscreen
+guard, controller list and port tracking described above.
+
+- [enthusia-professional-racing](https://github.com/PipeKnight/enthusia-professional-racing/tree/489ef472243b90b42325027d3f62d9cd02421275/patches)
+- [initial-d-special-stage](https://github.com/PipeKnight/initial-d-special-stage/tree/cb82f93de015ffb99d00bc9ed95bdbb6bbe7a6db/patches)
+- [kaido-battle-2](https://github.com/PipeKnight/kaido-battle-2/tree/349330cc23a05031959fde9c7abdc790879a111e/patches)
+- [r-racing-evolution](https://github.com/PipeKnight/r-racing-evolution/tree/f96028ca4ecc57485f027baf92698ccb6befae8b/patches)
+- [racing-battle-c1-grand-prix](https://github.com/PipeKnight/racing-battle-c1-grand-prix/tree/e0b2f75dbf790a19d0b256f51405d5e35d77c1f0/patches)
+- [sega-rally-2006](https://github.com/PipeKnight/sega-rally-2006/tree/f7ad338bc4dad85b668fc80528b19fd57abfe87c/patches)
+- [the-fast-and-the-furious](https://github.com/PipeKnight/the-fast-and-the-furious/tree/cfc112ac284dc588fd1706cc5ee6816ebfc098f1/patches)
+- [toca-race-driver-2](https://github.com/PipeKnight/toca-race-driver-2/tree/769b503b8e75446a09022f046d5c9ab0bd6345bb/patches)
+- [toca-race-driver-3](https://github.com/PipeKnight/toca-race-driver-3/tree/80e5d5bfd2be623f52a8d198ddad70bffca20712/patches)
+- [tokyo-xtreme-racer-3](https://github.com/PipeKnight/tokyo-xtreme-racer-3/tree/c615b21645566dc2364e22a8d4dbf31ab3232d6d/patches)
+- [tokyo-xtreme-racer-drift](https://github.com/PipeKnight/tokyo-xtreme-racer-drift/tree/1f1b1ed031112e5fb806d16a0d502f7f6c0bfe97/patches)
+- [tokyo-xtreme-racer-drift-2](https://github.com/PipeKnight/tokyo-xtreme-racer-drift-2/tree/f7b7435feb474be7bdd564ea28fc560a0b1a4481/patches)
+- [tokyo-xtreme-racer-zero](https://github.com/PipeKnight/tokyo-xtreme-racer-zero/tree/a087738eb977e9615a824e308d4d9a64e9e9ca24/patches)
