@@ -687,10 +687,23 @@
  }
 
  int test_wheel() {
-@@ -345,6 +363,30 @@
-     button(0, SDL_CONTROLLER_BUTTON_GUIDE, true);
+@@ -339,12 +357,41 @@
+     // until it is closed, and pressing Guide again closes it
+     check(buttons(poll_state(0)) == 0, "Guide/Xbox/PS button: no PS2 button (it has none; it opens the quick menu)");
      button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);
-
+-    button(0, SDL_CONTROLLER_BUTTON_A, true);
++    // Cross would select Resume. Test suppression without activating a menu command.
++    button(0, SDL_CONTROLLER_BUTTON_X, true);
+     check(buttons(poll_state(0)) == 0, "quick menu open: the game gets no button");
+-    button(0, SDL_CONTROLLER_BUTTON_A, false);
+-    button(0, SDL_CONTROLLER_BUTTON_GUIDE, true);
+-    button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);
+-
++    button(0, SDL_CONTROLLER_BUTTON_X, false);
++    // SDL can merge rapid Guide presses. Circle leaves the root menu.
++    button(0, SDL_CONTROLLER_BUTTON_B, true);
++    button(0, SDL_CONTROLLER_BUTTON_B, false);
++
 +    {
 +        const auto tap = [](SDL_GameControllerButton b) { button(0, b, true); button(0, b, false); };
 +        button(0, SDL_CONTROLLER_BUTTON_BACK, true);
@@ -705,7 +718,10 @@
 +        tap(SDL_CONTROLLER_BUTTON_DPAD_LEFT);
 +        check(ps2::mix::headroom_db.load() == 12, "headroom wraps backwards");
 +        tap(SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
-+        tap(SDL_CONTROLLER_BUTTON_GUIDE);
++        tap(SDL_CONTROLLER_BUTTON_START);
++        button(0, SDL_CONTROLLER_BUTTON_X, true);
++        check(buttons(poll_state(0)) == (1u << 15), "Start closes enhanced settings and restores game input");
++        button(0, SDL_CONTROLLER_BUTTON_X, false);
 +        const std::string prior = "mix_headroom_db = 3\n# player comment\n";
 +        const auto text = keymap::with_headroom(prior, 12);
 +        auto config = keymap::defaults();
@@ -718,7 +734,7 @@
      const char *profile = SDL_getenv("PS2_PAD_PROFILE");
      const bool racing = profile && std::string(profile) == "racing-triggers";
      std::printf("triggers with pressure (%s layout)\n", racing ? "racing" : "classic");
-@@ -523,10 +565,16 @@
+@@ -523,10 +570,16 @@
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
 
          key(SDL_SCANCODE_SPACE, true);
@@ -737,7 +753,7 @@
 
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -543,15 +591,15 @@
+@@ -543,15 +596,15 @@
 
          keys_page(0);
          press({kRight, kGuide});
@@ -757,7 +773,7 @@
 
          // two controllers of the same model
          unplug(0);
-@@ -704,6 +752,7 @@
+@@ -704,6 +757,7 @@
 
      unplug(0);
      pump();

@@ -165,6 +165,9 @@ F1 hint waits for the twelve-second software-rendering warning to clear.
 The same MIT source supplies the Select + L3 shortcut, mixer gain and
 audio headroom controls. The gain applies to host output only, leaving
 the guest audio buffers and the original 0 dB mix unchanged.
+Auto Modellista's controller test adapts PipeKnight's MIT
+[Tokyo Xtreme Racer 3 menu test](https://github.com/PipeKnight/tokyo-xtreme-racer-3/blob/c615b21645566dc2364e22a8d4dbf31ab3232d6d/patches/ps2-native-recomp-wheel2-menu-test.patch).
+It exits enhanced settings with Start and checks that Square reaches the game.
 These MIT adaptations retain the original Samir Nuri and exoteric33
 credits. PipeKnight's [R: Racing Evolution arithmetic tests](https://github.com/PipeKnight/r-racing-evolution/blob/9eea9504d1ea6ca94eaa27b71bf6183737e65078/scripts/check_vu0_add.py)
 identified a VU0 overflow when the host rounds towards zero. The shared
