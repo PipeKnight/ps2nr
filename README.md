@@ -144,7 +144,12 @@ to the hardware-only probe and multiline notifications. Enthusia and
 [Kaido](https://github.com/PipeKnight/kaido-battle-2/tree/b028623253a9da9f4d26b8b9c32acb8ef17f74ed/patches)
 log graphics waits during slow seconds. [Wangan Midnight](https://github.com/PipeKnight/wangan-midnight/tree/b0cf188b2efd5aaed039ba75601552f397515204/patches)
 also logs these waits and adapts its driving keys and startup hint to
-ps2nr's controller mappings and notifications. The WRC profiles adapt the
+ps2nr's controller mappings and notifications. The Wangan profile adapts
+PipeKnight's [disc type patch](https://github.com/PipeKnight/wangan-midnight/blob/c242b92b17934cf198d92e3faae83198b54d4d9f/patches/disc-type.patch)
+to both the IOP import and the EE drive service. Both report a PS2 CD for
+`PS2_DISC_TYPE=cd` and a DVD otherwise. The `ps2cdvdreadytest` and
+`ps2cdvdstreamstattest` targets check these responses without a disc.
+The WRC profiles adapt the
 [driving keys and camera tests](https://github.com/PipeKnight/wrc-3/tree/99dc0ded489b85e86b4c5f63f0896c301542ea81/patches)
 to ps2nr's controller bindings. The [WRC 3](https://github.com/PipeKnight/wrc-3/tree/8f9b89cc64e25880049fd7b22a2b50d60d7a93ef/patches)
 and [WRC 4](https://github.com/PipeKnight/wrc-4/tree/0ae046b530e9b896e84c5c99fd3b5da9125e09c3/patches)

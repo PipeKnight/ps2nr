@@ -3133,6 +3133,12 @@
  void drop_current();                // the running thread has ended: nothing of it is kept at the next thread switch
  void ready(Thread &t);
  void block(Cpu &c, WaitKind kind, int id);
+@@ -136,4 +137,5 @@
+ void install_cdvdfsv();
+ void install_cdvd();
++std::uint32_t cd_disk_type();
+ std::uint32_t cd_status();
+ std::uint64_t cd_ee_seek_cycles(std::uint32_t lsn, std::uint32_t sectors);  // PS2_CD_SEEK_MS for a read of the EE (cdvdfsv.cpp), 0 without it
 --- a/runtime/src/iop/libs.cpp
 +++ b/runtime/src/iop/libs.cpp
 @@ -541,23 +541,8 @@
@@ -4355,3 +4361,103 @@
 +};
 +
 +}  // namespace start_hint
+--- a/runtime/src/iop/cdvd.cpp
++++ b/runtime/src/iop/cdvd.cpp
+@@ -10,4 +10,5 @@
+ #include <cstdio>
+ #include <cstdlib>
++#include <cstring>
+ #include <ctime>
+ #include <map>
+@@ -323,5 +324,5 @@
+         block(c, kWaitHle, 0);
+     });
+-    def("cdvdman", 12, "sceCdGetDiskType", [](Cpu &c) { c.r[2] = 0x14; });
++    def("cdvdman", 12, "sceCdGetDiskType", [](Cpu &c) { c.r[2] = cd_disk_type(); });
+     // #13 sceCdDiskReady(mode) (ps2sdk cdvdman.c, AFL-2.0): mode 1 (and any mode but 0 and 8) does not wait and answers SCECdNotReady (6)
+     // while the drive is busy with an N-command (sceCdRead, sceCdSeek, sceCdStandby, sceCdStop, sceCdPause) and SCECdComplete (2) when it is idle; mode 0 waits until the
+@@ -512,4 +513,10 @@
+ }
+
++// Both the IOP import and the EE S command see the same drive.
++std::uint32_t cd_disk_type() {
++    const char *type = std::getenv("PS2_DISC_TYPE");
++    return type && std::strcmp(type, "cd") == 0 ? 0x12u : 0x14u;
++}
++
+ std::uint32_t cd_status() {
+     // Only reads keep these N commands outstanding. An open stream can sit full between transfers.
+--- a/runtime/src/iop/cdvdfsv.cpp
++++ b/runtime/src/iop/cdvdfsv.cpp
+@@ -132,5 +132,5 @@
+             break;
+         }
+-        case 0x03: set_ee32(ret, 0x14); break;
++        case 0x03: set_ee32(ret, cd_disk_type()); break;
+         case 0x04: set_ee32(ret, 0); break;
+         // sceCdTrayReq(mode, &traychk): EE sends `mode` at args+0 (SCECdTrayCheck = 2) and receives {result, traychk}.
+--- a/tests/cdvd_ready.cpp
++++ b/tests/cdvd_ready.cpp
+@@ -9,4 +9,5 @@
+
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <vector>
+@@ -23,5 +24,5 @@
+
+ // Image offsets (the image sits at file 0x100): the import table of cdvdman, then the guest code.
+-constexpr std::uint32_t kRead = 0x14, kSeek = 0x1C, kSync = 0x24, kReady = 0x2C, kCallback = 0x34;
++constexpr std::uint32_t kRead = 0x14, kSeek = 0x1C, kSync = 0x24, kReady = 0x2C, kCallback = 0x34, kDiskType = 0x3C;
+ constexpr std::uint32_t kCbCode = 0x100, kReadyThread = 0x180, kSyncThread = 0x1C0, kSpin = 0x240;
+ constexpr std::uint32_t kStack = 0x18400, kMode = 0x18100, kBuffer = 0x19000;
+@@ -38,6 +39,6 @@
+     put(0x100, 0x41E00000u); put(0x108, 0x101u);
+     std::memcpy(elf.data() + 0x10C, "cdvdman", 7);
+-    const unsigned functions[] = {6, 7, 11, 13, 37};
+-    for (std::size_t i = 0; i < 5; ++i) {
++    const unsigned functions[] = {6, 7, 11, 13, 37, 12};
++    for (std::size_t i = 0; i < sizeof functions / sizeof functions[0]; ++i) {
+         put(0x114 + i * 8, 0x03E00008u);
+         put(0x118 + i * 8, 0x24000000u | functions[i]);
+@@ -133,6 +134,16 @@
+     g_base = kernel::modules().at(id).base;
+     iop::run(8192);
+-    for (std::uint32_t at : {kRead, kSeek, kSync, kReady, kCallback})
++    for (std::uint32_t at : {kRead, kSeek, kSync, kReady, kCallback, kDiskType})
+         check_eq(iop::ram32(g_base + at) >> 26 == iop::kHleOpcode, 1, "the imports link to HLE");
++    for (const char *type : {"dvd", "cd", "custom", ""}) {
++#ifdef _WIN32
++        _putenv_s("PS2_DISC_TYPE", type);
++#else
++        if (*type) setenv("PS2_DISC_TYPE", type, 1);
++        else unsetenv("PS2_DISC_TYPE");
++#endif
++        const unsigned expected = std::strcmp(type, "cd") == 0 ? 0x12u : 0x14u;
++        check_eq(call(kDiskType), expected, "cdvdman disk type");
++    }
+     g_s = kernel::alloc(0x100);
+     clear_words();
+--- a/tests/cdvd_stream_stat.cpp
++++ b/tests/cdvd_stream_stat.cpp
+@@ -11,4 +11,5 @@
+
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+
+@@ -48,4 +49,14 @@
+ int main() {
+     iop::reset();
++    for (const char *type : {"dvd", "cd", "custom", ""}) {
++#ifdef _WIN32
++        _putenv_s("PS2_DISC_TYPE", type);
++#else
++        if (*type) setenv("PS2_DISC_TYPE", type, 1);
++        else unsetenv("PS2_DISC_TYPE");
++#endif
++        const unsigned expected = std::strcmp(type, "cd") == 0 ? 0x12u : 0x14u;
++        check(call(0x80000593u, 3, 0, 0, 0, 0) == expected, "EE disk type");
++    }
+     check(stream_call(0, 0, 0, 6) == 0, "no stream yet: the buffer holds nothing");
+     check(stream_call(80, 8, 0x100000, 5) == 1, "sceCdStInit (80 sectors in 8 banks) answers 1");
