@@ -777,6 +777,37 @@
              pump();
          };
          const auto keys_page = [&](int down) {  // Guide, up over Quit to Change keys, and `down` lines into the page
+@@ -523,9 +996,9 @@
+         constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
+
+-        key(SDL_SCANCODE_SPACE, true);
++        key(SDL_SCANCODE_RETURN, true);
+         button(0, kB, true);
+-        check(buttons(poll_state(0)) == (cross | circle), "default mode: Space and B of the controller together (%04X)", buttons(poll_state(0)));
++        check(buttons(poll_state(0)) == (cross | circle), "default mode: Enter and B of the controller together (%04X)", buttons(poll_state(0)));
+         button(0, kB, false);
+-        key(SDL_SCANCODE_SPACE, false);
++        key(SDL_SCANCODE_RETURN, false);
+
+         keys_page(1 + keymap::Cross);
+@@ -544,13 +1017,13 @@
+         keys_page(0);
+         press({kRight, kGuide});
+-        key(SDL_SCANCODE_SPACE, true);
++        key(SDL_SCANCODE_RETURN, true);
+         check(buttons(poll_state(0)) == 0, "Controller mode: the keyboard stays out");
+-        key(SDL_SCANCODE_SPACE, false);
++        key(SDL_SCANCODE_RETURN, false);
+         check(seen(0, kA, 0) == cross, "Controller mode: the controller plays");
+         keys_page(0);
+         press({kRight, kGuide});
+-        key(SDL_SCANCODE_SPACE, true);
++        key(SDL_SCANCODE_RETURN, true);
+         check(buttons(poll_state(0)) == cross, "one step on is the first mode again: there are two");
+-        key(SDL_SCANCODE_SPACE, false);
++        key(SDL_SCANCODE_RETURN, false);
+
+         // two controllers of the same model
 @@ -704,6 +1177,17 @@
 
      unplug(0);
