@@ -159,6 +159,12 @@ read and explicit fences on renderer and save-state changes. Its
 [driving keys, startup hint and wait diagnostics](https://github.com/PipeKnight/rumble-racing/tree/c038d42069111b4dce844200371cad0d288ea141/patches)
 retain right-stick acceleration and braking, left-stick control in the air
 and gamepad mappings. Wait times include both deferred depth views.
+The [Auto Modellista 1.0.0 startup changes](https://github.com/PipeKnight/auto-modellista/tree/f5b7586e1efdff8149e8b1ea570eb02559d2ede1)
+use ps2nr's multiline notices and hardware-only probe. The five-second
+F1 hint waits for the twelve-second software-rendering warning to clear.
+The same MIT source supplies the Select + L3 shortcut, mixer gain and
+audio headroom controls. The gain applies to host output only, leaving
+the guest audio buffers and the original 0 dB mix unchanged.
 These MIT adaptations retain the original Samir Nuri and exoteric33
 credits. PipeKnight's [R: Racing Evolution arithmetic tests](https://github.com/PipeKnight/r-racing-evolution/blob/9eea9504d1ea6ca94eaa27b71bf6183737e65078/scripts/check_vu0_add.py)
 identified a VU0 overflow when the host rounds towards zero. The shared
