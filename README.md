@@ -144,7 +144,15 @@ to the hardware-only probe and multiline notifications. Enthusia and
 [Kaido](https://github.com/PipeKnight/kaido-battle-2/tree/b028623253a9da9f4d26b8b9c32acb8ef17f74ed/patches)
 log graphics waits during slow seconds. [Wangan Midnight](https://github.com/PipeKnight/wangan-midnight/tree/b0cf188b2efd5aaed039ba75601552f397515204/patches)
 also logs these waits and adapts its driving keys and startup hint to
-ps2nr's controller mappings and notifications. The Wangan profile adapts
+ps2nr's controller mappings and notifications. Wangan Midnight uses the same borderless X11 fallback and window geometry
+test as WRC Rally Evolved, matching PipeKnight's MIT
+[fullscreen patch](https://github.com/PipeKnight/wangan-midnight/blob/60b8bfeabba92331b7d6ba0f4b6f3e523c9ee713/patches/fullscreen-guard.patch).
+[Initial D's launcher](https://github.com/PipeKnight/initial-d-special-stage/blob/5f1fe0ee00640c57deba2ae617a0f25c9f2bf42e/tools/desktop.py)
+uses the WRC dispatch fallback for programs with incomplete entry lists.
+On hosts using synchronous EE compilation, a repeated miss can switch that
+entry to the interpreter when `PS2_EE_LIVE_REPEATED_INTERPRET=1`.
+
+The Wangan profile adapts
 PipeKnight's [disc type patch](https://github.com/PipeKnight/wangan-midnight/blob/c242b92b17934cf198d92e3faae83198b54d4d9f/patches/disc-type.patch)
 to both the IOP import and the EE drive service. Both report a PS2 CD for
 `PS2_DISC_TYPE=cd` and a DVD otherwise. The `ps2cdvdreadytest` and
