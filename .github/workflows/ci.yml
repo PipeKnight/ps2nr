@@ -66,15 +66,50 @@ jobs:
       - name: Tools (scripts/setup.sh)
         run: |
           bash --version | head -n 1
+          # setup.sh, port.sh and ps2tools.py also run Ninja directly.
+          mkdir -p "$RUNNER_TEMP/qa-bin"
+          export CI_NINJA="$(command -v ninja)"
+          echo "CI_NINJA=$CI_NINJA" >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/qa-bin/ninja" <<'SH'
+          #!/bin/sh
+          exec "$CI_NINJA" "$@" -j "${PS2_JOBS:-4}"
+          SH
+          chmod +x "$RUNNER_TEMP/qa-bin/ninja"
+          export PATH="$RUNNER_TEMP/qa-bin:$PATH"
+          echo "$RUNNER_TEMP/qa-bin" >> "$GITHUB_PATH"
           bash scripts/setup.sh --native-only
+
+      - name: Export each game SDK from this revision
+        if: runner.os == 'Linux'
+        run: |
+          python3 -B - <<'PY'
+          import os, subprocess, zipfile
+          from pathlib import Path
+          from scripts.export_backend import export, achievement_identity
+          rev = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          profiles = sorted(Path("profiles").glob("*.diff"))
+          assert profiles
+          out = Path(os.environ["RUNNER_TEMP"]) / "sdk.zip"
+          for profile in profiles:
+              game = profile.stem
+              print(game, export(game, rev, out), flush=True)
+              with zipfile.ZipFile(out) as z:
+                  prefix = "ps2-native-recomp-" + rev + "/"
+                  assert z.read(prefix + "PIPEKNIGHT").decode().splitlines() == [game, rev]
+                  assert z.read(prefix + "host/ra_game.hpp") == achievement_identity(game)
+                  for name in ("LICENSE", "runtime/src/ipu/NOTICE"):
+                      assert z.read(prefix + name) == Path(name).read_bytes()
+                  assert not any(n.startswith(prefix + "profiles/") for n in z.namelist())
+          out.unlink()
+          PY
 
       - name: Runtime and test programs
         run: |
           ROOT="$PWD"
           . scripts/cxx.sh
           cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release "${cxx_flags[@]}"
-          ninja -C build/ci ps2runtime vujit_dump ps2thbasetest ps2sifcmdtest ps2sifbindtest ps2savetest ps2discinputtest ps2iopboundstest ps2romdirtest ps2cardfilestest chdunpack
-          ninja -C build/ci ps2vifreadbacktest ps2vuregtest ps2gscopytest ps2clutcpsmtest ps2eeliveflattest ps2eeliveweaktest ps2eeliverelinktest ps2eelivereuse2test ps2bilinearcuttest
+          ninja -j 4 -C build/ci ps2runtime vujit_dump ps2thbasetest ps2sifcmdtest ps2sifbindtest ps2savetest ps2discinputtest ps2iopboundstest ps2romdirtest ps2cardfilestest chdunpack
+          ninja -j 4 -C build/ci ps2vifreadbacktest ps2vuregtest ps2gscopytest ps2clutcpsmtest ps2eeliveflattest ps2eeliveweaktest ps2eeliverelinktest ps2eelivereuse2test ps2bilinearcuttest
           ccache -s | head -n 5 || true
           echo "CXX_BIN=$cxx_bin" >> "$GITHUB_ENV"
 
@@ -108,6 +143,9 @@ jobs:
           python3 tests/fpu_half_damage.py "$CXX_BIN"
           python3 scripts/test_vu_codegen.py "$CXX_BIN"
           CXX="$CXX_BIN" python3 scripts/test_vu0_codegen.py
+          CXX="$CXX_BIN" python3 tests/vu0_rounding.py .
+          ninja -j 4 -C build/ci ps2vu0inlinetest
+          build/ci/ps2vu0inlinetest
           python3 tests/vu_slot_target.py "$CXX_BIN"
           python3 tests/vurecomp_incremental.py --vurecomp build/tools/vurecomp
           python3 tests/vurecomp_ovlytab.py --vurecomp build/tools/vurecomp
@@ -121,7 +159,7 @@ jobs:
         timeout-minutes: 20
         run: |
           live="ps2eeliveupgradetest ps2eelivelisttest ps2eelivereusetest ps2eelivereuse2test ps2eeliveimagetest ps2eeliverelinktest ps2eeliveflattest"
-          ninja -C build/ci $live
+          ninja -j 4 -C build/ci $live
           failed=0
           for t in $live; do
             echo "== $t"
@@ -136,14 +174,14 @@ jobs:
         if: runner.os == 'macOS'
         env:
           GITHUB_TOKEN: ${{ github.token }}   # the test listing comes from GitHub's API, which limits anonymous requests
-        run: python3 scripts/autotests.py --jobs 1 --timeout 900 cpu/ee/alu
+        run: PS2_JOBS=4 python3 scripts/autotests.py --jobs 1 --timeout 900 cpu/ee/alu
 
       - name: Free test programs (ps2autotests), all on Linux
         if: runner.os == 'Linux'
         timeout-minutes: 25
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/autotests.py --jobs 4 --timeout 900
+        run: PS2_JOBS=1 python3 scripts/autotests.py --jobs 4 --timeout 900
 
       - name: Keep the logs of a failed run
         if: failure()
@@ -182,7 +220,7 @@ jobs:
           ROOT="$PWD"
           . scripts/cxx.sh
           cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2_GS_PCSX2=ON "${cxx_flags[@]}"
-          ninja -C build/ci ps2pcsx2gstest ps2pcsx2listtest ps2pcsx2losslogtest
+          ninja -j 4 -C build/ci ps2pcsx2gstest ps2pcsx2listtest ps2pcsx2losslogtest
 
       - name: Tests without a graphics card
         run: |
@@ -225,4 +263,4 @@ jobs:
           source tools/emsdk/emsdk_env.sh
           emcc --version | head -n 1
           emcmake cmake -S . -B build/web-ci -G Ninja -DCMAKE_BUILD_TYPE=Release
-          ninja -C build/web-ci ps2runtime
+          ninja -j 4 -C build/web-ci ps2runtime

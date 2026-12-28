@@ -3,12 +3,12 @@
 @@ -2,6 +2,7 @@
  #include "big_stack_thread.hpp"
  #include "stick_map.hpp"
- 
+
 +#include "ps2/wide.hpp"
  #include "ps2/system.hpp"
- 
+
  #ifdef _WIN32
-@@ -2023,6 +2024,8 @@
+@@ -2036,6 +2037,8 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
@@ -17,20 +17,67 @@
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2095,6 +2098,12 @@
-         SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w) * (tex_wide ? 9 : 3) / (tex_wide ? 16 : 4));
+@@ -2097,6 +2100,14 @@
+         std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
+ }
+
++// Full hitch tracing forces synchronous GPU submission. Time SDL separately.
++static double sdl_timing_limit() {
++    static const double limit = ps2::os::env("PS2_SDL_TIMING") == "1" && !std::getenv("PS2_HITCH_LOG")
++        ? 250.0 : ps2::hitch::threshold_ms();
++    return limit;
++}
++
++
+ void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
+     static bool tex_wide = false;
+     if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
+@@ -2109,11 +2120,28 @@
          g_tex_w = w;
          g_tex_h = h;
-+    }
+     }
 +    if (ps2::wide::enabled()) {
 +        int lw, lh;
 +        SDL_RenderGetLogicalSize(g_renderer, &lw, &lh);
 +        const int height = static_cast<int>(w / ps2::wide::aspect(false) + 0.5f);
 +        if (lw != static_cast<int>(w) || lh != height) SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), height);
-     }
++    }
++    const double limit = sdl_timing_limit();
++    const auto upload = limit > 0 ? ps2::hitch::now_ns() : 0;
      SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
++    const auto draw = limit > 0 ? ps2::hitch::now_ns() : 0;
      SDL_RenderClear(g_renderer);
-@@ -2808,6 +2817,7 @@
+     SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
+     draw_menu_sdl();
++    const auto flip = limit > 0 ? ps2::hitch::now_ns() : 0;
+     SDL_RenderPresent(g_renderer);
++    if (limit > 0) {
++        const auto end = ps2::hitch::now_ns();
++        if (double(end - upload) / 1e6 >= limit)
++            std::fprintf(stderr, "[hitch] SDL upload %.1f ms, draw %.1f ms, present %.1f ms, window flags 0x%x\n",
++                         double(draw - upload) / 1e6, double(flip - draw) / 1e6, double(end - flip) / 1e6,
++                         unsigned(SDL_GetWindowFlags(g_window)));
++    }
+ }
+
+ void present() {
+@@ -2122,7 +2150,14 @@
+         return;
+     }
+     std::uint32_t w = 0, h = 0;
+-    if (ps2::display_frame(g_pixels, w, h)) show_pixels(g_pixels.data(), w, h);
++    const double limit = sdl_timing_limit();
++    const auto start = limit > 0 ? ps2::hitch::now_ns() : 0;
++    const bool changed = ps2::display_frame(g_pixels, w, h);
++    if (limit > 0) {
++        const double ms = double(ps2::hitch::now_ns() - start) / 1e6;
++        if (ms >= limit) std::fprintf(stderr, "[hitch] SDL frame readback %.1f ms\n", ms);
++    }
++    if (changed) show_pixels(g_pixels.data(), w, h);
+ }
+
+ double audio_seconds() { return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency()); }
+@@ -2840,6 +2875,7 @@
      if (g_window) {
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
@@ -186,7 +233,43 @@
  #include "gpu.hpp"
  #include "hwdraw.hpp"
  #include "overlay.hpp"
-@@ -4543,14 +4544,14 @@
+@@ -1204,6 +1205,16 @@
+ // (and float rounding for triangles). Whole texture when it cannot be said: lines/points, region repeat, mixed/zero Q, non-finite/huge coords,
+ // or upscaled triangles (at g_scale > 1, clamped sub-pixel samples on upright rectangle halves can evaluate slightly outside the triangle's
+ // three corners, which on a minified large texture can exceed the fixed 2-texel margin).
++// An anisotropic footprint can extend beyond the vertex UV bounds.
++bool road_footprint(const std::uint32_t *setup) {
++    static const auto af = os::env("PS2_ROAD_AF");
++    const bool leaves = setup[14] == PSMT4 && (setup[15] == 0x707u || setup[15] == 0x808u) &&
++                        (setup[0] & (4u | 32u | 64u)) == (4u | 64u) &&
++                        (setup[7] & 7u) == 6u && setup[8] == 64u;
++    return (leaves || af == "2" || af == "4") && (setup[0] & (2u | 16u)) == 2u &&
++           setup[12] != setup[1] && (setup[15] & 0xFFu) >= 5u && (setup[15] >> 8) >= 5u;
++}
++
+ bool read_rect(const std::uint32_t *rec, const std::uint32_t *setup, int &u0, int &v0, int &u1, int &v1) {
+     const int tw = tex_axis_extent((setup[7] >> 24) & 3u, setup[15] & 0xFFu, setup[18]);
+     const int th = tex_axis_extent((setup[7] >> 26) & 3u, setup[15] >> 8, setup[19]);
+@@ -1211,7 +1222,7 @@
+     u1 = tw - 1;
+     v1 = th - 1;
+     const std::uint32_t kind = rec[1] & kKindMask;
+-    if (kind == 0u) return g_scale == 1u && triangle_read_rect(rec, setup, u0, v0, u1, v1);
++    if (kind == 0u) return !road_footprint(setup) && g_scale == 1u && triangle_read_rect(rec, setup, u0, v0, u1, v1);
+     if (kind != 1u || !(setup[0] & 16u)) return false;
+     // Wrap mode 3 (region repeat) reads (u & MINU) | MAXU, which need not lie between the corners of the sprite: no rectangle (repeat_range works out its words instead).
+     if (region_repeat(setup)) return false;
+@@ -3635,7 +3646,8 @@
+
+ // An older PS2_GS_SHADER can read the other side of a level transition. Keep every level for those experiments.
+ void shader_mip_span(const std::uint32_t *mip, const std::uint32_t *rec, std::uint32_t top, std::uint32_t &lo, std::uint32_t &hi) {
+-    if (g_shader_lod_steps) return mip_span(mip, rec, g_scale, lo, hi);
++    static const auto filter = os::env("PS2_MIP_FILTER");
++    if (g_shader_lod_steps && filter != "base" && filter != "blend") return mip_span(mip, rec, g_scale, lo, hi);
+     lo = 0;
+     hi = top;
+ }
+@@ -4522,14 +4534,14 @@
      rd.timestampWrites = timestamps;
      WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
      const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
@@ -203,10 +286,51 @@
          last_w = w;
          last_h = h;
          last_aspect = aspect;
-@@ -7634,6 +7635,44 @@
+@@ -5542,6 +5554,7 @@
+ bool texel_rect(const std::uint32_t *setup, const Vertex *v, int count, std::uint32_t prim, bool fst, int rect[4]) {
+     const int tw = 1 << (setup[15] & 0xFFu), th = 1 << (setup[15] >> 8);
+     float u0, v0, u1, v1;
++    if (prim >= 3 && prim <= 5 && road_footprint(setup)) return false;
+     if (!texel_extent(setup, v, count, prim, fst, u0, v0, u1, v1)) return false;
+     const auto axis = [](std::uint32_t mode, float lo, float hi, int size, std::uint32_t clamp, int &a, int &b) {
+         if (!(lo >= -1e8f && hi <= 1e8f)) return false;
+@@ -6525,6 +6538,14 @@
+     // a shader loaded with PS2_GS_SHADER may lack the later constants; TILE, EXPLICIT_FMA, SHARP, EDGE_CLAMP and HAS_MIP are listed only when it declares them
+     const bool has_tile = shader_text.empty() || shader_text.find("override TILE") != std::string::npos;
+     const bool has_fma = shader_text.empty() || shader_text.find("override EXPLICIT_FMA") != std::string::npos;
++    const auto af = os::env("PS2_ROAD_AF");
++    const unsigned taps = af == "4" ? 4u : af == "2" ? 2u : 0u;
++    const auto filter = os::env("PS2_MIP_FILTER");
++    const unsigned mip_mode = filter == "base" ? 1u : filter == "blend" ? 2u : 0u;
++    const bool road_options = shader_text.empty() || (shader_text.find("override AF_TAPS") != std::string::npos &&
++        shader_text.find("override MIP_MODE") != std::string::npos);
++    if (road_options && (taps || mip_mode))
++        std::fprintf(stderr, "[gpu] perspective filter %u taps, mip mode %u\n", taps, mip_mode);
+     const bool has_mip = shader_text.empty() || shader_text.find("override HAS_MIP") != std::string::npos;
+     const bool has_sharp = shader_text.empty() || shader_text.find("override SHARP") != std::string::npos;
+     const bool has_edges = shader_text.empty() || shader_text.find("override EDGE_CLAMP") != std::string::npos;
+@@ -6554,7 +6575,7 @@
+         cd.compute.module = module;
+         cd.compute.entryPoint = view(kEntryPoints[entry]);
+         // a shader loaded with PS2_GS_SHADER may lack the later constants; each is listed only when the shader declares it
+-        WGPUConstantEntry constants[9];
++        WGPUConstantEntry constants[11];
+         std::size_t count = 0;
+         const auto set = [&](bool declared, const char *key, double value) {
+             if (!declared) return;
+@@ -6569,6 +6590,8 @@
+         set(has_sharp, "SHARP", static_cast<double>(sharp));
+         set(has_edges, "EDGE_CLAMP", edges ? 1.0 : 0.0);
+         set(has_mip, "HAS_MIP", mip ? 1.0 : 0.0);
++        set(road_options && entry == kRaster, "AF_TAPS", static_cast<double>(taps));
++        set(road_options && entry == kRaster, "MIP_MODE", static_cast<double>(mip_mode));
+         set(has_strips, "STRIPS", strips && !g_split ? 1.0 : 0.0);  // (the plain programs get false and TILE rows)
+         set(has_split, "SPLIT", strips && g_split ? 1.0 : 0.0);       // the strip programs of split tiles (PS2_GPU_STRIPS=2)
+         set(has_strips, "ROWS", strips ? 2.0 : static_cast<double>(tile));
+@@ -7782,6 +7805,44 @@
      }
  }
- 
+
 +#ifdef _WIN32
 +// First presentation can block on desktop composition and driver setup.
 +// Pay that cost before the guest clock and sound start. Never submit guest
@@ -248,7 +372,7 @@
  bool attach_surface(const SurfaceTarget &target) {
      if (g_mode != Mode::primary || !g_device) return false;
      post::drain();
-@@ -7798,6 +7837,7 @@
+@@ -7946,6 +8007,7 @@
      g_blit_group = wgpuDeviceCreateBindGroup(g_device, &bd);
  #ifdef _WIN32
      if (g_blit && g_blit_group) prime_startup_uploads();
@@ -256,7 +380,7 @@
  #endif
      return g_blit != nullptr;
  }
-@@ -8022,7 +8062,7 @@
+@@ -8148,7 +8210,7 @@
          const std::uint32_t param = display_params(g_last_src, current);
          push_display(g_last_src, current, param);
          const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -265,7 +389,7 @@
          const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
          const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
          wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
-@@ -8123,7 +8163,7 @@
+@@ -8250,7 +8312,7 @@
      const std::uint32_t param = display_params(src, current);
      push_display(src, current, param);
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -274,7 +398,7 @@
      const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
      const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
      post::drain();  // the last picture is presented before this one's acquire
-@@ -8333,7 +8373,7 @@
+@@ -8460,7 +8522,7 @@
      // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
      // window's size, the picture look and the Deinterlace choice of now
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -285,7 +409,184 @@
      wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
 --- a/runtime/src/gs/gpu/gs.wgsl
 +++ b/runtime/src/gs/gpu/gs.wgsl
-@@ -1667,7 +1667,14 @@
+@@ -29,6 +29,8 @@
+ // the host builds the draw program twice: HAS_MIP = false (plain, the one every draw without mipmap words uses, built at start) and
+ // HAS_MIP = true (built in the background, used by the batches that carry a mipmap table). With false every use below folds away.
+ override HAS_MIP: bool = false;
++override AF_TAPS: u32 = 0u;
++override MIP_MODE: u32 = 0u;
+
+ // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
+ // Microsoft's DXC another, which moved a colour or a texel position by the last bit on a few pixels (docs/speed.md, section DXC).
+@@ -1065,10 +1067,11 @@
+     let linear = select(0u, 1u, mmin >= 4u);
+     let mxl = (s.mip >> 1u) & 7u;
+     let capped = min(u32(lod), 16u * mxl);
+-    if ((mmin & 1u) == 0u) {
++    if (MIP_MODE == 1u) { return Pick(0u, 0u, linear); }
++    if (MIP_MODE != 2u && (mmin & 1u) == 0u) {
+         return Pick((capped + 8u) >> 4u, 0u, linear);
+     }
+-    return Pick(capped >> 4u, capped & 15u, linear);
++    return Pick(capped >> 4u, capped & 15u, select(linear, 1u, MIP_MODE == 2u));
+ }
+
+ fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
+@@ -1220,7 +1223,67 @@
+     return true;
+ }
+
+-fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
++// Drift 2's fogged PSMT4 cutouts have no mip chain. Restrict the
++// footprint to the square, depth-writing foliage pass, excluding rail atlases.
++fn canopy(s: Setup) -> bool {
++    return !self_tex && !upscaled_source && s.tbp != s.fbp && !mip_levels(s) &&
++        (s.dec == 0xFFFFFFFFu || ((s.dec >> 28u) & 7u) == 0u) && s.tpsm == PSMT4 && s.tw == s.th && (s.tw == 7u || s.tw == 8u) &&
++        has(s, F_TME) && has(s, F_FGE) && has(s, F_ATE) && !has(s, F_FST) &&
++        !has(s, F_ZMSK) && mode(s, 0u, 3u) == 6u && s.aref == 64u;
++}
++
++// Compute the major axis of the local texel footprint from the STQ Jacobian.
++// A region clamp is enforced on each bilinear tap by texel_x/texel_y.
++// A region repeat is a tile only when the mask is contiguous and the origin aligned.
++fn af_region(m: u32, mn: u32, mx: u32, size: u32) -> bool {
++    if (m < 2u) { return true; }
++    if (m == 2u) { return mx >= mn + 31u && mx < size; }
++    return mn >= 31u && (mn & (mn + 1u)) == 0u && (mn & mx) == 0u && (mn | mx) < size;
++}
++
++fn af_axis(s: Setup, t: vec4<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>,
++           dx: vec2<f32>, dy: vec2<f32>) -> vec2<f32> {
++    let zero = vec2<f32>(0.0);
++    let leaves = canopy(s);
++    if (leaves && t.z > 0.000001) {
++        let uv0 = t.xy / t.z;
++        let unit = f32(1u << s.tw) / (t.z * f32(SCALE));
++        let e1 = (b.xy - a.xy - uv0 * (b.z - a.z)) * unit;
++        let e2 = (c.xy - a.xy - uv0 * (c.z - a.z)) * unit;
++        let extent = abs(e1 * dx.x + e2 * dx.y) + abs(e1 * dy.x + e2 * dy.y);
++        let size = max(extent.x, extent.y);
++        if (size > 0.25) {
++            return min(extent * 2.3, vec2<f32>(8.0)) * smoothstep(0.25, 0.85, size);
++        }
++        return zero;
++    }
++    if (AF_TAPS == 0u || self_tex || !has(s, F_TME) || has(s, F_FST) || upscaled_source || has(s, F_ABE) ||
++        s.tbp == s.fbp || abs(t.z) < 0.000001 || (a.z == b.z && a.z == c.z) ||
++        s.tw < 5u || s.th < 5u || !af_region(mode(s, 24u, 2u), s.minu, s.maxu, 1u << s.tw) ||
++        !af_region(mode(s, 26u, 2u), s.minv, s.maxv, 1u << s.th)) { return zero; }
++    let texels = vec2<f32>(f32(1u << s.tw), f32(1u << s.th));
++    let uv = t.xy / t.z;
++    let scale = texels / (t.z * f32(SCALE));
++    let ab = (b.xy - a.xy - uv * (b.z - a.z)) * scale;
++    let ac = (c.xy - a.xy - uv * (c.z - a.z)) * scale;
++    let gx = ab * dx.x + ac * dx.y;
++    let gy = ab * dy.x + ac * dy.y;
++    let diag = gx * gx + gy * gy;
++    let xy = gx.x * gx.y + gy.x * gy.y;
++    let d = diag.x - diag.y;
++    let gap = sqrt(d * d + 4.0 * xy * xy);
++    let hi = 0.5 * (diag.x + diag.y + gap);
++    let lo = max(1.0, hi - gap);
++    if (!(hi > 1.5 * lo && hi < 16384.0)) { return zero; }
++    let dir = select(vec2<f32>(xy, hi - diag.x), vec2<f32>(hi - diag.y, xy), d >= 0.0);
++    let length = min(sqrt(hi), f32(AF_TAPS) * 2.5) * smoothstep(1.5, 3.0, hi / lo);
++    let axis = normalize(dir) * length;
++    let edge = min(uv, 1.0 - uv) * texels;
++    if (any((edge < abs(axis) * 0.5 + 0.5) & vec2<bool>(mode(s, 24u, 2u) == 1u, mode(s, 26u, 2u) == 1u))) { return zero; }
++    return axis;
++}
++
++fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr, axis: vec2<f32>) {
+     let ux = u32(x);
+     let uy = u32(y);
+     let z = min(at.z, s.zmax);
+@@ -1293,7 +1356,28 @@
+                     lv = nv * f32(1u << l.th);
+                 }
+             }
+-            let c = sample(l, lu, lv, k);
++            var c = 0u;
++            let leaf = canopy(s) && any(axis != vec2<f32>(0.0));
++            if (!leaf && (AF_TAPS == 0u || all(axis == vec2<f32>(0.0)))) {
++                c = sample(l, lu, lv, k);
++            } else {
++                l.flags |= F_BILINEAR;
++                let count = select(max(1u, AF_TAPS), 16u, leaf);
++                var total = vec4<u32>(0u);
++                for (var tap = 0u; tap < count; tap++) {
++                    let fraction = (f32(tap) + 0.5) / f32(count) - 0.5;
++                    // Keep one sample pattern over the full distance range so
++                    // a moving leaf cannot flip between different grids.
++                    let pxy = vec2<f32>(f32(tap % 4u), f32(tap / 4u));
++                    let xy = (pxy + vec2<f32>(0.5)) / 4.0 - vec2<f32>(0.5);
++                    let offset = select(vec2<f32>(fraction), xy, leaf);
++                    let delta = axis * offset / f32(1u << n);
++                    let texel = sample(l, lu + delta.x, lv + delta.y, k);
++                    total += (vec4<u32>(texel) >> vec4<u32>(0u, 8u, 16u, 24u)) & vec4<u32>(255u);
++                }
++                let rgba = (total + vec4<u32>(count / 2u)) / count;
++                c = rgba.x | (rgba.y << 8u) | (rgba.z << 16u) | (rgba.w << 24u);
++            }
+             if (i == 0u) {
+                 t = c;
+             } else {
+@@ -1350,6 +1434,9 @@
+         b = (f * b + (255 - f) * fb) >> 8u;
+     }
+
++    // Blend leaf edges as the footprint approaches one texel. Keep the guest depth threshold.
++    let foliage_edge = canopy(s) && any(axis != vec2<f32>(0.0)) && mode(s, 4u, 2u) == 0u &&
++        a > 0 && a < 128;
+     var write_fb = true;
+     var write_z = !has(s, F_ZMSK);
+     var write_alpha = true;
+@@ -1382,7 +1469,10 @@
+                 ok = av != s.aref;
+             }
+         }
+-        if (!ok) {
++        if (!ok && foliage_edge) {
++            write_z = false;
++            write_alpha = false;
++        } else if (!ok) {
+             switch mode(s, 4u, 2u) {
+                 case 0u {
+                     return;
+@@ -1452,6 +1542,16 @@
+             g = g & 0xFF;
+             b = b & 0xFF;
+         }
++        if (foliage_edge) {
++            if (!have_dst) { dst = read_frame(s, fl, k); }
++            let under = vec3<i32>(i32(dst & 255u), i32((dst >> 8u) & 255u), i32((dst >> 16u) & 255u));
++            let fg = vec3<i32>(r, g, b);
++            let coverage = a;
++            let rgb = (under * (128 - coverage) + fg * coverage + vec3<i32>(64)) / 128;
++            r = rgb.x;
++            g = rgb.y;
++            b = rgb.z;
++        }
+         var out_a = u32(a & 0xFF);
+         if (has(s, F_FBA)) {
+             out_a = out_a | 0x80u;
+@@ -1526,6 +1626,7 @@
+     let kind = data[p + 1u] & 0xFFu;
+     upscaled_source = (data[p + 1u] & 0x100u) != 0u;
+     self_tex = (data[p + 1u] & 0x200u) != 0u;
++    var axis = vec2<f32>(0.0);
+     var at: Attr;
+     sharp_sprite = false;
+     switch kind {
+@@ -1627,6 +1728,7 @@
+             let t2 = vertex_tex(p, 2u);
+             var t = weighted4(t0, t1, t2, w0, w1, w2);
+             t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
++            axis = af_axis(s, t, t0, t1, t2, vec2<f32>(y2 - y0, y0 - y1) * inv, vec2<f32>(x0 - x2, x1 - x0) * inv);
+             at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
+         }
+         case 1u {
+@@ -1667,7 +1769,14 @@
              let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
              let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
              // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
@@ -301,17 +602,26 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
+@@ -1768,7 +1877,7 @@
+             at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
+         }
+     }
+-    plot(s, x, y, k, at);
++    plot(s, x, y, k, at, axis);
+ }
+
+ @compute @workgroup_size(64)
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
 @@ -1,3 +1,4 @@
 +#include "ps2/wide.hpp"
  #include "gs.hpp"
- 
+
  #include "backend.hpp"
 @@ -1075,18 +1076,102 @@
- 
+
  }
- 
+
 +// Drift 2 can submit roadside cutouts across the camera plane with wrapped
 +// coordinates. Keep the workaround opt-in and advance strip history normally.
 +static bool txrd2_overflow(const State &s) {
@@ -428,7 +738,7 @@
  #include <map>
  #include <mutex>
  #include <string>
-@@ -76,10 +79,16 @@
+@@ -76,10 +79,20 @@
      std::size_t address = 0;
      std::uint8_t term = 0x55;
      // The emulation thread changes the card; the window thread (window closed) or a console handler (Ctrl+C) may write the file
@@ -441,12 +751,16 @@
 +    // Only the card lock owner touches the future. The worker uses its own immutable image
 +    // and exclusively owns the backup state until get() returns. Destroy it before the card.
 +    std::atomic<bool> pending{false};
++    // While pending, only the worker may read staging. The owner waits for
++    // get() before reusing its capacity. Idle frames release it after a burst.
++    std::vector<std::uint8_t> staging;
++    unsigned idle = 0;  // emulation thread only
 +    std::future<bool> writer;
 +#endif
      std::uint64_t reads = 0, writes = 0, erases = 0, reported = 0;  // pages read, pages written, blocks erased (one line at the end of the run)
  };
  
-@@ -472,7 +481,7 @@
+@@ -472,7 +485,7 @@
  }
  
  // Copies the card file as it is now into its backups folder (see above). `must`: whatever the time since the last copy (the card
@@ -455,7 +769,7 @@
  // file is replaced; a copy that cannot be made is said once and does not stop the card write.
  void back_up(Card &c, bool must) {
  #ifdef __EMSCRIPTEN__
-@@ -848,13 +857,24 @@
+@@ -848,13 +861,24 @@
  // run ends while the game is in the middle of a save, or something went wrong) is still written, since it is what the game has,
  // but only after the file it replaces was copied, whatever the time since the last copy: so a whole card is never replaced by a
  // broken one without a copy, and the next run finds the file damaged and goes back to that copy.
@@ -483,7 +797,7 @@
  }
  
  // PS2_TEST_CARD_DIRTY=<frame>[,stop][,hold][,crash] is a switch for scripts/test_memcard.py, not for players. At that frame a marker text is
-@@ -888,12 +908,24 @@
+@@ -888,12 +912,47 @@
      }
  }
  
@@ -504,6 +818,29 @@
 +    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
 +}
 +
++#ifndef __EMSCRIPTEN__
++// Every guest edit restarts quiet at zero under the card lock. Start a fresh
++// image at frame 19 and copy 264 KiB per frame through the existing deadline.
++// An unfinished image is never used by shutdown, retry or crash recovery.
++constexpr std::uint32_t kFirstSlice = 19;
++void stage_card(Card &c) {
++    const auto frame = c.quiet.load();
++    if (frame < kFirstSlice || frame > 50) return;
++    const auto n = frame - kFirstSlice;
++    const auto slices = 51 - kFirstSlice;
++    const auto start = c.data.size() * n / slices;
++    const auto end = c.data.size() * (n + 1) / slices;
++    if (n == 0) c.staging.clear();
++    if (c.staging.size() != start) return;
++    try {
++        if (n == 0) c.staging.reserve(c.data.size());
++        c.staging.insert(c.staging.end(), c.data.begin() + start, c.data.begin() + end);
++    } catch (...) {
++        c.staging.clear();  // use the ordinary full snapshot on the due frame
++    }
++}
++#endif
++
 +// One outstanding snapshot per card. A save made during disk I/O starts its own quiet
 +// period and never gets cleared by the completion of an older snapshot.
 +void write_card(bool hurry, bool periodic = false) {
@@ -513,12 +850,13 @@
      std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
      if (!hurry) hold.lock();
      else
-@@ -902,28 +934,53 @@
+@@ -902,28 +961,66 @@
          std::fprintf(stderr, "[mc] the card is busy, so %s is not written now; it keeps the card written last\n", c.file.c_str());
          return;
      }
 -    if (!c.dirty.exchange(false)) return;  // another thread wrote it in the meantime
 +#ifndef __EMSCRIPTEN__
++    if (periodic && c.dirty && !c.pending) stage_card(c);
 +    if (c.writer.valid()) {
 +        if (periodic && c.writer.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
 +        bool ok = false;
@@ -527,6 +865,7 @@
 +        } catch (...) {
 +            std::fprintf(stderr, "[mc] background write failed\n");
 +        }
++        c.staging.clear();
 +        card_result(c, ok);
 +        c.pending = false;
 +        if (periodic && !ok) return;
@@ -551,8 +890,11 @@
 +#ifndef __EMSCRIPTEN__
 +    if (periodic) {
 +        try {
-+            c.writer = std::async(std::launch::async, [card = &c, image = c.data]() {
-+                return write_card_file(*card, image, false);
++            // The previous writer can still be active during the quiet period.
++            // In that case no second full image was staged. Copy the live card now.
++            if (c.staging.size() != c.data.size()) c.staging = c.data;
++            c.writer = std::async(std::launch::async, [card = &c]() {
++                return write_card_file(*card, card->staging, false);
 +            });
 +            c.pending = true;
 +            c.dirty = false;
@@ -561,6 +903,7 @@
 +            std::fprintf(stderr, "[mc] cannot start card writer, saving synchronously\n");
 +        }
 +    }
++    std::vector<std::uint8_t>().swap(c.staging);
 +#endif
 +    const bool ok = write_card_file(c, c.data, hurry);
 +    if (ok) c.dirty = false;
@@ -576,15 +919,22 @@
      test_hook(c);
 -    if (!c.dirty || c.quiet.fetch_add(1) + 1 < 50) return;
 -    write_card(false);
-+    bool due = c.dirty && c.quiet.fetch_add(1) + 1 >= 50;
++    const auto quiet = c.dirty ? c.quiet.fetch_add(1) + 1 : 0u;
 +#ifndef __EMSCRIPTEN__
-+    due = due || c.pending;
++    if (quiet >= kFirstSlice || c.pending) {
++        write_card(false, true);
++        c.idle = 150;
++    } else if (!quiet && c.idle && --c.idle == 0) {
++        std::lock_guard<std::mutex> hold(c.lock);
++        if (!c.pending && !c.dirty) std::vector<std::uint8_t>().swap(c.staging);
++    }
++#else
++    if (quiet >= 50) write_card(false, true);
 +#endif
-+    if (due) write_card(false, true);
  }
  
  // the end of the run (the window was closed, the frame limit was reached, the game stopped, Ctrl+C): the card file is written now
-@@ -949,7 +1006,12 @@
+@@ -949,7 +1046,12 @@
  // the copy could not be written.
  int save_card_after_crash(const char **where) {
      Card &c = g_card;
@@ -613,3 +963,155 @@
      if (snapshot::speculating()) {
          // Continue with the pads latched on the real frame. Never consume a
          // future replay input, poll the window, flush a card or tick a recorder.
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -452,6 +452,9 @@
+         add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
+         target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
+         target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
++        add_executable(ps2perspectivetest EXCLUDE_FROM_ALL tests/perspective_filter.cpp)
++        target_include_directories(ps2perspectivetest PRIVATE runtime/src)
++        target_link_libraries(ps2perspectivetest PRIVATE ps2runtime)
+         add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
+         target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
+         target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
+--- /dev/null
++++ b/tests/perspective_filter.cpp
+@@ -0,0 +1,137 @@
++// Synthetic perspective texture tests. Read back the real GPU painter, without game assets.
++#include "gs/gs.hpp"
++#include "gs/gpu/gpu.hpp"
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <string>
++#include <vector>
++
++namespace {
++using namespace ps2::gs;
++using Word = std::uint32_t;
++constexpr Word first = 0x1000, second = 0x1100;
++int failures = 0;
++
++std::string option(const char *key) {
++    const char *s = std::getenv(key);
++    return s ? s : "";
++}
++
++State road(Word bp) {
++    State s{};
++    s.prim = 3 | 8 | 16;  // Gouraud, textured, STQ
++    s.prmodecont = s.colclamp = 1;
++    auto &c = s.ctx[0];
++    c.frame = 8ull << 16;
++    c.zbuf = 0x100;
++    c.scissor = (31ull << 16) | (31ull << 48);
++    c.test = 5ull << 16;  // GEQUAL
++    c.tex0 = bp | (2ull << 14) | (std::uint64_t{PSMT8} << 20) |
++             (7ull << 26) | (6ull << 30) | (1ull << 34) | (1ull << 35);
++    c.tex1 = 1 | (1 << 5) | (1 << 6);
++    c.clamp = 4;
++    return s;
++}
++
++Vertex vertex(Word x, Word y, float s, float t, float q = 1.0f) {
++    Vertex v{};
++    v.x = x * 16;
++    v.y = y * 16;
++    v.z = 65536;
++    v.r = v.g = v.b = v.a = 128;
++    v.q = q;
++    v.s = s;
++    v.t = t;
++    return v;
++}
++
++void prepare(bool stripes, bool invert) {
++    std::memset(memory(), 0, kMemorySize);
++    for (Word y = 0; y < 64; ++y) {
++        for (Word x = 0; x < 128; ++x) {
++            write_pixel(PSMT8, first, 2, x, y, stripes ? (x & 1) : 0);
++            write_pixel(PSMT8, second, 2, x, y, 1);
++        }
++    }
++    std::vector<Word> words(kMemorySize / 4), palette(512);
++    std::memcpy(words.data(), memory(), kMemorySize);
++    palette[invert ? 1 : 0] = 0x80000000u;
++    palette[invert ? 0 : 1] = 0x80FFFFFFu;
++    gpu::write_state(words, 1, palette);
++}
++
++void draw(const State &s, const Vertex *v) {
++    ++g_setup_generation;
++    gpu::draw(s, v, 3);
++}
++
++void expect(const char *name, Word x, Word y, Word colour) {
++    std::vector<std::uint8_t> vram(kMemorySize);
++    gpu::download(vram.data(), 0, kMemorySize);
++    Word got = 0;
++    std::memcpy(&got, vram.data() + address32(0, 8, x, y), 4);
++    const Word expected = 0x80000000u | (0x010101u * colour);
++    std::printf("%s: %08X, expected %08X\n", name, got, expected);
++    if (got != expected) ++failures;
++}
++
++// The cutout test controls depth and alpha. Coverage affects RGB only.
++void leaf(unsigned alpha, bool square, bool minified) {
++    std::vector<Word> words(kMemorySize / 4), palette(512);
++    palette[0] = 0x00ffffffu | (alpha << 24);
++    gpu::write_state(words, 1, palette);
++    State s = road(first);
++    s.prim |= 32;
++    auto &c = s.ctx[0];
++    c.tex0 = first | (2ull << 14) | (std::uint64_t{PSMT4} << 20) |
++             (7ull << 26) | ((square ? 7ull : 6ull) << 30) | (1ull << 34) | (1ull << 35);
++    c.test |= 1 | (6 << 1) | (64 << 4);
++    const float span = minified ? 1.f : 0.015625f;
++    Vertex v[] = {vertex(0, 0, 0, 0), vertex(32, 0, span, 0), vertex(0, 16, 0, span)};
++    for (auto &point : v) point.f = 255;
++    draw(s, v);
++    gpu::download(memory(), 0, kMemorySize);
++    const auto pixel = read_pixel(PSMCT32, 0, 8, 4, 4);
++    const auto z = read_pixel(PSMZ32, 0x2000, 8, 4, 4);
++    const bool pass = alpha > 64;
++    const auto channel = square && minified ? (254u * alpha + 64u) / 128u : pass ? 254u : 0u;
++    const auto expected = (pass ? alpha << 24 : 0u) | (channel * 0x010101u);
++    std::printf("leaf %u square %d minified %d: %08X expected %08X depth %u\n", alpha, square, minified, pixel, expected, z);
++    if (pixel != expected || z != (pass ? 65536u : 0u)) ++failures;
++}
++
++void filter() {
++    for (Word a : {0u, 32u, 64u, 96u, 128u}) {
++        leaf(a, true, true);
++        leaf(a, false, true);
++        leaf(a, true, false);
++    }
++    prepare(true, false);
++    const State s = road(first);
++    constexpr float u = 0.5f / 128.0f;
++    Vertex v[] = {vertex(0, 0, u, 0.5f), vertex(32, 0, u, 0.5f),
++                  vertex(0, 16, 4.0f + u * 1.125f, 0.5625f, 1.125f)};
++    for (int i = 0; i < 72; ++i) draw(s, v);
++    const auto af = option("PS2_ROAD_AF");
++    expect("perspective", 8, 0, af == "2" ? 191u : af == "4" ? 127u : 0u);
++    prepare(false, false);
++    State mip = road(first);
++    mip.ctx[0].tex1 = 1u | (1u << 2) | (2u << 6) | (8ull << 32);
++    mip.ctx[0].miptbp1 = second | (2ull << 14);
++    v[2].q = 1.0f;
++    draw(mip, v);
++    const auto mode = option("PS2_MIP_FILTER");
++    expect("mip level", 8, 0, mode == "base" ? 0u : mode == "blend" ? 127u : 255u);
++}
++}
++
++int main() {
++    using namespace ps2::gs;
++    init();
++    if (gpu::mode() != gpu::Mode::primary || gpu::scale() != 1) return 2;
++    filter();
++    std::printf("perspective filter: %d failures\n", failures);
++    return failures ? 1 : 0;
++}

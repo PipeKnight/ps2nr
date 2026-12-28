@@ -21,6 +21,154 @@ The [Sega Rally 2006](https://github.com/PipeKnight/sega-rally-2006/tree/main/pa
 and [R: Racing Evolution](https://github.com/PipeKnight/r-racing-evolution/tree/main/patches)
 load and audio pacing patches (PipeKnight, MIT) now use the shared scale monitor.
 The profiles retain their 32 or 40 ms stall thresholds at full speed.
+The WebGPU painter adapts PipeKnight's Sega Rally 2006 `axis` and `scale-cache`
+patches (MIT) to the Auto Modellista resource checks described below. It checks
+the device limits for 6× and 8× and keeps compiled programs between changes.
+Standard prewarming defaults to windowed runs. `PS2_PREWARM_STANDARD=0`
+disables it, and `PS2_PREWARM_ULTRA=1` also prepares 6× and 8× if supported.
+Auto Modellista retains its own graphics menu and 1× to 4× range.
+R: Racing Evolution, Sega Rally, TOCA and the four Tokyo Xtreme Racer
+profiles adapt the optional perspective and mip filters from
+[Sega Rally 2006](https://github.com/PipeKnight/sega-rally-2006/tree/df5abff43e6f67b0d55dbf1457d08ccf92811c73/patches).
+They retain fixed-point mip weights and expand texture read bounds when
+filtering. These profiles also use Sega Rally's `sdl-submit` diagnostics
+to time the SDL handoff independently of GPU submission.
+The [Tokyo Xtreme Racer 3 ultra patch](https://github.com/PipeKnight/tokyo-xtreme-racer-3/tree/1ddaab75a6ce5de20c1c0ea46ad6466208b03c2b/patches)
+provides a 6× Direct3D 12 shader for 32-bit colour with 16-bit depth.
+It retains ps2nr's depth addressing and checks the tile worker's final list format.
+[Drift 2's canopy patches](https://github.com/PipeKnight/tokyo-xtreme-racer-drift-2/tree/a33884417b2716455b8121f056b972d1be83166e/patches)
+use a 4×4 sample grid with integer channel sums on fogged foliage.
+Both series are by PipeKnight (MIT).
+The TOCA 2 and 3 profiles adapt PipeKnight's MIT `axis` patches from the
+game projects linked below. The 6× scene shader checks both individual
+triangles and batched strips, and uses the regular shader if the tile
+worker changes the list format or the optional pipeline fails.
+WRC: Rally Evolved also adapts the `gs-native32`, `wrc-native-raster` and
+`axis` patches credited below. Its 32-bit and triangle programs specialize
+the shared shader to preserve deferred depth writes and road filtering.
+WRC 3 and WRC 4 share the road and triangle paths with Rally Evolved.
+Only WRC 4 and Rally Evolved apply the headlamp depth tolerance. All three
+adapt `wrc-sprite-decode` and `wrc-tile-bounds` to the current tile worker.
+All three games' `z-ee-interactive` mode uses the asynchronous dispatcher
+when the cache has supplied native code. Initial preparation can still
+compile missing code.
+The [Bomberman Kart](https://github.com/PipeKnight/bomberman-kart/tree/92ffb2b72ef9521f2b5808522227a03e6cb409c8/patches)
+profile adapts PipeKnight's MIT `multitap` and `multitap-menu` patches for
+four-player input replay, startup after a disk load and the F1 menu.
+It refreshes SIO2 after reading keys.ini and keeps ps2nr's state layout.
+The [Tourist Trophy](https://github.com/PipeKnight/tourist-trophy/tree/5458df5aea04fa9312e35c1e5cb7e55e823f163b/patches)
+profile uses PipeKnight's MIT `linux-clock-lead`, `first-present`,
+`present-trace` and `capture-timing` changes. It limits queued audio on
+the Linux CPU renderer and times ps2nr's frame capture and both WebGPU
+presentation paths against the same startup clock as SDL.
+The eleven games using `tools/desktop.py` and Tourist Trophy can also
+read the layout used by PipeKnight's MIT `spu2-reverb-state` patches.
+The loader checks the SIO2 and SPU2 boundaries and starts the current
+reverb filter with empty history. Bomberman Kart also recognises its
+older four-player format with one multitap. New saves use ps2nr's format.
+The [Rumble Racing](https://github.com/PipeKnight/rumble-racing/tree/914d1c3db3679a1a41c38cfa3b1ce2236f2656dd/patches)
+profile adapts PipeKnight's MIT `masked-unpack`, `pad-ports`, `sample-spans`
+and `amd-spans` patches. The sample coverage code writes ps2nr's packed tile
+offset, strip mask and run length for each covered row.
+For SLUS-20174 the profile charges 20 cycles per IOP kernel library call
+by default so the sound driver receives its startup handshake in time.
+`PS2_IOP_HLE_CYCLES=0` restores the original timing for comparison.
+The Sega Rally 2006 and TOCA profiles adapt PipeKnight's MIT `depth-probe`
+patches to the four pending download slots. The scheduling hint follows each
+request, including small depth reads that span more than one page.
+[Sega Rally 2006](https://github.com/PipeKnight/sega-rally-2006/blob/a8b8947071e6274d21e3b44262ad2451cccf2901/patches/ps2-native-recomp-zzz-scaled-depth.patch)
+also uses PipeKnight's MIT scaled-depth change at 1× and 2× on NVIDIA
+and integrated Intel Vulkan on Windows, with a separate hint per read.
+Its [deferred presentation](https://github.com/PipeKnight/sega-rally-2006/blob/c05dfefeee22e42b853e792bb9926580d521c728/patches/ps2-native-recomp-zzzz-depth-present.patch)
+uses ps2nr's separate copy encoder and tracks completed depth probes per slot.
+
+The desktop profiles reuse the staged card writer from Wangan Midnight and
+the four-port assignment from Rumble Racing, keeping title-specific pedal
+controls. PipeKnight's [WRC 3 controller database lookup](https://github.com/PipeKnight/wrc-3/tree/3f708074d9d0696a70dc9bef9fcf5ae048f06dc4/patches)
+is used only for pads unknown to SDL. The games supply the database and
+its licence. [Enthusia](https://github.com/PipeKnight/enthusia-professional-racing/tree/ceb74e70010ab7f31301e0da08a2e23eb950195d/patches)
+adds its stick curve to the F1 menu. [Rally Evolved](https://github.com/PipeKnight/wrc-rally-evolved/tree/7ce326fc0e5cd678444b5f0d8d1eeace121bdf0d/patches)
+uses the WRC 3 aspect detector and its own X11 full-screen guard.
+WRC 3 and WRC 4 reuse the MIT `test-skip-draw` patch from those games for
+software cache preparation. The sparse drawing switch leaves normal play
+and GPU rendering unchanged.
+The [TOCA Race Driver 3](https://github.com/PipeKnight/toca-race-driver-3/tree/75c8a5c5ee3d904b5ecff38d53df4014cd5f8222/patches)
+profile adapts the MIT engine-blend, rolling-engine, live-pitch,
+engine-recovery, voice-trace, stereo-bus and bus-state changes to the two
+SPU2 mixers. Its optional live engine
+signal follows both master volumes and stays out of guest RAM and reverb.
+Re-keying both source loops clears the previous pitch history.
+The same game's `toca-reflections` fix uses ps2nr's VU1 issue clock to
+delay reads of the P register in the affected reflection program.
+Its `spu2-envx-preview` and `spu2-checkpoint-blocks` patches define the
+older TOCA checkpoint layouts. The profile restores their pending envelope
+reads and buffered block flags while writing the current ps2nr format.
+TOCA 2 also recognises the two-pad v12 Android checkpoints and the shorter
+VU record in v11. Auto Modellista can read the older v11 records with an
+echo pair per core. Its v14 saves include both reverb filters and buffered
+ADPCM flags for continuous audio after F8.
+The [Enthusia](https://github.com/PipeKnight/enthusia-professional-racing/tree/6ca3947ef70260f8176d7ac9350ec1212b4b110f/patches)
+profile adapts the MIT `late-depth` change to the current translator,
+state stream and renderer switches. Only the marked 24-bit sun visibility
+read may be deferred. `PS2_LATE_DEPTH=0` keeps the synchronous read.
+R: Racing Evolution, Kaido Battle 2 and The Fast and the Furious also
+use the controller list. R: Racing Evolution keeps port swaps in game;
+the settings window explains where to change them.
+[Kaido Battle 2](https://github.com/PipeKnight/kaido-battle-2/tree/555f7a63cc5a47afda21cca72e040f7764cac6e9/patches)
+adapts PipeKnight's MIT strip-blocks, draw-shortcuts and setup-pixels
+changes to ps2nr's packed triplets, shared depth pages and per-level
+texture checks. `PS2_STRIP_BLOCKS=0` disables the eight-triangle setup.
+The game's archived tile, shape and triplet patches credit ripsnort.
+Racing Battle, Rumble Racing, The Fast and the Furious, WRC 3 and WRC 4
+share this path. The [WRC 3 strip patch](https://github.com/PipeKnight/wrc-3/blob/3f708074d9d0696a70dc9bef9fcf5ae048f06dc4/patches/strip-blocks.patch)
+supplies PipeKnight's widescreen instrument check for WRC 3 and 4 and
+the Enthusia project's `ps2striporder` test, extended here to 6× and 8×.
+All three WRC profiles adapt PipeKnight's MIT `road-joins-index`,
+`gs-decode-locality` and `track-runtime` changes from that revision.
+Road links use the first shape of each setup. On integrated Intel GPUs,
+8×8 texture decoding keeps partial rows linear and preserves road mipmaps.
+The repeated-entry switch applies to synchronous EE translation; asynchronous
+translation keeps ps2nr's interpreter fallback and cache lookup.
+Ten profiles use PipeKnight's MIT [Bomberman Kart texel rounding](https://github.com/PipeKnight/bomberman-kart/tree/eb7936a58a5f138a9920ecc7acd9544d76924137/patches)
+for fixed UV coordinates, after the hardware shader's subpixel adjustment.
+Six also adapt `exact-lines.patch` and its `ps2linetest`, preserving the
+current zero-length line check.
+Battle Gear 3 and Rumble Racing adapt PipeKnight's MIT
+[VU0 fast calls](https://github.com/PipeKnight/battle-gear-3/blob/b2c84c3b43759978150663c79f860cd8129f4a7e/patches/vu0-fast-calls.patch).
+The generator checks entry registers and subroutine keys before skipping a
+rollback copy. It counts incoming edges to keep the step limit on loops
+and their successors, and retains ps2nr's vector arithmetic and VU1 guards.
+The thirteen profiles with the updated controller ports adapt PipeKnight's
+[Wangan Midnight GPU fallback](https://github.com/PipeKnight/wangan-midnight/blob/8f391f60a6dc7c1e1140879f29a3fb4c18e47be3/patches/no-software-card.patch)
+to the hardware-only probe and multiline notifications. Enthusia and
+[Kaido](https://github.com/PipeKnight/kaido-battle-2/tree/b028623253a9da9f4d26b8b9c32acb8ef17f74ed/patches)
+log graphics waits during slow seconds. [Wangan Midnight](https://github.com/PipeKnight/wangan-midnight/tree/b0cf188b2efd5aaed039ba75601552f397515204/patches)
+also logs these waits and adapts its driving keys and startup hint to
+ps2nr's controller mappings and notifications. The WRC profiles adapt the
+[driving keys and camera tests](https://github.com/PipeKnight/wrc-3/tree/99dc0ded489b85e86b4c5f63f0896c301542ea81/patches)
+to ps2nr's controller bindings. The [WRC 3](https://github.com/PipeKnight/wrc-3/tree/8f9b89cc64e25880049fd7b22a2b50d60d7a93ef/patches)
+and [WRC 4](https://github.com/PipeKnight/wrc-4/tree/0ae046b530e9b896e84c5c99fd3b5da9125e09c3/patches)
+profiles integrate the five-second menu hint with the existing notices
+and count graphics waits in both readback paths for slow-frame reports.
+[Rally Evolved](https://github.com/PipeKnight/wrc-rally-evolved/tree/9307eef66e942890799772ef6ad9cd7314ac6db6/patches)
+also offers fast opening in F1. Its [startup hint](https://github.com/PipeKnight/wrc-rally-evolved/blob/19a9c44c4ad2b26c45b398b6218b7f9dd8708bbf/patches/speed-47-start-hint.patch)
+waits for other notifications to clear. Its [slow-second diagnostics](https://github.com/PipeKnight/wrc-rally-evolved/blob/ce39d912059c295c86a48fdb419844f84181920b/patches/speed-48-slow-seconds.patch)
+count waits for both direct and queued readbacks. [Rumble Racing](https://github.com/PipeKnight/rumble-racing/tree/757c28b771464f8ba0ca944518ba1e05cb8e130a/patches)
+uses its two-view timing patch with separate copies for each 32-bit depth
+read and explicit fences on renderer and save-state changes. Its
+[driving keys, startup hint and wait diagnostics](https://github.com/PipeKnight/rumble-racing/tree/c038d42069111b4dce844200371cad0d288ea141/patches)
+retain right-stick acceleration and braking, left-stick control in the air
+and gamepad mappings. Wait times include both deferred depth views.
+These MIT adaptations retain the original Samir Nuri and exoteric33
+credits. PipeKnight's [R: Racing Evolution arithmetic tests](https://github.com/PipeKnight/r-racing-evolution/blob/9eea9504d1ea6ca94eaa27b71bf6183737e65078/scripts/check_vu0_add.py)
+identified a VU0 overflow when the host rounds towards zero. The shared
+vector helpers now check the largest finite host result with the scalar
+PS2 arithmetic and keep exact cancellation positive. `tests/vu0_rounding.py`
+checks generated register writes and flags under all four rounding modes.
+R: Racing Evolution, Sega Rally 2006 and Tokyo Xtreme Racer 3 also use
+PipeKnight's [VU0 exit flags](https://github.com/PipeKnight/r-racing-evolution/blob/4be5bcbcb8307f5df1836187c4ca6fd9477885da/patches/ps2-native-recomp-zzzzzz-vu0-exit.patch).
+The profiles preserve ps2nr's VU1 pipeline handoff and memory mask and
+use a separate generator version for the changed VU0 code.
 The optional RetroAchievements integration pins rcheevos at
 `1376722fa59c223a7e7e79edc978e1c5fb6f74aa` (see `host/rcheevos-LICENSE.txt`).
 Set `RECOMP_NO_RA=1` to configure offline without that optional library.
@@ -38,6 +186,17 @@ from [Cyberbonzo's Ally](https://github.com/Cyberbonzo/auto-modellista-ally)
 (`3cc031d35821cab71db39c08e11c13099311262a`, MIT; `ally/LICENSE` in the export).
 The scripted SDL mouse input for package tests is adapted from PipeKnight's
 [Auto Modellista window code](https://github.com/PipeKnight/auto-modellista/blob/2c29d34931f52605d38cbb47d10c241000fad5ba/host/window.cpp) (MIT).
+The same [MIT game revision](https://github.com/PipeKnight/auto-modellista/tree/2c29d34931f52605d38cbb47d10c241000fad5ba)
+supplies the aspect and HUD logic, graphics preferences, menus and display tests.
+The profile adapts the game's WebGPU error scopes and resource swaps to ps2nr's
+renderer, retains full-frame readbacks and combines the game's WGSL versions
+of AMD FidelityFX CAS, Timothy Lottes' CRT filter and Hyllian-style scanlines
+with ps2nr's overscan, deinterlacing and queued presentation.
+The common depth readback follows the same game's `trip_read` fix. It reads
+whole pixels in batches that fit the current staging buffer and checks how
+many bytes the most recent transfer saved.
+These changes build on pharmerdan's [Auto Modellista Enhanced](https://github.com/pharmerdan/auto-modellista-enhanced/tree/ba7dc0cb6ce9d21982b2049fb6dd9813745047a4)
+and the projection locations documented by nemesis2000.
 The IOP thread tests and `TH_SELF` start checks adapt PipeKnight's MIT
 [thread-start patch](https://github.com/PipeKnight/battle-gear-3/blob/84b43be5e4bf677e71e9b386605089e5dab7b0aa/patches/ps2-native-recomp-iop-thread-start.patch).
 The runtime keeps the snapshot's argument copying and wait-list cleanup.
@@ -51,6 +210,11 @@ exit tests alongside the snapshot's live compilation tests.
 The [WRC 3](https://github.com/PipeKnight/wrc-3/tree/e001a2ce6a/patches)
 and [WRC 4](https://github.com/PipeKnight/wrc-4/tree/184b8fae48/patches)
 profiles adapt PipeKnight's camera and aspect ratio patches to both display paths.
+The [WRC: Rally Evolved patches](https://github.com/PipeKnight/wrc-rally-evolved/tree/9e0cdcfbad77edbf3ea6833d6d0be8d58c467d8b/patches)
+by PipeKnight (MIT) supply the road filtering, strip joins, projected shadows
+and headlamp depth checks. The profile keeps ps2nr's fixed-point mip weights,
+partial texture decodes, framebuffer reads and deferred depth writes. The
+`ps2wrcroadtest` target checks synthetic strips and headlamp passes on the GPU.
 The staged card writer and controller detection come from the MIT patch sets for
 [Wangan Midnight](https://github.com/PipeKnight/wangan-midnight/tree/b556c27071/patches)
 and [The Fast and the Furious](https://github.com/PipeKnight/the-fast-and-the-furious/tree/d6bab3e3b1/patches).
@@ -530,7 +694,10 @@ The recompiler and the runtime started as [ps2-web-recomp](https://github.com/sn
 which also runs on macOS and in the browser; its README explains how the recompiler and the runtime work.
 
 See [LICENSE](LICENSE). The graphics part in `pcsx2-gs` is by the PCSX2 Dev Team. The VLC
-tables of the MPEG decoder are adapted from [Play!](https://github.com/jpd002/Play-). wgpu-native, SDL2 and the build tools are downloaded from their own release pages, not shipped.
+tables of the MPEG decoder are adapted from Jean-Philip Desjardins's
+[Play! Framework](https://github.com/jpd002/Play--Framework/tree/587f278917acc0026bf5fc34b39f995fc26bd015/src/mpeg2).
+The game SDK includes the [BSD 2-clause notice](runtime/src/ipu/NOTICE) for these tables.
+wgpu-native, SDL2 and the build tools are downloaded from their own release pages, not shipped.
 PCSX2's patch files are downloaded to your PC when you ask for them, not shipped.
 
 I wrote much of the code with the help of an AI coding assistant (Claude Code) and checked it with the test suite and my

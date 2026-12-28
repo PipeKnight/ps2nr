@@ -311,8 +311,12 @@ PS2_VU4 u32x4 add_flushed(u32x4 a, u32x4 b, u32x4 &bad) {
     const f32x4 sum = fb + fs;
     const f32x4 rest = fs - (sum - fb);
     const u32x4 away = (u32x4)((s32x4)((u32x4)rest ^ (u32x4)sum) >> 31) & (u32x4)(rest != 0.0f);
-    bad |= (u32x4)(((u32x4)sum & 0x7F800000u) == 0x7F800000u);
-    return flush((u32x4)sum + away);
+    // Directed rounding can return the largest finite host value on overflow.
+    // Let fp::add decide whether the guest exponent is 254 or 255.
+    bad |= (u32x4)((s32x4)((u32x4)sum & 0x7FFFFFFFu) >= 0x7F7FFFFF);
+    // Exact cancellation is +0 even when the host rounds toward -infinity.
+    // Preserve -0 + -0 and the sign of genuine underflows.
+    return flush((u32x4)sum + away) & (u32x4)((a ^ b) != 0x80000000u);
 }
 
 // fp::mul of two operands that went through flush(). The product of two floats is exact as a double; without its low
@@ -321,7 +325,7 @@ PS2_VU4 u32x4 mul_flushed(u32x4 a, u32x4 b, u32x4 &bad) {
     const f64x4 p = __builtin_convertvector((f32x4)a, f64x4) * __builtin_convertvector((f32x4)b, f64x4);
     const u32x4 r = (u32x4)__builtin_convertvector((f64x4)((u64x4)p & static_cast<std::uint64_t>(0xFFFFFFFFE0000000ull)), f32x4);
     const u32x4 m = r & 0x7FFFFFFFu;
-    bad |= (u32x4)((s32x4)m > 0x7F7FFFFF) | (u32x4)(m == 0x00800000u);
+    bad |= (u32x4)((s32x4)m >= 0x7F7FFFFF) | (u32x4)(m == 0x00800000u);
     return flush(r);
 }
 

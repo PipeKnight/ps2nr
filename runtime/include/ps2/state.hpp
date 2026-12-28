@@ -17,6 +17,11 @@ class Stream {
 public:
     explicit Stream(bool saving, bool transient = false) : saving_(saving), transient_(transient) {}
     virtual ~Stream() = default;
+    // Disk readers can distinguish game-specific layouts with the same version
+    // by checking the next section at a known offset. Never scan guest data.
+    virtual bool tag_at(std::size_t, const char *) const { return false; }
+    bool legacy_echo = false;
+    bool toca_checkpoint = false;
     bool saving() const { return saving_; }
     bool loading() const { return !saving_; }
     // A transient checkpoint stays in this process and can retain host callbacks.
@@ -167,6 +172,12 @@ public:
 
 class Reader : public Stream {
 public:
+    bool tag_at(std::size_t offset, const char *name) const override {
+        const auto remaining = static_cast<std::size_t>(end_ - at_);
+        char tag[8]{};
+        std::strncpy(tag, name, sizeof tag);
+        return offset <= remaining && remaining - offset >= sizeof tag && std::memcmp(at_ + offset, tag, sizeof tag) == 0;
+    }
     Reader(const std::uint8_t *data, std::size_t size) : Stream(false), at_(data), end_(data + size) {}
     void bytes(void *data, std::size_t size) override {
         if (static_cast<std::size_t>(end_ - at_) < size) throw std::runtime_error("state file is truncated");

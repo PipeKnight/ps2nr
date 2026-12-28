@@ -805,7 +805,7 @@ void init() {
     // Run-ahead rewinds the CPU painter's own VRAM. A card's commands and private memory cannot be rolled back with it.
     if (g_options.run_ahead) return;
     const std::string chosen = os::env("PS2_GS");
-    if (const int scale = std::atoi(os::env("PS2_SCALE").c_str()); scale > 4) g_scale_beyond = static_cast<std::uint32_t>(scale);
+    if (const int scale = std::atoi(os::env("PS2_SCALE").c_str()); scale == 5 || scale == 7) g_scale_beyond = static_cast<std::uint32_t>(scale);
     if (g_offered && chosen == g_offered->name) {
         g_backend.store(g_offered);  // opened on the drawing thread, with the window if there is one (attach_window) or at its first use
         return;
@@ -2917,8 +2917,8 @@ bool change_renderer(bool other, std::string &why) {
             return false;
         }
         const std::uint32_t asked = video_scale();
-        g_scale_beyond = asked > 4 ? asked : 0;
-        const std::uint32_t scale = std::min(asked, 4u);
+        g_scale_beyond = asked == 5 || asked == 7 ? asked : 0;
+        std::uint32_t scale = g_scale_beyond ? 4u : asked;
 #ifdef PS2_GPU
         bool ready = false;
         while_busy([&] { ready = gpu::suspended() ? gpu::resume(scale) : gpu::init(gpu::Mode::primary, scale); });
@@ -2927,6 +2927,7 @@ bool change_renderer(bool other, std::string &why) {
             why = "the classic renderer could not start";
             return false;
         }
+        scale = gpu::scale();
 #endif
         g_offered->close();
         g_backend_open = false;

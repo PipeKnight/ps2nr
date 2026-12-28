@@ -10,7 +10,25 @@
      add_executable(ps2displaylinestest EXCLUDE_FROM_ALL tests/display_lines.cpp)
      target_include_directories(ps2displaylinestest PRIVATE runtime/src)
      target_link_libraries(ps2displaylinestest PRIVATE ps2runtime)
-@@ -570,6 +573,9 @@
+@@ -448,10 +451,17 @@
+         add_executable(ps2mipmaptest EXCLUDE_FROM_ALL tests/mipmap.cpp)
+         target_include_directories(ps2mipmaptest PRIVATE runtime/src)
+         target_link_libraries(ps2mipmaptest PRIVATE ps2runtime)
++        # lines light the same pixels in software and on the card, without holes, no game data: ninja ps2linetest
++        add_executable(ps2linetest EXCLUDE_FROM_ALL tests/line_rounding.cpp)
++        target_include_directories(ps2linetest PRIVATE runtime/src)
++        target_link_libraries(ps2linetest PRIVATE ps2runtime)
+         # the smooth texture filter's two cuts in the software reference (--chip: and the draw program), no game data: ninja ps2bilinearcuttest
+         add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
+         target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
+         target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
++        add_executable(ps2striporder EXCLUDE_FROM_ALL tests/strip_order.cpp)
++        target_include_directories(ps2striporder PRIVATE runtime/src)
++        target_link_libraries(ps2striporder PRIVATE ps2runtime)
+         add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
+         target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
+         target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
+@@ -573,6 +583,9 @@
      # no game needed: ninja ps2drawsetuptest
      add_executable(ps2drawsetuptest EXCLUDE_FROM_ALL tests/draw_setup.cpp)
      target_include_directories(ps2drawsetuptest PRIVATE runtime/include runtime/src)
@@ -20,7 +38,21 @@
      # triangle strips set up in one go (gpu::draw_strip) against one gpu::draw per triangle: records, batches, lists and GS state bit for
      # bit; gpu.cpp is compiled into the test, so no graphics chip and no game needed: ninja ps2drawstriptest
      if(EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
-@@ -1071,6 +1077,8 @@
+@@ -1003,6 +1016,13 @@
+     endif()
+     # the depth round trip (issue #122) sent back through VIF1 and GIF chains while VU1 kicks, in every thread mode:
+     # ninja ps2depthtriptest, then PS2_DEPTH_TRIP=1 ps2depthtriptest vif (without "vif" it prints the lines tests/depth_trip.py compares)
++    add_executable(ps2latedepthtest EXCLUDE_FROM_ALL tests/late_depth.cpp)
++    target_include_directories(ps2latedepthtest PRIVATE runtime/src)
++    target_link_libraries(ps2latedepthtest PRIVATE ps2runtime)
++    if(WIN32)
++        target_link_libraries(ps2latedepthtest PRIVATE synchronization)
++    endif()
++
+     add_executable(ps2depthtriptest EXCLUDE_FROM_ALL tests/depth_trip.cpp)
+     target_include_directories(ps2depthtriptest PRIVATE runtime/src)
+     target_link_libraries(ps2depthtriptest PRIVATE ps2runtime)
+@@ -1074,6 +1094,8 @@
      if(WIN32)
          target_link_libraries(ps2vifdefertest PRIVATE synchronization)
      endif()
@@ -29,7 +61,7 @@
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1199,8 +1207,13 @@
+@@ -1202,8 +1224,13 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -62,7 +94,39 @@
 +}
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
-@@ -380,8 +380,8 @@
+@@ -25,11 +25,11 @@
+     {"dpad_down", ""},
+     {"dpad_left", ""},
+     {"dpad_right", ""},
+-    {"left_up", "left stick directions (left and right steer in the standard racing layout)"},
++    {"left_up", "left stick directions (left and right steer, too)"},
+     {"left_down", ""},
+     {"left_left", ""},
+     {"left_right", ""},
+-    {"right_up", "right stick directions"},
++    {"right_up", "right stick directions (up is the throttle, down the brake and reverse; one key may stand in several lines)"},
+     {"right_down", ""},
+     {"right_left", ""},
+     {"right_right", ""},
+@@ -52,6 +52,7 @@
+ };
+
+ constexpr int kScancodes = SDL_NUM_SCANCODES;
++constexpr const char *kLayoutMark = "# layout: driving keys (this line tells the program that the keys above are not the old ones)";
+
+ std::string squash(const std::string &text) {
+     std::string out;
+@@ -372,7 +373,8 @@
+     return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
+ }
+
+-Config defaults() {
++// the layout of the versions before the driving layout
++Config old_defaults() {
+     Config c;
+     const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
+     set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
+@@ -380,8 +382,8 @@
      set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
      set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
      set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
@@ -73,6 +137,102 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
+@@ -416,6 +418,29 @@
+     set_pad_btn(DpadDown, SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+     set_pad_btn(DpadLeft, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+     set_pad_btn(DpadRight, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
++    return c;
++}
++
++// The driving layout: W A S D drive. The game also takes the throttle and the brake from the right stick, which does nothing in its menus, so W never
++// chooses anything there; the left stick on the same keys turns the car in the air. The arrow keys are the D-pad: menus and steering. Up is the
++// game's horn, so it cannot be the throttle as well.
++Config defaults() {
++    Config c;
++    const Config old = old_defaults();
++    std::copy_n(old.pad_inputs, ActionCount, c.pad_inputs);
++    const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
++    set(DpadUp, {SDL_SCANCODE_UP, SDL_SCANCODE_H}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
++    set(LeftUp, {SDL_SCANCODE_W}), set(LeftDown, {SDL_SCANCODE_S}), set(LeftLeft, {SDL_SCANCODE_A}), set(LeftRight, {SDL_SCANCODE_D});
++    set(RightUp, {SDL_SCANCODE_W}), set(RightDown, {SDL_SCANCODE_S});
++    set(Cross, {SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
++    set(Circle, {SDL_SCANCODE_X});
++    set(Square, {SDL_SCANCODE_LCTRL});
++    set(Triangle, {SDL_SCANCODE_C, SDL_SCANCODE_BACKSPACE});
++    set(L1, {SDL_SCANCODE_Q}), set(L2, {SDL_SCANCODE_E});
++    set(R1, {SDL_SCANCODE_B}), set(R2, {SDL_SCANCODE_SPACE});
++    set(L3, {SDL_SCANCODE_Z}), set(R3, {SDL_SCANCODE_V});
++    set(Start, {SDL_SCANCODE_ESCAPE, SDL_SCANCODE_P});
++    set(Select, {SDL_SCANCODE_R, SDL_SCANCODE_TAB});
+     return c;
+ }
+
+@@ -737,6 +762,7 @@
+         "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
+         "# input_mode = keyboard_mouse\n"
+         "# pad_cross = a\n";
++    t += "\n" + std::string(kLayoutMark) + "\n";
+     return t;
+ }
+
+@@ -773,9 +799,9 @@
+
+ const char *action_label(int action) {
+     static const char *const labels[kChangeableCount] = {
+-        "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
+-        "Right stick Up", "Right stick Down", "Right stick Left", "Right stick Right", "Cross", "Circle", "Square", "Triangle",
+-        "L1", "R1", "L2", "R2", "L3", "R3", "Start", "Select", "Mirror to right stick", "L3 + R3"};
++        "D-pad Up (horn)", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Steer left (LS)", "Steer right (LS)",
++        "Gas (RS Up)", "Brake (RS Down)", "Right stick Left", "Right stick Right", "Cross (gas, OK)", "Circle (brake)", "Square (brake)", "Triangle (view, back)",
++        "L1 (power-up 1)", "R1 (look back)", "L2 (power-up 2)", "R2 (stunt)", "L3", "R3", "Start (pause)", "Select (back to road)", "Mirror to right stick", "L3 + R3"};
+     return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
+ }
+
+@@ -815,8 +841,15 @@
+     }
+     // what moves to the other button: the keys this line had (without the one it takes)
+     std::vector<int> moved;
+-    for (int k : old)
+-        if (k != input) moved.push_back(k);
++    int holders = 0;  // the other buttons with this key; the keys can only move to one of them
++    for (int other = 0; other < ActionCount; ++other)
++        if (other != action && std::find(config.inputs[other].begin(), config.inputs[other].end(), input) != config.inputs[other].end()) ++holders;
++    for (int k : old) {
++        bool elsewhere = k == input || holders > 1;  // a key that still works another button stays there alone
++        for (int other = 0; other < ActionCount; ++other)
++            if (other != action && std::find(config.inputs[other].begin(), config.inputs[other].end(), k) != config.inputs[other].end()) elsewhere = true;
++        if (!elsewhere) moved.push_back(k);
++    }
+     config.inputs[action] = {input};
+     changed.push_back(action);
+     std::string swapped;
+@@ -838,6 +871,26 @@
+     return true;
+ }
+
++bool renew_defaults(std::string &text, Config &base) {
++    base = defaults();
++    if (text.find(kLayoutMark) != std::string::npos) return false;
++    // A file of an older version: a line that is missing there means the old key.
++    const Config old = old_defaults(), now = defaults();
++    Config held = old;
++    std::vector<std::string> problems;
++    parse(text, held, problems);
++    for (int a = 0; a < ActionCount; ++a)
++        if (held.inputs[a] != old.inputs[a]) {
++            base = old;
++            return false;
++        }
++    for (int a = 0; a < ActionCount; ++a)
++        if (now.inputs[a] != old.inputs[a]) text = with_inputs(text, a, now.inputs[a]);
++    if (!text.empty() && text.back() != '\n') text += '\n';
++    text += std::string(kLayoutMark) + "\n";
++    return true;
++}
++
+ void restore_default_inputs(Config &config, std::vector<int> &changed) {
+     changed.clear();
+     const Config d = defaults();
 --- /dev/null
 +++ b/host/pad_guess.hpp
 @@ -0,0 +1,128 @@
@@ -206,14 +366,16 @@
 +}  // namespace pad_guess
 --- /dev/null
 +++ b/host/pad_ports.hpp
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,69 @@
 +#pragma once
 +// Which controller port a game controller takes. One that comes back, after an empty battery or a loose cable, gets the port that it had
 +// before, so two players do not change places when the second controller is back first. The players can still change on purpose: quick
-+// menu, Change keys, Controllers. Works for two ports and for the four of a multitap.
++// menu, Change keys, Gamepad buttons, Controllers. Works for two ports and for the four of a multitap.
++#include "ps2/os.hpp"
 +#include "ps2/system.hpp"
 +#include <SDL.h>
 +#include <cstdint>
++#include <cstdlib>
 +#include <cstring>
 +#include <string>
 +
@@ -228,8 +390,12 @@
 +
 +// Port 1 without its controller. The game sees an empty port for this many of its frames, half a second at full speed; then the port counts
 +// as plugged in again, for the keyboard. Frames and not time, because a game that runs slowly would miss it (Rumble Racing pauses after 10
-+// to 14 frames), and because they stand still while the quick menu holds the game.
-+constexpr std::uint64_t kEmptyFrames = 30;
++// to 14 frames), and because they stand still while the quick menu holds the game. PS2_PAD_EMPTY=0 leaves the moment out, for a game that does not pause
++// by itself: such a game would only lose the time it needs to set the controller up again.
++inline const std::uint64_t kEmptyFrames = [] {
++    const std::string set = ps2::os::env("PS2_PAD_EMPTY");
++    return set.empty() ? 30 : std::strtoull(set.c_str(), nullptr, 10);
++}();
 +inline std::uint64_t (*frames)() = ps2::frames_run;  // host/pad_test.cpp has no game and counts itself
 +inline bool empty = false;
 +inline std::uint64_t empty_until = 0;
@@ -272,16 +438,17 @@
 +}  // namespace pad_ports
 --- a/host/pad_test.cpp
 +++ b/host/pad_test.cpp
-@@ -20,6 +20,7 @@
+@@ -20,6 +20,8 @@
  #include <SDL.h>
  #include "ps2/os.hpp"
  #include "wheel.hpp"
++#include "start_hint.hpp"
 +#include "pad_ports.hpp"
- 
+
  #include <algorithm>
  #include <cmath>
-@@ -38,9 +39,12 @@
- 
+@@ -38,9 +40,12 @@
+
  // One pass of the window's input code, then the frame boundary the emulation would reach: the host's pad state only goes on to the
  // console's ports when the emulation takes it over once per frame (latch_pads in runtime/src/system.cpp, since 2026-10-25).
 +std::uint64_t g_test_frames = 0;
@@ -291,21 +458,21 @@
      ps2::latch_pads_now();
 +    ++g_test_frames;
  }
- 
+
  void check(bool ok, const char *format, ...) {
-@@ -101,7 +105,7 @@
+@@ -101,7 +106,7 @@
      v.low = low;
      v.high = high;
      ++v.rumbles;
 -    return 0;
 +    return virtual_rumble_success();
  }
- 
+
  void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
-@@ -276,6 +280,212 @@
+@@ -276,6 +281,287 @@
      return g_failed ? 1 : 0;
  }
- 
+
 +SDL_Joystick *plug_unknown(int axes, int buttons, int hats, std::initializer_list<int> triggers, SDL_JoystickType type);
 +void unplug_unknown(SDL_Joystick *j);
 +
@@ -349,24 +516,24 @@
 +    set_up_pad(1);
 +    check(drives(0, 0) && drives(1, 1), "A is player 1, B player 2");
 +    out(1), out(0);
-+    check(!on(0) && !on(1), "both pulled out: both ports are empty");
++    check(on(0) == !pad_ports::kEmptyFrames && !on(1), "both pulled out: port 1 follows PS2_PAD_EMPTY, port 2 is empty");
 +    in(1);
 +    check(drives(1, 1), "B comes back first and is player 2 again");
 +    in(0);
 +    check(on(0) && drives(0, 0) && drives(1, 1), "A comes back and is player 1 again");
 +    out(0);
-+    check(!on(0) && on(1), "A pulled out: port 1 is empty, port 2 is not disturbed");
++    check(on(0) == !pad_ports::kEmptyFrames && on(1), "A pulled out: port 1 follows PS2_PAD_EMPTY, port 2 is not disturbed");
 +    in(0);
 +    check(on(0) && drives(0, 0), "A back at once: port 1 has it again");
 +    unplug(0), plug(0), pump();
 +    check(on(0), "a break shorter than one picture is not shown to the game");
 +    drives(0, 0), out(0), later();
-+    tt_test_keys[SDL_SCANCODE_Z] = 1, pump();
++    tt_test_keys[SDL_SCANCODE_C] = 1, pump();
 +    check(buttons(poll_state(0)) == 0x1000, "a moment later the keyboard has port 1");
-+    tt_test_keys[SDL_SCANCODE_Z] = 0, pump();
++    tt_test_keys[SDL_SCANCODE_C] = 0, pump();
 +    in(0), drives(0, 0);
-+    tt_test_keys[SDL_SCANCODE_Z] = 1, pump();
-+    tt_test_keys[SDL_SCANCODE_Z] = 0, pump();
++    tt_test_keys[SDL_SCANCODE_C] = 1, pump();
++    tt_test_keys[SDL_SCANCODE_C] = 0, pump();
 +    out(0);
 +    check(on(0), "player 1 used the keyboard last: a controller that goes to sleep does not empty the port");
 +    in(0), drives(0, 0);
@@ -374,7 +541,7 @@
 +    unplug(0);
 +    for (std::uint64_t i = 0; i < 2 * pad_ports::kEmptyFrames; ++i) poll_input();  // no frame of the game
 +    key(SDL_SCANCODE_F1);
-+    check(!on(0), "pulled out while the quick menu holds the game: the game still gets to see the empty port");
++    check(on(0) == !pad_ports::kEmptyFrames, "unplugging in the quick menu honours PS2_PAD_EMPTY");
 +    later();
 +    check(on(0), "and then the keyboard");
 +    in(0), swap();
@@ -440,6 +607,81 @@
 +            break;
 +        }
 +    pump();
++}
++
++// the driving layout, and that it replaces the old default keys only where nobody has changed them
++void test_key_layout() {
++    using namespace keymap;
++    std::string fresh = default_file_text();
++    Config base;
++    check(!renew_defaults(fresh, base) && base.inputs[Circle] == defaults().inputs[Circle], "a new file is left alone");
++    Config read = defaults();
++    std::vector<std::string> problems;
++    parse(fresh, read, problems);
++    bool same = problems.empty();
++    for (int a = 0; a < ActionCount; ++a) same = same && read.inputs[a] == defaults().inputs[a];
++    check(same, "the written file gives the default keys back");
++
++    std::string old = "# my notes\nvolume = 83\n";
++    for (int a = 0; a < ActionCount; ++a) old = with_inputs(old, a, old_defaults().inputs[a]);
++    std::string text = old;
++    check(renew_defaults(text, base), "the old default keys are replaced");
++    read = base, problems.clear();
++    parse(text, read, problems);
++    same = problems.empty() && read.volume == 83 && text.find("# my notes") != std::string::npos;
++    for (int a = 0; a < ActionCount; ++a) same = same && read.inputs[a] == defaults().inputs[a];
++    check(same, "by the new ones, and the other lines stay");
++    std::string again = text;
++    check(!renew_defaults(again, base) && again == text, "once only");
++
++    text = with_inputs(old, Square, {SDL_SCANCODE_N});
++    again = text;
++    check(!renew_defaults(again, base) && again == text && base.inputs[Cross] == old_defaults().inputs[Cross], "a file with one changed key is not touched");
++    text = "square = N\n";
++    check(!renew_defaults(text, base) && base.inputs[L1] == old_defaults().inputs[L1], "a line missing in a changed file still means the old key");
++    text.clear();
++    check(renew_defaults(text, base), "a file without keys gets the new ones");
++
++    Config c = defaults();
++    std::vector<int> changed;
++    std::string message;
++    assign_input(c, Triangle, SDL_SCANCODE_W, changed, message);
++    check(c.inputs[Triangle] == std::vector<int>{SDL_SCANCODE_W} && c.inputs[LeftUp].empty() && c.inputs[RightUp].empty(),
++          "a key taken from two buttons goes, and nothing odd comes in its place");
++    c = defaults();
++    assign_input(c, L1, SDL_SCANCODE_E, changed, message);
++    check(c.inputs[L1] == std::vector<int>{SDL_SCANCODE_E} && c.inputs[L2] == std::vector<int>{SDL_SCANCODE_Q}, "two buttons still swap their keys");
++
++    // through the pad protocol: the bytes are [3], [4] buttons, [5] right x, [6] right y, [7] left x, [8] left y
++    const auto held = [](SDL_Scancode k) {
++        tt_test_keys[k] = 1, pump();
++        const auto state = poll_state(0);
++        tt_test_keys[k] = 0, pump();
++        poll_state(0);
++        return state;
++    };
++    const auto w = held(SDL_SCANCODE_W), s = held(SDL_SCANCODE_S), a = held(SDL_SCANCODE_A), up = held(SDL_SCANCODE_UP), space = held(SDL_SCANCODE_SPACE);
++    check(!buttons(w) && w[6] == 0 && w[8] == 0, "W: the throttle, nothing that a menu takes for a choice");
++    check(!buttons(s) && s[6] == 255 && s[8] == 255, "S: the brake");
++    check(!buttons(a) && a[7] == 0, "A steers");
++    check(buttons(up) == 1u << 4 && up[6] == 128, "up: the D-pad only");
++    check(buttons(space) == 1u << 9, "Space: R2");
++}
++
++// the note at the start that says how to leave the game
++void test_start_hint() {
++    const auto shown = [](int pictures, bool wanted, int menu_at, int other_until) {
++        start_hint::Hint hint;
++        int times = 0, first = 0;
++        for (int i = 1; i <= pictures; ++i)
++            if (hint.due(wanted, i == menu_at, i < other_until) && ++times == 1) first = i;
++        return std::pair<int, int>{times, first};
++    };
++    const int n = start_hint::kPictures;
++    check(shown(1000, true, 0, 0) == std::pair<int, int>{1, n}, "the start hint comes once, after the first second of pictures");
++    check(shown(1000, true, 0, 700) == std::pair<int, int>{1, 700}, "it waits for another note to go");
++    check(shown(1000, true, 10, 0).first == 0, "not after the player has opened the menu");
++    check(shown(1000, false, 0, 0).first == 0, "PS2_START_HINT=0 leaves it out");
 +}
 +
 +void test_unknown_pads(bool classic) {
@@ -515,12 +757,12 @@
  int main() {
      std::setvbuf(stdout, nullptr, _IONBF, 0);
      SDL_SetMainReady();
-@@ -299,6 +509,34 @@
+@@ -299,6 +585,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
- 
+
 +    set_up_pad(0);
-+    tt_test_keys[SDL_SCANCODE_B] = tt_test_keys[SDL_SCANCODE_A] = 1;
++    tt_test_keys[SDL_SCANCODE_LCTRL] = tt_test_keys[SDL_SCANCODE_A] = 1;
 +    pump();
 +    const auto brake = poll_state(0);
 +    check(buttons(brake) == 0x8000 && brake[16] == 255 && brake[7] < 128, "keyboard brake and steering");
@@ -536,25 +778,25 @@
 +    check(!buttons(lost) && !lost[16] && lost[7] == 128, "focus loss releases brake and steering");
 +    focus(SDL_WINDOWEVENT_FOCUS_GAINED);
 +    check(!buttons(poll_state(0)), "held brake stays blocked on refocus");
-+    tt_test_keys[SDL_SCANCODE_B] = tt_test_keys[SDL_SCANCODE_A] = 0;
++    tt_test_keys[SDL_SCANCODE_LCTRL] = tt_test_keys[SDL_SCANCODE_A] = 0;
 +    pump();
-+    tt_test_keys[SDL_SCANCODE_SPACE] = 1;
++    tt_test_keys[SDL_SCANCODE_RETURN] = 1;
 +    pump();
 +    check(buttons(poll_state(0)) == 0x4000 && poll_state(0)[15] == 255, "keyboard throttle after release");
-+    tt_test_keys[SDL_SCANCODE_SPACE] = 0;
-+    tt_test_keys[SDL_SCANCODE_Z] = 1;
++    tt_test_keys[SDL_SCANCODE_RETURN] = 0;
++    tt_test_keys[SDL_SCANCODE_C] = 1;
 +    pump();
 +    check(buttons(poll_state(0)) == 0x1000, "keyboard triangle");
-+    tt_test_keys[SDL_SCANCODE_Z] = 0;
++    tt_test_keys[SDL_SCANCODE_C] = 0;
 +    pump();
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -455,8 +693,10 @@
+@@ -455,8 +769,10 @@
          check(buttons(poll_state(0)) == (1u << 14), "plugged in again while running: A -> cross works");
          unplug(0);
          pump();
-+        check(poll_state(0)[1] == 0xFF, "pulled out while A was held: the game sees an empty port");
++        check((poll_state(0)[1] == 0xFF) == (pad_ports::kEmptyFrames != 0), "pulled out while A was held: PS2_PAD_EMPTY");
 +        for (std::uint64_t i = 0; i <= pad_ports::kEmptyFrames; ++i) pump();
          const auto a = poll_state(0);
 -        check(buttons(a) == 0 && a[7] == 0x80, "pulled out while A was held: no button stays stuck (%04X)", buttons(a));
@@ -562,7 +804,7 @@
          plug(0);
          pump();
          axis(0, SDL_CONTROLLER_AXIS_LEFTX, -32768);
-@@ -513,7 +753,7 @@
+@@ -513,7 +829,7 @@
              return bits;
          };
          const auto key = [](SDL_Scancode k, bool down) {  // SDL has no virtual keyboard: its table of held keys is written
@@ -571,8 +813,43 @@
              pump();
          };
          const auto keys_page = [&](int down) {  // Guide, up over Quit to Change keys, and `down` lines into the page
-@@ -704,6 +944,14 @@
- 
+@@ -522,11 +838,11 @@
+         };
+         constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
+
+-        key(SDL_SCANCODE_SPACE, true);
++        key(SDL_SCANCODE_RETURN, true);
+         button(0, kB, true);
+-        check(buttons(poll_state(0)) == (cross | circle), "default mode: Space and B of the controller together (%04X)", buttons(poll_state(0)));
++        check(buttons(poll_state(0)) == (cross | circle), "default mode: Enter and B of the controller together (%04X)", buttons(poll_state(0)));
+         button(0, kB, false);
+-        key(SDL_SCANCODE_SPACE, false);
++        key(SDL_SCANCODE_RETURN, false);
+
+         keys_page(1 + keymap::Cross);
+         press({kRight, kA, kX, kGuide});
+@@ -543,15 +859,15 @@
+
+         keys_page(0);
+         press({kRight, kGuide});
+-        key(SDL_SCANCODE_SPACE, true);
++        key(SDL_SCANCODE_RETURN, true);
+         check(buttons(poll_state(0)) == 0, "Controller mode: the keyboard stays out");
+-        key(SDL_SCANCODE_SPACE, false);
++        key(SDL_SCANCODE_RETURN, false);
+         check(seen(0, kA, 0) == cross, "Controller mode: the controller plays");
+         keys_page(0);
+         press({kRight, kGuide});
+-        key(SDL_SCANCODE_SPACE, true);
++        key(SDL_SCANCODE_RETURN, true);
+         check(buttons(poll_state(0)) == cross, "one step on is the first mode again: there are two");
+-        key(SDL_SCANCODE_SPACE, false);
++        key(SDL_SCANCODE_RETURN, false);
+
+         // two controllers of the same model
+         unplug(0);
+@@ -704,6 +1020,16 @@
+
      unplug(0);
      pump();
 +    if (const std::string guess = ps2::os::env("PS2_PAD_GUESS"); guess != "0") {
@@ -583,6 +860,8 @@
 +    ps2::iop::sio2::read_switches();
 +    check(ps2::pad_count() == 2, "back to two ports");
 +    test_ports();
++    test_key_layout();
++    test_start_hint();
      std::printf("pad test: %d checks, %d failed\n", g_checks, g_failed);
      SDL_Quit();
      return g_failed ? 1 : 0;
@@ -599,7 +878,7 @@
              defaults_popup_choice_ = 1;  // default to Cancel for safety
              return Command::none;
 @@ -639,8 +640,9 @@
- 
+
      y += page.space.gap * s;
      footer_y_ = out.y + y;
 -    full_row(h_rows + t_rows, "Restore Defaults");
@@ -607,7 +886,7 @@
 +    full_row(h_rows + t_rows, "Controllers: pass to the next player");
 +    full_row(h_rows + t_rows + 1, "Restore Defaults");
 +    full_row(h_rows + t_rows + 2, "Back");
- 
+
      y += page.space.before_line * s;
      c.fill(pad * s, y, inner_w, std::max(1, s / 2), kFrame);
 --- a/host/quickmenu.hpp
@@ -798,10 +1077,10 @@
 +++ b/host/window.cpp
 @@ -3,6 +3,7 @@
  #include "stick_map.hpp"
- 
+
  #include "ps2/system.hpp"
 +#include "ps2/vu_live.hpp"
- 
+
  #ifdef _WIN32
  #define NOMINMAX
 @@ -46,6 +47,8 @@
@@ -814,24 +1093,29 @@
  #include <SDL_metal.h>
  #include <mach/mach.h>
 @@ -67,6 +70,7 @@
- 
+
  #include <algorithm>
  #include <atomic>
 +#include <mutex>
  #include <chrono>
  #include <cmath>
  #include <filesystem>
-@@ -79,6 +83,8 @@
+@@ -79,10 +83,13 @@
  #include <vector>
- 
+
  #include "keymap.hpp"
 +#include "pad_guess.hpp"
 +#include "pad_ports.hpp"
  #include "auto_scale.hpp"
  #include "mic.hpp"
  #include "quickmenu.hpp"
-@@ -99,6 +105,15 @@
- #ifdef PS2_GPU
+ #include "slow_hint.hpp"
++#include "start_hint.hpp"
+ #include "ps2/card_wait.hpp"
+ #include "ps2/crash.hpp"
+ #include "ps2/hitch.hpp"
+@@ -100,6 +107,15 @@
+ #include "../runtime/src/gs/gpu/gpu.hpp"
  #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
  #endif
 +
@@ -843,10 +1127,10 @@
 +    SDL_GetVersion(&v);
 +    return v.major == 2 && v.minor == 32 && v.patch >= 50 && v.patch <= 76 ? 1 : 0;
 +}
- 
+
  namespace {
- 
-@@ -204,6 +219,7 @@
+
+@@ -205,6 +221,7 @@
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
  bool g_block_input[4] = {};
@@ -854,7 +1138,7 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
-@@ -417,6 +433,7 @@
+@@ -419,6 +436,7 @@
          }
          if (other_port > 0) {
              std::swap(g_pads[0], g_pads[other_port]);
@@ -862,7 +1146,7 @@
              std::fprintf(stderr, "[pad] %s switched to port 1 (swapped with port %d)\n", dev.name.c_str(), other_port + 1);
          } else {
              if (g_pads[0]) {
-@@ -430,6 +447,7 @@
+@@ -432,6 +450,7 @@
                  std::fprintf(stderr, "[pad] cannot open controller %d: %s\n", dev.device_index, SDL_GetError());
          }
      }
@@ -870,10 +1154,10 @@
      g_keys.controller_port1_guid = dev.guid;
      g_keys.controller_port1_name = dev.name;
      if (persist) {
-@@ -479,24 +497,33 @@
+@@ -481,24 +500,33 @@
      bind_port1_controller(next, true);
  }
- 
+
 -// a new controller takes the first free port, the second one plugs in player 2; with a multitap there are four
 +std::string g_pad_note;  // for the screen, shown by show_notice() as soon as there is a picture
 +
@@ -914,9 +1198,9 @@
 +    if (port > 0 && !g_pads[0]) g_pad_note = "This controller is player " + player + ". Change: F1, Change keys, Controllers";
 +    else if (back) g_pad_note = "Player " + player + "'s controller is back";
  }
- 
+
  void close_pad(SDL_JoystickID id) {
-@@ -506,7 +533,77 @@
+@@ -508,7 +536,77 @@
          std::fprintf(stderr, "[pad] %s unplugged from port %d\n", or_unknown(SDL_GameControllerName(pad)), port + 1);
          SDL_GameControllerClose(pad);
          pad = nullptr;
@@ -960,7 +1244,7 @@
 +}
 +
 +void offer_pad(int device) {
-+    if (wheel::enabled()) return;
++    if (wheel::enabled() || (pad_no_hardware() && !SDL_JoystickIsVirtual(device))) return;
 +    static const bool on = ps2::os::env("PS2_PAD_GUESS") != "0";
 +    const std::string name = or_unknown(SDL_JoystickNameForIndex(device));
 +    if (on && pad_guess::offer(device)) {
@@ -993,9 +1277,9 @@
 +        }
 +    g_pad_note = name + " is not used: every port has a controller";
  }
- 
+
  // --- PS2_PAD_SCRIPT: virtual controllers, to test without hardware ---
-@@ -514,6 +611,8 @@
+@@ -516,6 +614,8 @@
  // PS2_PAD_SCRIPT=<file> plugs in virtual game controllers (SDL's virtual joysticks, which go through the same game controller
  // code as a real pad) and plays a sequence on them, one step per line, at a video frame of the game:
  //   <frame> plug <n>                          plugs in virtual controller n (0 to 3)
@@ -1004,16 +1288,16 @@
  //   <frame> unplug <n>                        pulls it out again
  //   <frame> button <n> <name> <frames>        holds a button: a b x y back guide start leftstick rightstick leftshoulder
  //                                             rightshoulder dpup dpdown dpleft dpright
-@@ -551,7 +650,7 @@
+@@ -553,7 +653,7 @@
          std::fprintf(stderr, "[pad] frame %llu virtual controller %d rumbles: low %u high %u\n", static_cast<unsigned long long>(ps2::frames_run()), n, low, high);
      v.low = low;
      v.high = high;
 -    return 0;
 +    return virtual_rumble_success();
  }
- 
+
  Sint16 raw_axis(int control, int value) {
-@@ -582,7 +681,10 @@
+@@ -584,7 +684,10 @@
          step.pad = pad;
          const std::string w = what;
          bool ok = fields >= 3 && pad >= 0 && pad < 4;
@@ -1025,16 +1309,16 @@
          else if (ok && w == "button" && std::sscanf(line, "%*u %*s %*d %*s %llu", &frames) == 1) {
              step.kind = Step::kButton;
              step.control = SDL_GameControllerGetButtonFromString(name);
-@@ -605,7 +707,7 @@
+@@ -607,7 +710,7 @@
      std::fprintf(stderr, "[pad] playing %zu steps from %s on virtual controllers\n", g_script.size(), path.c_str());
  }
- 
+
 -void plug_virtual(int n, bool on) {
 +void plug_virtual(int n, bool on, bool unknown = false) {
      VirtualPad &v = g_virtual[n];
      if (on == (v.joystick != nullptr)) return;
      if (!on) {
-@@ -630,6 +732,14 @@
+@@ -632,6 +735,14 @@
      desc.name = kNames[n];
      desc.userdata = reinterpret_cast<void *>(static_cast<std::intptr_t>(n));
      desc.Rumble = virtual_rumble;
@@ -1049,7 +1333,7 @@
      const int device = SDL_JoystickAttachVirtualEx(&desc);
      v.joystick = device >= 0 ? SDL_JoystickOpen(device) : nullptr;
      if (!v.joystick) {
-@@ -665,7 +775,7 @@
+@@ -667,7 +778,7 @@
      for (; g_next_step < g_script.size() && g_script[g_next_step].frame <= now; ++g_next_step) {
          const Step &s = g_script[g_next_step];
          if (s.kind == Step::kPlug || s.kind == Step::kUnplug) {
@@ -1058,7 +1342,21 @@
              continue;
          }
          SDL_Joystick *j = g_virtual[s.pad].joystick;
-@@ -913,7 +1023,11 @@
+@@ -719,6 +830,13 @@
+     }
+     keymap::Config config = keymap::defaults();
+     std::vector<std::string> problems;
++    if (have && keymap::renew_defaults(text, config)) {
++        if (std::FILE *out = ps2::os::open(g_keys_path, "wb")) {
++            std::fwrite(text.data(), 1, text.size(), out);
++            std::fclose(out);
++        }
++        std::fprintf(stderr, "[keys] the old default keys were unchanged: replaced by the driving layout\n");
++    }
+     if (have) keymap::parse(text, config, problems);
+     // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
+     if (have && text.starts_with(keymap::kAppMark)) {
+@@ -915,7 +1033,11 @@
  void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
      if (ra::editing()) return;
      static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
@@ -1070,7 +1368,7 @@
      // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
      const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
      const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
-@@ -1005,18 +1119,22 @@
+@@ -1007,18 +1129,22 @@
      static std::uint16_t shifted[4] = {};
      static Uint32 select_since[4] = {}, select_tap_until[4] = {};
      static bool select_combo[4] = {};
@@ -1098,7 +1396,7 @@
      if (!use_pad) {
          shifted[port] = 0;
          select_since[port] = select_tap_until[port] = 0;
-@@ -1081,10 +1199,12 @@
+@@ -1083,10 +1209,12 @@
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
@@ -1113,7 +1411,7 @@
          pressed = 0;
          lx = ly = rx = ry = 0x80;
          l2 = r2 = 0xFF;
-@@ -1681,6 +1801,13 @@
+@@ -1694,6 +1822,13 @@
          std::fprintf(stderr, "[menu] input mode: %s\n", keymap::input_mode_name(g_keys.input_mode));
          break;
      }
@@ -1127,9 +1425,9 @@
      case Command::controller_device:
          cycle_controller_port1(step);
          g_key_note = g_controllers.empty() ? "No controllers detected." : ("Controller: " + g_keys.controller_port1_name);
-@@ -1927,6 +2054,12 @@
+@@ -1940,6 +2075,12 @@
  }
- 
+
  void show_notice() {
 +    if (!g_pad_note.empty() && g_window && !g_menu.is_open()) {
 +        g_note_text = std::move(g_pad_note);
@@ -1140,7 +1438,7 @@
      ps2::QuickNotice n;
      if (ps2::quick_notice(n)) {
          if (n.kind == 5) {  // the choice stays for the next start
-@@ -1947,7 +2080,6 @@
+@@ -1960,7 +2101,6 @@
              }
          }
          if (n.kind == 2) g_slow_watch.reset();
@@ -1148,7 +1446,48 @@
          if (g_beep_on && n.kind > 0 && n.kind < 5) g_beep_request = n.kind;
          refresh_title();
      } else if (!g_notice_text.empty() && static_cast<Sint32>(SDL_GetTicks() - g_notice_until) >= 0) {
-@@ -2010,6 +2142,8 @@
+@@ -1975,6 +2115,40 @@
+         g_note_text = std::move(g_slow_text);
+         g_slow_text.clear();
+         g_note_until = SDL_GetTicks() + 10000;
++        menu_paint(false);
++    }
++#ifdef PS2_GPU
++    // No usable graphics card: say so for 12 s in all. Another note may stand in between; then this one comes back.
++    // Its last moment counts too, although the note is already cleared above: otherwise some time is always left and it never goes.
++    static Uint32 card_shown = 0, card_seen = 0;
++    static bool card_up = false;
++    if (card_shown < 12000 && ps2::gs::gpu::g_no_card.load() && g_window) {
++#if defined(_WIN32)
++        static const std::string card_note = "No graphics card with Direct3D 12 or Vulkan could be used.\nThe processor draws the picture. That is usually too slow to play.";
++#elif defined(__APPLE__)
++        static const std::string card_note = "No graphics card with Metal could be used.\nThe processor draws the picture. That is usually too slow to play.";
++#else
++        static const std::string card_note = "No graphics card with Vulkan could be used.\nThe processor draws the picture. That is usually too slow to play.";
++#endif
++        const Uint32 now = SDL_GetTicks();
++        if (card_up) card_shown += now - card_seen;
++        card_seen = now;
++        card_up = g_note_text == card_note;
++        if (g_note_text.empty() && card_shown < 12000 && !g_menu.is_open()) {
++            if (!card_shown) std::fprintf(stderr, "[window] the player is told that no graphics card could be used\n");
++            g_note_text = card_note;
++            g_note_until = now + 12000 - card_shown;
++            card_up = true;
++            menu_paint(false);
++        }
++    }
++#endif
++    static start_hint::Hint hint;
++    static const bool hint_wanted = ps2::os::env("PS2_START_HINT") != "0";
++    if (g_window && hint.due(hint_wanted, g_menu.is_open(), !g_note_text.empty())) {
++        std::fprintf(stderr, "[window] the player is told: %s\n", start_hint::kText);
++        g_note_text = start_hint::kText;
++        g_note_until = SDL_GetTicks() + start_hint::kMilliseconds;
+         menu_paint(false);
+     }
+ }
+@@ -2023,6 +2197,8 @@
              sound_device_event(e.adevice);
              continue;
          }
@@ -1157,7 +1496,7 @@
          if (wheel::event(e, g_window)) continue;
          if (menu_event(e)) continue;
          if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
-@@ -2031,6 +2165,8 @@
+@@ -2044,6 +2220,8 @@
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
              menu_paint();  // the panel for the new size
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
@@ -1166,7 +1505,7 @@
              if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                  g_focus_gained_ticks = SDL_GetTicks();
                  reload_keys_if_changed();
-@@ -2055,9 +2191,7 @@
+@@ -2068,9 +2246,7 @@
              match_port1_controller();
              if (g_menu.is_open() && g_menu.on_keys_page()) menu_paint();
          }
@@ -1177,9 +1516,9 @@
      }
      if (g_menu.is_open() && g_menu.capturing()) {
          bool timed_out = false;
-@@ -2085,6 +2219,12 @@
+@@ -2098,6 +2274,12 @@
  }
- 
+
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
 +    // PS2_NO_SDL_PICTURE=1 (a test aid): a machine without a screen draws every picture with SDL's software renderer. This leaves that
 +    // step out, so a timing run shows what the game itself costs.
@@ -1190,7 +1529,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2208,7 +2348,23 @@
+@@ -2221,7 +2403,23 @@
          SDL_PauseAudioDevice(g_audio, 0);
      }
      if (no_limit()) return;
@@ -1215,7 +1554,7 @@
      if (g_audio && !audio_paced() && !stuck) {
          g_pipe->frame(audio_seconds());
          const double started = audio_seconds();
-@@ -2225,38 +2381,30 @@
+@@ -2238,38 +2436,30 @@
          }
          // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
          const double hold = audio_seconds();
@@ -1259,9 +1598,35 @@
 -    }
 +    if (next_picture_due(g_last, now, period)) wait_until(g_last);
  }
- 
+
  double process_cpu_seconds() {
-@@ -2617,6 +2765,8 @@
+@@ -2389,8 +2579,24 @@
+                          target_hz, size.c_str(), tenths / 10, tenths % 10);
+         }
+     }
++    const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
++    // A second that was too slow says so in the log. Many waits: the program and the card waited for each other over values that the game reads
++    // back. Few waits and little load on the processor: the card is at its limit. (The card's load in the title is only an estimate.)
++#ifdef PS2_GPU
++    static std::uint32_t waits_start = 0;
++    static std::uint64_t wait_us_start = 0;
++    const std::uint32_t waits = ps2::gs::gpu::g_card_waits.load();
++    const std::uint64_t wait_us = ps2::gs::gpu::g_card_wait_us.load();
++    static int slow_lines = 0;
++    if (!mixed && frames < 0.95 * target_hz * seconds && slow_lines < 600) {
++        ++slow_lines;
++        std::fprintf(stderr, "[video] slow second at frame %llu: processor %.0f%%, %u waits for values from the card, %.0f ms\n", static_cast<unsigned long long>(ps2::frames_run()),
++                     (cpu - cpu_start) / seconds * 100.0, waits - waits_start, static_cast<double>(wait_us - wait_us_start) / 1000.0);
++    }
++    waits_start = waits;
++    wait_us_start = wait_us;
++#endif
+     mixed = false;
+-    const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
+     char title[192];
+     const double queued = queued_ms();
+     char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
+@@ -2646,6 +2852,8 @@
  // The sound device asks for its next block (its own thread): the pipe hands over the game's sound, stretched when the game is slow,
  // and the tone for F5, F8 and F9 is mixed on top, and the player's volume comes last.
  // Only the device thread writes these counters. Read them after closing SDL.
@@ -1270,7 +1635,7 @@
  static std::uint64_t shutdown_frames = 0;
  static bool shutdown_fade = false;
  void audio_callback(void *, Uint8 *stream, int length) {
-@@ -2626,6 +2776,7 @@
+@@ -2655,6 +2863,7 @@
          ps2::crash::enter_thread(ps2::crash::Thread::Sound);
      }
      ps2::crash::test_poll(ps2::crash::Thread::Sound);
@@ -1278,7 +1643,7 @@
      // A final card write or graphics teardown can outlive the last sample.
      // Drain queued audio first, then use the existing click-free fade. Never
      // enter this path for a slow or stalled race that can still produce sound.
-@@ -2680,6 +2831,11 @@
+@@ -2709,6 +2918,11 @@
          std::fprintf(stderr, "[audio] the device got %.2f s of sound in %.2f s; the queue ran dry %llu times (about %.2f s of silence in between), %llu samples dropped\n",
                       static_cast<double>(s.pushed) / 48000.0, wall, static_cast<unsigned long long>(s.dry), static_cast<double>(s.silence) / 48000.0,
                       static_cast<unsigned long long>(s.dropped));
@@ -1290,7 +1655,7 @@
          if (g_pipe->stretch())
              std::fprintf(stderr, "[audio] stretching: %.2f s of game sound played as %.2f s, %.2f s of that stretched (slowest tempo x%.2f; %.2f s at the limit of x%.1f, where it runs dry like without stretching)\n",
                           s.consumed / 48000.0, static_cast<double>(s.played) / 48000.0, static_cast<double>(s.stretched) / 48000.0, 1.0 / s.slowest,
-@@ -2720,10 +2876,7 @@
+@@ -2749,10 +2963,7 @@
      g_beep_on = no_beep.empty() || no_beep == "0";
      g_pad_log = !pad_log.empty() && pad_log != "0";
      if (!script.empty()) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
@@ -1302,7 +1667,7 @@
      // button layouts for pads SDL does not know by itself: a gamecontrollerdb.txt next to ps2run (SDL_GAMECONTROLLERCONFIG_FILE
      // and SDL_GAMECONTROLLERCONFIG work too)
      if (char *base = SDL_GetBasePath()) {
-@@ -2871,10 +3024,26 @@
+@@ -2906,10 +3117,26 @@
      }
      // Also without a device: one can come later (plugged in, chosen in the menu). Until then the pipe drops what it cannot hold.
      if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
@@ -1329,10 +1694,10 @@
      SDL_ShowCursor(SDL_DISABLE);  // no pointer over the game (the title bar and the window's edge still show it)
      g_notice_text = kStartNotice;
      std::fprintf(stderr, "[menu] the quick menu: F1%s on the keyboard, hold Select then press Start (or Guide) on a controller\n",
-@@ -2985,6 +3154,17 @@
+@@ -3020,6 +3247,17 @@
  }  // namespace
  #endif
- 
+
 +// The threaded loop calls _Exit instead of returning to main. Finish
 +// bounded QA/setup compilations on both paths after stopping the audio.
 +static int finish_window_run(int result) {
@@ -1347,7 +1712,7 @@
  int run_window(const std::function<int()> &emulate) {
  #ifdef _WIN32
      // The graphics start compiles the shaders: about 4 s with DXC on the test laptop (7 s without an answer from the window), 37 s with FXC
-@@ -3020,7 +3200,7 @@
+@@ -3056,7 +3294,7 @@
  #ifdef __APPLE__
          destroy_metal_view();
  #endif
@@ -1356,7 +1721,7 @@
      }
      ps2::g_options.on_vblank = [] {
          ra::tick();
-@@ -3101,6 +3281,7 @@
+@@ -3137,6 +3375,7 @@
      wheel_force::stop();
      wheel::close();
      if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
@@ -1445,6 +1810,17 @@
          if (fs::is_directory(out_dir, ec)) {
 --- a/recomp/vurecomp_gen.cpp
 +++ b/recomp/vurecomp_gen.cpp
+@@ -646,8 +646,8 @@
+ // key of the subroutine at its entry in the code memory as it is (vu::vu0_key, cached until the code changes) before it goes there.
+ // A return goes back into the program (its code is the program's own, checked by the key at the start). Any other target (a subroutine
+ // this build does not know, changed code) puts registers and data memory back as they were at the start and runs the whole program
+-// in the interpreter (vu::vu0_restart): exact, only slower. That copy of the state is why every call of such a program saves the
+-// registers and the 4 KiB of data memory first.
++// in the interpreter (vu::vu0_restart): exact, only slower. That is why such a program saves the registers and the 4 KiB of data memory first, unless
++// its start already shows that every jump will go to a known place (generate, `sure`).
+ struct Calls {
+     std::vector<std::uint8_t> code;                              // the program's recording with the subroutines' code put in
+     std::vector<std::uint32_t> pcs;                              // the pairs of the program and of every subroutine
 @@ -690,11 +690,56 @@
              if (std::find(own.begin(), own.end(), back) == own.end()) return false;
              c.returns.push_back(back);
@@ -1504,13 +1880,135 @@
      }
      for (std::uint32_t pc : own) if (!plain(p.code, pc)) return false;
      c.code = p.code;
-@@ -1623,7 +1668,7 @@
+@@ -912,6 +957,75 @@
+     }
+     const ps2::vu::StallPlan plan = ps2::vu::stall_plan(p.code.data(), kMask, pcs, p.entry, dyn ? &calls.targets : nullptr, e_handoff);
+     if (!plan.ok) return {};
++    // Only instructions in or after a loop can reach the VU0 step
++    // limit. Remove the acyclic prefix by counting incoming edges. Include
++    // every possible JR destination, even when the particular path is cold.
++    std::set<std::uint32_t> looped;
++    if (p.unit == 0) {
++        std::map<std::uint32_t, unsigned> incoming;
++        std::vector<std::uint32_t> ready;
++        for (auto pc : pcs)
++            for (auto to : successors(pc))
++                if (to >= 0 && in.count(static_cast<std::uint32_t>(to))) ++incoming[static_cast<std::uint32_t>(to)];
++        for (auto pc : pcs) if (!incoming[pc]) ready.push_back(pc);
++        while (!ready.empty()) {
++            const auto pc = ready.back();
++            ready.pop_back();
++            for (auto to : successors(pc)) {
++                if (to < 0 || !in.count(static_cast<std::uint32_t>(to))) continue;
++                const auto t = static_cast<std::uint32_t>(to);
++                if (!--incoming[t]) ready.push_back(t);
++            }
++        }
++        for (auto pc : pcs) if (incoming[pc]) looped.insert(pc);
++    }
++    // What the registers of the jumps can hold (bit n of `other`: something unknown; of `entry`: what the caller left there). A constant
++    // or a return address that is a known target sets neither. When no jump can meet something unknown, whether the function will
++    // reach `bail` is decided by the values at its start, and the copy for it is only made then.
++    std::uint32_t jump_other = 0, jump_entry = 0;
++    if (dyn) {
++        struct Held { std::uint32_t other = 0, entry = 0; };
++        std::map<std::uint32_t, Held> held;
++        held[p.entry & kMask].entry = 0xFFFFu;
++        const auto known = [&](std::uint32_t t) { return std::binary_search(calls.targets.begin(), calls.targets.end(), t & kMask); };
++        for (bool changed = true; changed;) {
++            changed = false;
++            for (std::uint32_t pc : pcs) {
++                Held h = held[pc];
++                const std::uint32_t lo = word(p.code, pc), hi = word(p.code, pc + 4);
++                if (!(hi & 0x80000000u)) {
++                    const unsigned to = (lo >> 16) & 15u;
++                    if (const int w = vi_written(lowers[pc].code); w > 0) {
++                        const std::uint32_t bit = 1u << (w & 15);
++                        const std::uint32_t value = ((lo >> 10) & 0x7800u) | (lo & 0x7FFu);
++                        const bool constant = (lo >> 25) == 0x08u && !((lo >> 11) & 15u) && static_cast<int>(to) == w && known(value * 8u);
++                        h.entry &= ~bit;
++                        h.other = constant ? h.other & ~bit : h.other | bit;
++                    }
++                    if (ps2::vu::links(lo) && ps2::vu::is_branch(lo) && to) {
++                        h.entry &= ~(1u << to);
++                        h.other = known(pc + 16u) ? h.other & ~(1u << to) : h.other | (1u << to);
++                    }
++                }
++                for (std::int64_t s : successors(pc)) {
++                    if (s < 0 || !in.count(static_cast<std::uint32_t>(s))) continue;
++                    Held &n = held[static_cast<std::uint32_t>(s)];
++                    if ((h.other & ~n.other) || (h.entry & ~n.entry)) {
++                        n.other |= h.other;
++                        n.entry |= h.entry;
++                        changed = true;
++                    }
++                }
++            }
++        }
++        for (std::uint32_t pc : pcs) {
++            const std::uint32_t lo = word(p.code, pc);
++            if ((word(p.code, pc + 4) & 0x80000000u) || !ps2::vu::is_jump_register(lo)) continue;
++            const std::uint32_t bit = 1u << ((lo >> 11) & 15u);
++            jump_other |= held[pc].other & bit;
++            jump_entry |= held[pc].entry & bit;
++        }
++    }
+     for (std::uint32_t pc : pcs) live_in[pc] = false;
+     for (bool changed = true; changed;) {
+         changed = false;
+@@ -1173,8 +1287,22 @@
+     };
+     bool any_back = false;
+     for (std::uint32_t pc : pcs) any_back = any_back || back(pc) || wrap_back(pc);
+-    if (p.unit == 0 || any_back) o += "    std::uint32_t steps = 0;\n";
+-    if (dyn) o += "    const Vu0Regs saved = r;\n    std::uint8_t saved_mem[4096];\n    std::memcpy(saved_mem, mem, sizeof saved_mem);\n";
++    if (!looped.empty() || any_back) o += "    std::uint32_t steps = 0;\n";
++    if (dyn) {
++        std::string sure = jump_other ? "false" : "true";
++        if (!jump_other) {
++            for (const auto &[t, key] : calls.subs) sure += std::format(" && vu::vu0_key({}u) == 0x{:016X}ull", t, key);
++            for (unsigned n = 0; n < 16; ++n) {
++                if (!((jump_entry >> n) & 1u)) continue;
++                std::string any;
++                for (std::uint32_t t : calls.targets) any += std::format("{}((r.vi[{}] * 8u) & {}u) == {}u", any.empty() ? "" : " || ", n, kMask, t);
++                sure += " && (" + any + ")";
++            }
++        }
++        o += std::format("    const bool sure = {};  // every jump goes to a known place\n", sure);
++        o += "    alignas(Vu0Regs) unsigned char saved[sizeof(Vu0Regs)];\n    std::uint8_t saved_mem[4096];\n"
++             "    if (!sure) {\n        std::memcpy(saved, &r, sizeof r);\n        std::memcpy(saved_mem, mem, sizeof saved_mem);\n    }\n";
++    }
+     if (!delay.empty()) o += "    std::uint16_t bk = 0, next_bk = 0;\n    unsigned bi = 0;\n    (void)bk;\n    (void)next_bk;\n    (void)bi;\n";
+     // An instruction whose stall depends on the path that led to it reads the pipeline state index `st` the edges set.
+     const auto list = [](const auto &v) {
+@@ -1406,7 +1534,10 @@
+             if (!(hi & 0x80000000u) && l.supported) body += l.after_upper;
+         }
+         std::string stop;
+-        if (p.unit == 0) {
++        if (p.unit == 0 && !looped.count(pc)) {
++            if (pc == (p.entry & kMask)) stop = "if (vu::stopped()) return; ";
++            if (!looped.empty()) stop += "++steps; ";
++        } else if (p.unit == 0) {
+             stop = std::format("if (steps >= 1000000u) {{ std::fprintf(stderr, \"[vu0] program at 0x{:04X} did not end\\n\"); return; }} ", p.entry);
+             stop += "if (!(steps & 255u) && vu::stopped()) return; ++steps; ";
+         }
+@@ -1530,7 +1661,7 @@
+         else if (next < pc) o += std::format("    {}{}goto {};\n", wrap_count, edge(next), label(next));
+         else if (const std::string e = edge(next); !e.empty()) o += "    " + e + "\n";
+     }
+-    if (dyn) o += std::format("bail:\n    r = saved;\n    std::memcpy(mem, saved_mem, sizeof saved_mem);\n    vu::vu0_restart({}u);\n    return;\n", p.entry & kMask);
++    if (dyn) o += std::format("bail:\n    std::memcpy(static_cast<void *>(&r), saved, sizeof r);\n    std::memcpy(mem, saved_mem, sizeof saved_mem);\n    vu::vu0_restart({}u);\n    return;\n", p.entry & kMask);
+     if (any_back) {
+         o += "give_up:\n";
+         if (moved) o += "    vu::abort_kick(packet);\n";
+@@ -1623,7 +1754,7 @@
  // 32: VU1 programs read their float constants (pairs with the I bit) from the code memory; their key does not hold them (#310).
  // 33: the EFU uses integer arithmetic and can run under the body's rounding mode.
  // 34: the processor rounds toward zero and flushes tiny results, so no result is cleaned any more; Q stays in a vector register.
 -const char *const kGeneratorVersion = "vurecomp 34";
-+const char *const kGeneratorVersion = "vurecomp 34 fixed-jr";
- 
++const char *const kGeneratorVersion = "vurecomp 34 fixed-jr calls-1";
+
  // The key a program is built and found under, worked out from its code: VU0 keeps program_key (the address counts), VU1 has program_key_moved
  // (the same code at any address is one program). A recording of the old kind (VU1, its name holds a key that counted the address) is a
 --- a/runtime/include/ps2/system.hpp
@@ -1526,7 +2024,43 @@
  // What the player should be told. kind: 0 working on it, 1 saved, 2 loaded, 3 report written, 4 trouble, 5 another renderer draws. Returns the newest message
 --- a/runtime/src/gs/gif.cpp
 +++ b/runtime/src/gs/gif.cpp
-@@ -297,7 +297,15 @@
+@@ -50,6 +50,10 @@
+         Reg128 q;
+         std::memcpy(&q, data + static_cast<std::size_t>(i) * 16, 16);
+         if (!p.active) {
++            if (const std::uint32_t taken = sink.strips(p, q, data + static_cast<std::size_t>(i) * 16, qwc - i)) {
++                i += taken - 1;
++                continue;
++            }
+             p.nloop = static_cast<std::uint32_t>(q.d[0]) & 0x7FFFu;
+             p.eop = (q.d[0] >> 15) & 1u;
+             p.flg = static_cast<std::uint32_t>(q.d[0] >> 58) & 3u;
+@@ -170,6 +174,24 @@
+         gs::g_state.q = 1.0f;
+         if (((q.d[0] >> 46) & 1u) && p.flg == 0) gs::write(0x00, (q.d[0] >> 47) & 0x7FFu);
+     }
++    // Tags in a row with one strip each go to the GS together (gs::write_strip_tags); `p` is left as after the last of them.
++    std::uint32_t strips(Path &p, const Reg128 &q, const std::uint8_t *data, std::uint32_t qwc) {
++        if (!gs::strip_tag(q.d, gs::g_state.prim)) return 0;
++        const gs::StripTags done = gs::write_strip_tags(data, qwc);
++        if (!done.tags) return 0;
++        std::uint64_t last[2];
++        std::memcpy(last, data + static_cast<std::size_t>(done.last) * 16, 16);
++        g_tags[path][0] += done.tags;
++        g_last_tag[path][0] = last[0];
++        g_last_tag[path][1] = last[1];
++        p.nloop = p.loop = static_cast<std::uint32_t>(last[0]) & 0x7FFFu;
++        p.eop = (last[0] >> 15) & 1u;
++        p.flg = 0;
++        p.nreg = static_cast<std::uint32_t>(last[0] >> 60);
++        p.regs = last[1];
++        p.reg = 0;
++        return done.qwords;
++    }
+     void packed(std::uint32_t reg, const Reg128 &q) {
+         // 0xB is the one PACKED descriptor the GS manual leaves reserved; 0xE is A+D, whose address byte must name a register.
+         if ((reg == 0xEu && !exists(static_cast<std::uint32_t>(q.d[1]) & 0xFFu)) || reg == 0xBu) [[unlikely]]
+@@ -297,7 +319,15 @@
      bool masked = false, mid_packet = false, flowing = false;
      std::uint64_t left = 0;
      bool eop = false;
@@ -1541,9 +2075,9 @@
 +        first = 0;
 +    }
  } g_held;
- 
+
  bool hold_here() { return !gs::queue::vu_active() || gs::queue::role() == gs::queue::Role::Vu; }
-@@ -374,15 +382,16 @@
+@@ -374,15 +404,16 @@
  void release(bool only_one) {
      Held &h = g_held;
      std::size_t done = 0;
@@ -1561,9 +2095,9 @@
 +    h.first += done * 16;
 +    if (h.empty() || (h.first >= (8u << 20) && h.first * 2 >= h.data.size())) h.compact();
  }
- 
+
  }
-@@ -515,7 +524,7 @@
+@@ -515,7 +546,7 @@
              release(false);
          }
          if ((path & 3) == 3) {
@@ -1572,7 +2106,7 @@
                  gs::TripTicket ticket;
                  std::memcpy(&ticket, data, sizeof ticket);
                  std::vector<std::uint8_t> bytes = gs::trip_fetch(ticket);
-@@ -542,7 +551,7 @@
+@@ -542,7 +573,7 @@
          out(path, data, qwc);
          return;
      }
@@ -1581,7 +2115,7 @@
          std::uint32_t done = 0;
          while (done < qwc && (!h.masked || h.mid_packet)) done += packet_length(data + static_cast<std::size_t>(done) * 16, qwc - done);
          out(3, data, done);
-@@ -694,9 +703,9 @@
+@@ -694,9 +725,9 @@
      h.masked = masked;
      // The packet that starts as the mask drops gets through even if the mask goes straight
      // back up; the rest waits for more GIF traffic or for VIF1 to go idle with it still down.
@@ -1592,7 +2126,7 @@
 +        h.flowing = !h.empty();
      }
  }
- 
+
 --- /dev/null
 +++ b/runtime/src/gs/gpu/decode_index.hpp
 @@ -0,0 +1,46 @@
@@ -1644,10 +2178,11 @@
 +}
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -4,9 +4,11 @@
+@@ -4,9 +4,12 @@
  #include "override_arena.hpp"
  #include "pcsx2tex.hpp"
  #include "setup.hpp"
++#include "strips.hpp"
 +#include "decode_index.hpp"
  #include "tiles.hpp"
  #include "ps2/card_wait.hpp"
@@ -1656,7 +2191,7 @@
  #include "ps2/os.hpp"
  #include "ps2/system.hpp"
  #include "ps2/video.hpp"
-@@ -93,6 +95,7 @@
+@@ -93,6 +96,7 @@
  WGPUAdapter g_adapter = nullptr;
  #ifdef _WIN32
  bool g_prime_startup_uploads = false;
@@ -1664,9 +2199,9 @@
  #endif
  WGPUSurface g_surface = nullptr;
  WGPUTextureFormat g_surface_format = WGPUTextureFormat_Undefined;
-@@ -136,6 +139,13 @@
+@@ -138,6 +142,13 @@
  bool g_scale_edges = true;  // PS2_SCALE_EDGES=0: upscaled 2D pieces drawn as triangles may read past their texels (EDGE_CLAMP in gs.wgsl)
- 
+
  std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1u) * g_field_words; }
 +
 +// Browser WebGPU reports nanoseconds. Native backends can return raw
@@ -1675,12 +2210,20 @@
 +std::uint64_t elapsed_ns(const std::uint64_t *pair) {
 +    return pair[1] > pair[0] ? static_cast<std::uint64_t>((pair[1] - pair[0]) * g_ns_per_tick + 0.5) : 0;
 +}
- 
+
  bool g_timestamps = false;
  std::uint32_t g_vendor_id = 0;  // PCI vendor id of the chosen adapter (0x8086 Intel), 0 when unknown
-@@ -1088,6 +1098,11 @@
+@@ -610,6 +621,7 @@
+ struct Batch {
+     Shapes &prims = g_shapes;
+     std::vector<std::uint32_t> setups;
++    std::vector<std::uint64_t> pixels;  // box area per setup, excluding self reads
+     std::vector<std::uint32_t> mips;  // kMipWords per setup, the same index as `setups` (make_mip)
+     bool any_mip = false;             // a setup of the batch has mipmap words that are not zero: the table goes to the chip
+     std::uint32_t setup_serial = 0;  // the cache serial of the setup that is the last one of `setups`; 0: none (see draw)
+@@ -1067,6 +1079,11 @@
  };
- 
+
  WGPUBuffer g_cache = nullptr;
 +namespace host_uploads {
 +bool later(WGPUBuffer to, std::uint64_t offset, const void *from, std::uint64_t size);
@@ -1690,7 +2233,7 @@
  std::vector<std::uint32_t> g_cache_copy;
  std::deque<CacheEntry> g_cache_ring;
  std::unordered_multimap<std::uint64_t, CacheEntry *> g_cache_index;
-@@ -1159,8 +1174,13 @@
+@@ -1138,8 +1155,13 @@
      to[words - 1] = 0;
      to[words - 2] = 0;
      std::memcpy(to, bytes, n);
@@ -1706,7 +2249,18 @@
      g_cache_ring.push_back({key, offset, words, n, g_serial, ++g_cache_uids});
      g_cache_uid = g_cache_uids;
      g_cache_index.emplace(key, &g_cache_ring.back());
-@@ -3523,6 +3543,9 @@
+@@ -3376,7 +3398,9 @@
+                      setups, g_tex_dump_enabled, g_tex_overrides_enabled, g_tex_pack.size(), b.route);
+     }
+     const auto ensure_setup_taps = [&] {
+-        if (g_setup_taps.empty()) {
++        if (g_setup_taps.empty() && b.pixels.size() == setups) {
++            g_setup_taps.assign(b.pixels.begin(), b.pixels.end());
++        } else if (g_setup_taps.empty()) {  // synthesized or replayed batch
+             g_setup_taps.assign(setups, 0.0);
+             for (std::uint32_t q = 0; q < prims; ++q) {
+                 const std::uint32_t *rec = b.prims.data() + q * kPrimWords;
+@@ -3502,6 +3526,9 @@
      const bool big = prims > kDecodePrims, cache = g_dec_on && !hw::enabled();
      if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
      ++g_dec_batch;
@@ -1716,7 +2270,7 @@
      static const int kKey[] = {12, 13, 14, 15, 16, 17, 20, 22};
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
-@@ -3538,8 +3561,9 @@
+@@ -3517,8 +3544,9 @@
              for (int k : kKey) same = same && a[k] == c[k];
              return same;
          };
@@ -1727,7 +2281,15 @@
              const std::uint32_t *o = b.setups.data() + d.setup * kSetupWords;
              if (!same_key(o, w)) continue;
              // Full decodes (cached or full-height pictures) cover every row; partial picture decodes
-@@ -4177,8 +4201,34 @@
+@@ -3847,6 +3875,7 @@
+     exact_reset();
+     b.prims.clear();
+     b.setups.clear();
++    b.pixels.clear();
+     b.mips.clear();
+     b.any_mip = false;
+     b.has_self_tex = false;
+@@ -4156,8 +4185,34 @@
              for (std::size_t k = i; k < j; ++k) clut ? hw::live_reader(g_pre[k].range.lo, g_pre[k].range.hi) : hw::live_writer(g_pre[k].range.lo, g_pre[k].range.hi);
          }
          const std::size_t before = g_commands.size();
@@ -1764,10 +2326,10 @@
          if (g_bench.capturing && hw::enabled() && g_commands.size() > before) {
              Range both;
              for (std::size_t k = i; k < j; ++k) both.add(g_pre[k].range.lo, g_pre[k].range.hi);
-@@ -4356,6 +4406,177 @@
+@@ -4335,6 +4390,177 @@
      else g_query_pending = false;
  }
- 
+
 +// Upload buffers in ordinary memory (Linux, Vulkan). wgpuQueueWriteBuffer copies into a staging buffer that the library puts into the card's
 +// own memory where the processor can reach it. The NVIDIA driver can take such a mapping back and restore it page by page; it then came
 +// back without the kernel's memory type tracking, and the copy of a frame's data (5 MB) fell from 1.2 GB/s to 2.3 MB/s: 0.3 pictures a second until
@@ -1942,7 +2504,7 @@
  namespace post {
  // The calls submit() makes after recording, in the same order (upload_data, the parameter records, finish, submit, the timestamps' map,
  // the poll; then present()'s present and releases).
-@@ -4363,13 +4584,30 @@
+@@ -4342,13 +4568,30 @@
      const auto from = std::chrono::steady_clock::now();
      if (j.blit) wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, j.blit_words, sizeof j.blit_words);
      j.blit = false;
@@ -1974,7 +2536,7 @@
      wgpuCommandBufferRelease(cmd);
      wgpuCommandEncoderRelease(j.enc);
      if (j.measure) {
-@@ -4699,14 +4937,14 @@
+@@ -4678,14 +4921,14 @@
          for (std::uint32_t i = 0; t && i < n; ++i) {
              while (info < g_command_info.size() && g_command_info[info].index < i) ++info;
              std::fprintf(g_profile_out, "%llu %u %s %llu %u %u", static_cast<unsigned long long>(frame_count()), i, kEntryPoints[g_commands[i].pipeline],
@@ -1991,7 +2553,7 @@
                           post::g_blit[1], post::g_blit[4], post::g_blit[7]);  // window size, picture size, blend of two fields, look
          wgpuBufferUnmap(g_profile_read);
      }
-@@ -4747,6 +4985,7 @@
+@@ -4726,6 +4969,7 @@
          return;
      }
      post::drain();  // the last hand-over is submitted (and its picture presented) before anything of this one reaches the queue
@@ -1999,7 +2561,7 @@
      finish_tiles(true);  // the helper's lists go into the arena before it is measured, copied or uploaded
      place_shapes();
      if (g_bench.capturing) bench_capture();
-@@ -4785,7 +5024,7 @@
+@@ -4764,7 +5008,7 @@
              std::uint64_t t[2];
              std::memcpy(t, mapped, sizeof t);
              if (t[1] > t[0]) {
@@ -2008,7 +2570,46 @@
                  ++g_measured;
              }
          }
-@@ -5982,6 +6221,7 @@
+@@ -4933,7 +5177,16 @@
+     return slow_reads <= 20 || slow_reads % 100 == 0;
+ }
+
++struct CountWait {  // counts one wait for the card
++    std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
++    ~CountWait() {
++        ++g_card_waits;
++        g_card_wait_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from).count());
++    }
++};
++
+ void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
++    CountWait count;
+     post::drain();
+     const bool diagnose = readback_log_enabled();
+     const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+@@ -5901,9 +6154,19 @@
+ static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
+ static bool g_gl = false;                      // OpenGL is the open API
+
++// Is a graphics card that a program only plays welcome? No: Microsoft's stand-in (the Basic Render Driver, all that Windows offers where the
++// chip has no Direct3D 12) crashed while it built our draw programs, and the software renderer needs no such detour. For tests:
++// PS2_GPU_SOFTWARE_ADAPTER=1, or PS2_GPU_FALLBACK, which asks for one.
++static bool software_adapters() {
++#ifdef __EMSCRIPTEN__
++    return true;
++#else
++    return os::env("PS2_GPU_SOFTWARE_ADAPTER") == "1" || std::getenv("PS2_GPU_FALLBACK") != nullptr;
++#endif
++}
++
+ // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
+-// back, so the next API can be tried. A software adapter (Direct3D's WARP) is only taken when software_ok: a real graphics chip on
+-// another API is better.
++// back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
+ static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
+ #ifdef __EMSCRIPTEN__
+     g_instance = wgpuCreateInstance(nullptr);
+@@ -5961,6 +6224,7 @@
      g_vendor_id = 0;
  #ifdef _WIN32
      g_prime_startup_uploads = false;
@@ -2016,7 +2617,7 @@
  #endif
      WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
      if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
-@@ -5990,6 +6230,7 @@
+@@ -5969,6 +6233,7 @@
          g_prime_startup_uploads = (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12) &&
                                    info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
                                    os::env("PS2_GPU_PRIME_UPLOAD") != "0";
@@ -2024,7 +2625,7 @@
  #endif
          g_gl = info.backendType == WGPUBackendType_OpenGL || info.backendType == WGPUBackendType_OpenGLES;
          g_vendor_id = info.vendorID;
-@@ -6001,8 +6242,11 @@
+@@ -5980,12 +6245,15 @@
                                                                               : "other";
          const bool software = info.adapterType == WGPUAdapterType_CPU;
  #ifdef _WIN32
@@ -2037,7 +2638,12 @@
                             os::env("PS2_GPU_LIMIT_READBACK") != "0";
  #endif
          if (software && !software_ok)
-@@ -6032,10 +6276,22 @@
+-            std::fprintf(stderr, "[gpu] %s has only a software adapter (%.*s): looking for a real graphics chip on another API first\n", name, static_cast<int>(info.device.length), info.device.data);
++            std::fprintf(stderr, "[gpu] %s has only a software adapter (%.*s): not used (PS2_GPU_SOFTWARE_ADAPTER=1 allows it)\n", name, static_cast<int>(info.device.length), info.device.data);
+         else
+             std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
+         wgpuAdapterInfoFreeMembers(info);
+@@ -6011,10 +6279,22 @@
      limits.maxBufferSize = supported.maxBufferSize;
      WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
      dd.requiredLimits = &limits;
@@ -2061,20 +2667,191 @@
      dd.requiredFeatures = features;
      dd.uncapturedErrorCallbackInfo.callback = on_error;
      bool device_done = false;
-@@ -6181,6 +6437,12 @@
-     else if (order.size() > 1) std::fprintf(stderr, "[gpu] graphics API: %s (%s could not be used, see above)\n", chosen->name, order[0].name);
-     if (g_dx12_compiler) std::fprintf(stderr, "[gpu] Direct3D 12 shader compiler: %s (PS2_DX12_COMPILER=fxc|dxc picks)\n", g_dx12_compiler);
-     g_queue = wgpuDeviceGetQueue(g_device);
+@@ -6319,10 +6599,11 @@
+ #endif
+     }
+ #endif
+-    // First round: real graphics chips only; second round (when there is more than one API to try): software adapters too.
++    // First round: real graphics chips only; second round, only where software adapters are welcome: those too.
++    const bool allow_software = !g_hardware_only && software_adapters();
+     const Try *chosen = nullptr;
+     const std::string dxc = find_dxc();
+-    for (int round = 0; round < 2 && !chosen; ++round) {
++    for (int round = 0; round < (allow_software ? 2 : 1) && !chosen; ++round) {
+         for (const Try &t : order) {
+ #ifdef __EMSCRIPTEN__
+             const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
+@@ -6330,7 +6611,7 @@
+             const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
+ #endif
+             // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
+-            const bool software_ok = !g_hardware_only && (round == 1 || order.size() == 1);
++            const bool software_ok = allow_software && (round == 1 || order.size() == 1);
+             bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
+             if (!opened) {
+                 if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
+@@ -6356,6 +6637,12 @@
+         ScaleSet stale;
+         exchange_programs(stale, entry);
+     }
 +#ifndef __EMSCRIPTEN__
 +    if (g_timestamps) {
 +        g_ns_per_tick = wgpuQueueGetTimestampPeriod(g_queue);
 +        std::fprintf(stderr, "[gpu] timestamp period %.6f ns\n", g_ns_per_tick);
 +    }
 +#endif
- 
+
      if (const std::string spec = os::env("PS2_GPU_PROFILE"); !spec.empty()) {
          char path[512] = {};
-@@ -7577,6 +7839,15 @@
+@@ -6380,6 +6667,19 @@
+     // PS2_SHARP_2D: how upscaled 2D art (text, icons, menus) is filtered, see SHARP in gs.wgsl: 0 plain bilinear, 1 sharp (the
+     // default), 2 sharpest
+     if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 2u);
++    // Select once before starting the tile workers. The scale can change
++    // during a race, so each builder checks its current sample grid.
++    bool precise = false;
++    if (!hw::enabled() && os::env("PS2_GS_SHADER").empty()) {
++        WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
++        const bool known = wgpuAdapterGetInfo(g_adapter, &info) == WGPUStatus_Success;
++        precise = tiles::want_sample_spans(os::env("PS2_NATIVE_SPANS"), known ? info.vendorID : 0,
++                                           known && info.adapterType == WGPUAdapterType_IntegratedGPU &&
++                                               (info.backendType == WGPUBackendType_D3D12 || info.backendType == WGPUBackendType_Vulkan));
++        if (known) wgpuAdapterInfoFreeMembers(info);
++    }
++    tiles::enable_sample_spans(precise);
++    if (precise) std::fprintf(stderr, "[gpu] Sample triangle spans at 1x and 2x (PS2_NATIVE_SPANS=0 disables)\n");
+     g_scale_edges = os::env("PS2_SCALE_EDGES") != "0";
+     if (const int tile = std::atoi(os::env("PS2_TILE").c_str()); tile == 4 || tile == 8 || tile == 16) g_tile = tile;
+     g_strips = os::env("PS2_GPU_STRIPS") == "1";
+@@ -6996,6 +7296,7 @@
+             setup_index = static_cast<std::uint32_t>(setups);
+             new_setup = true;
+             b.setups.insert(b.setups.end(), setup, setup + kSetupWords);
++            b.pixels.push_back(0);
+             b.mips.insert(b.mips.end(), cache.mip, cache.mip + kMipWords);
+             if (cache.mip[0]) {
+                 b.any_mip = true;
+@@ -7087,6 +7388,7 @@
+     }
+     if (g_exact.pending_valid || g_exact.state == 1) [[unlikely]] exact_follow(rec, setup);  // it does nothing else (most shapes: a call saved)
+     if (g_live && b.route == 1) [[unlikely]] hw::live_shape(cache.look, setup, rec, fresh_batch);  // the card's checks start now
++    if (!self_tex) b.pixels[setup_index] += static_cast<std::uint64_t>(maxx - minx + 1) * (maxy - miny + 1);
+     b.minx = std::min(b.minx, minx);
+     b.miny = std::min(b.miny, miny);
+     b.maxx = std::max(b.maxx, maxx);
+@@ -7101,7 +7403,13 @@
+ // out of the per-triangle loop and writes triangle records directly into g_batch.prims. Falls back to
+ // per-triangle draw() whenever mipmaps, the centred 1:1 copies of an upscaled picture, a smooth texture above 1x that may lie on pages
+ // the GS drew (kUpscaledSource; asked once per strip, for all its pages), fb/z texture overlap, a shared fb/z page, or live/trace modes are active so output is bit-for-bit identical (tests/draw_strip.cpp).
+-void draw_strip(const State &st, const Vertex *v, int verts, std::uint64_t draw_mask) {
++bool strips_on() {
++    static const bool enabled = os::env("PS2_STRIP_BLOCKS") != "0";
++    return enabled && !g_live && !hw::enabled() && !stat::g_on && !g_exact.pending_valid && g_exact.state != 1 &&
++           !(g_batch_log_frame > 1 && frame_count() == g_batch_log_frame);
++}
++
++void draw_strip(const State &st, const Vertex *v, int verts, std::uint64_t draw_mask, const prim_setup::Strip *block) {
+     if (verts < 3 || !draw_mask) return;
+     const auto fallback = [&](int start) {
+         for (int i = start; i <= verts - 3; ++i)
+@@ -7212,15 +7520,27 @@
+     std::uint32_t zpage_w, zpage_h, zcells = ~0u;
+     page_size(b.zpsm, zpage_w, zpage_h);
+     const int zpage_x = std::countr_zero(zpage_w), zpage_y = std::countr_zero(zpage_h);
++    // The setup and depth guards above may already have drawn a prefix.
++    // Generate records only for the remaining triangles, in their original order.
++    if (block) {
++        prim_setup::StripBoxes boxes;
++        prim_setup::boxes(*block, boxes, samples, setup10, setup11);
++        draw_mask &= boxes.drawn & (~0ull << i);
++        boxes.drawn = draw_mask;
++        prim_setup::records(*block, boxes, setup_index, iip, dst);
++    }
+     for (; i <= verts - 3; ++i) {
+         if (!((draw_mask >> i) & 1ull)) continue;
+-        int box[4];
+-        if (!prim_setup::triangle(dst, box, v + i, ofx, ofy, samples, setup10, setup11, fst, iip)) continue;
+-        const int minx = box[0], miny = box[1], maxx = box[2], maxy = box[3];
+-        if (minx > maxx || miny > maxy) continue;
+-        dst[0] = setup_index;
+-        dst[2] = static_cast<std::uint32_t>(minx) | (static_cast<std::uint32_t>(miny) << 16);
+-        dst[3] = static_cast<std::uint32_t>(maxx) | (static_cast<std::uint32_t>(maxy) << 16);
++        if (!block) {
++            int box[4];
++            if (!prim_setup::triangle(dst, box, v + i, ofx, ofy, samples, setup10, setup11, fst, iip)) continue;
++            if (box[0] > box[2] || box[1] > box[3]) continue;
++            dst[0] = setup_index;
++            dst[2] = static_cast<std::uint32_t>(box[0]) | (static_cast<std::uint32_t>(box[1]) << 16);
++            dst[3] = static_cast<std::uint32_t>(box[2]) | (static_cast<std::uint32_t>(box[3]) << 16);
++        }
++        const int minx = dst[2] & 65535u, miny = dst[2] >> 16, maxx = dst[3] & 65535u, maxy = dst[3] >> 16;
++        b.pixels[setup_index] += static_cast<std::uint64_t>(maxx - minx + 1) * (maxy - miny + 1);
+         dst += kPrimWords;
+         ++shapes;
+         if (writes.depth) {
+@@ -7549,6 +7869,7 @@
+     for (PendingDownload &p : g_pending)
+         if (p.busy && p.serial == serial) target = &p;
+     if (!target) return false;
++    CountWait count;
+     const bool diagnose = readback_log_enabled();
+     const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+     wt::Scope s(wt::kWait);
+@@ -7571,6 +7892,53 @@
+     while (PendingDownload *p = oldest_pending()) {
+         if (!finish_download(p->serial)) p->busy = p->ready = false;
+     }
++}
++
++struct LateCopy {
++    WGPUBuffer buffer = nullptr;
++    std::uint32_t pages[kLatePages] = {}, count = 0;
++    bool ready = false, failed = false;
++} g_late_copy[kLateSlots];
++
++void late_copy(std::uint32_t slot, const std::uint32_t *pages, std::uint32_t count) {
++    LateCopy &l = g_late_copy[slot];
++    if (l.count) late_fetch(slot, nullptr);
++    if (!l.buffer) l.buffer = make_buffer(kLatePages * 8192, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
++    flush_all();
++    for (std::uint32_t i = 0; i < count; ++i) {
++        l.pages[i] = pages[i];
++        if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(pages[i], static_cast<std::uint64_t>(pages[i]) + 8192);
++        if (g_scale != 1) dispatch_linear(kResolve, 8192 / 4, push_params({pages[i] / 4}));
++    }
++    submit();
++    post::drain();  // the copy and the request to map come after it
++    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
++    for (std::uint32_t i = 0; i < count; ++i) wgpuCommandEncoderCopyBufferToBuffer(enc, g_scale == 1 ? g_vram : g_scratch, pages[i], l.buffer, i * 8192u, 8192);
++    WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
++    wgpuQueueSubmit(g_queue, 1, &cmd);
++    wgpuCommandBufferRelease(cmd);
++    wgpuCommandEncoderRelease(enc);
++    l.count = count;
++    l.ready = l.failed = false;
++    WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
++    cb.mode = WGPUCallbackMode_AllowProcessEvents;
++    cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void *copy, void *) { (status == WGPUMapAsyncStatus_Success ? static_cast<LateCopy *>(copy)->ready : static_cast<LateCopy *>(copy)->failed) = true; };
++    cb.userdata1 = &l;
++    wgpuBufferMapAsync(l.buffer, WGPUMapMode_Read, 0, kLatePages * 8192, cb);
++}
++
++bool late_fetch(std::uint32_t slot, std::uint8_t *memory) {
++    LateCopy &l = g_late_copy[slot];
++    if (!l.count) return false;
++    CountWait count;
++    wt::Scope s(wt::kWait);
++    while (!l.ready && !l.failed) pump();
++    const auto *mapped = l.ready ? static_cast<const std::uint8_t *>(wgpuBufferGetConstMappedRange(l.buffer, 0, kLatePages * 8192)) : nullptr;
++    if (mapped && memory)
++        for (std::uint32_t i = 0; i < l.count; ++i) std::memcpy(memory + l.pages[i], mapped + i * 8192u, 8192);
++    if (l.ready) wgpuBufferUnmap(l.buffer);
++    l.count = 0;
++    return mapped != nullptr;
+ }
+
+ void download(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes) {
+@@ -7725,6 +8093,15 @@
      if (clut.size() >= kClutEntries) wgpuQueueWriteBuffer(g_queue, g_clut, static_cast<std::uint64_t>(g_clut_slot) * kClutEntries * 4, clut.data(), kClutEntries * 4);
      if (g_live) hw::pal_state(from == to && to == 1 && vram.size() == words ? vram.data() : nullptr, vram.size());
      if (g_live) hw::live_state_loaded();  // memory is the truth: the card's pictures are dropped, nothing is written back
@@ -2089,8 +2866,8 @@
 +#endif
      wait_idle();
  }
- 
-@@ -7591,6 +7862,15 @@
+
+@@ -7739,6 +8116,15 @@
      std::fprintf(stderr, "[gpu] %llu submits, dispatches:", static_cast<unsigned long long>(g_submits));
      for (int i = 0; i < kPipelines; ++i) std::fprintf(stderr, " %s %llu", kEntryPoints[i], static_cast<unsigned long long>(g_dispatches[i]));
      std::fprintf(stderr, "\n");
@@ -2106,7 +2883,7 @@
      std::fprintf(stderr, "[gpu] mipmaps: %llu setups (%llu shapes) read levels above 0, %llu setups (%llu shapes) only pick the filter per pixel\n",
                   static_cast<unsigned long long>(g_mip_setups), static_cast<unsigned long long>(g_mip_shapes), static_cast<unsigned long long>(g_filter_setups),
                   static_cast<unsigned long long>(g_filter_shapes));
-@@ -8375,15 +8655,6 @@
+@@ -8502,15 +8888,6 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
@@ -2122,7 +2899,7 @@
  #ifdef __EMSCRIPTEN__
      wgpuInstanceProcessEvents(g_instance);
  #else
-@@ -8410,13 +8681,26 @@
+@@ -8537,13 +8914,26 @@
              }
              if (c.busy && (!oldest || c.order < oldest->order)) oldest = &c;
          }
@@ -2151,6 +2928,19 @@
      // A ready buffer guarantees a slot for this picture. Let the GPU start it
      // while the CPU reads the previous picture, without mapping any buffer twice.
      const auto draw_picture = [&]() {
+@@ -8658,6 +9048,12 @@
+     for (PendingDownload &p : g_pending) {
+         release(p.buffer, wgpuBufferRelease);
+         p = PendingDownload{};
++    }
++    for (std::uint32_t slot = 0; slot < kLateSlots; ++slot) {
++        LateCopy &l = g_late_copy[slot];
++        if (l.count) late_fetch(slot, nullptr);
++        release(l.buffer, wgpuBufferRelease);
++        l = LateCopy{};
+     }
+     for (TripCopy &t : g_trip) {
+         release(t.buffer, wgpuBufferRelease);
 --- a/runtime/src/gs/gpu/gs.wgsl
 +++ b/runtime/src/gs/gpu/gs.wgsl
 @@ -454,8 +454,8 @@
@@ -2218,6 +3008,44 @@
          } else {
              v1 = clut[before + j1];
          }
+@@ -1517,6 +1494,16 @@
+     let hy = select(by, ay, swap);
+     let w = cross2(lx - qx, hy - qy, hx - qx, ly - qy);
+     return select(w, -w, swap);
++}
++
++// The pixel a line reaches after k of its steps, halves away from zero. Exact, in sixteenths of a pixel, and the same as line_at in
++// raster.cpp: a line that starts on half a pixel is decided by a tie at every pixel, and with floats (the card's division is not
++// exact) some steps fell short of the tie, met a pixel twice and left the next one out, a dotted line.
++fn line_at(start: f32, end: f32, k: i32, steps: i32) -> i32 {
++    let a = i32(start * 16.0);
++    let parts = 16 * max(steps, 1);
++    let whole = a * max(steps, 1) + (i32(end * 16.0) - a) * k;
++    return sign(whole) * ((2 * abs(whole) + parts) / (2 * parts));
+ }
+
+ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
+@@ -1626,6 +1613,11 @@
+             let t1 = vertex_tex(p, 1u);
+             let t2 = vertex_tex(p, 2u);
+             var t = weighted4(t0, t1, t2, w0, w1, w2);
++            if (has(s, F_FST)) {
++                // to 1/4096 texel: a hair below a whole texel reads the one before it (raster.cpp, triangle)
++                t.x = floor(t.x * 256.0 + 0.5) / 256.0;
++                t.y = floor(t.y * 256.0 + 0.5) / 256.0;
++            }
+             t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
+             at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
+         }
+@@ -1733,7 +1725,7 @@
+                 if (steps != 0) {
+                     t = f32(k) / f32(steps);
+                 }
+-                if (i32(round(x0 + (x1 - x0) * t)) == x && i32(round(y0 + (y1 - y0) * t)) == y) {
++                if (line_at(x0, x1, k, steps) == x && line_at(y0, y1, k, steps) == y) {
+                     hit = k;
+                 }
+             }
 --- /dev/null
 +++ b/runtime/src/gs/gpu/slow_uploads.hpp
 @@ -0,0 +1,35 @@
@@ -2258,10 +3086,110 @@
 +};
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -1075,6 +1075,16 @@
- 
+@@ -8,9 +8,11 @@
+ #include "../kernel.hpp"
+ #ifdef PS2_GPU
+ #include "gpu/gpu.hpp"
++#include "gpu/strips.hpp"
+ #endif
+
+ #include "ps2/hitch.hpp"
++#include "ps2/late_depth.hpp"
+ #include "ps2/memory.hpp"
+ #include "ps2/os.hpp"
+ #include "ps2/snapshot.hpp"
+@@ -338,6 +340,31 @@
+ std::uint32_t g_transfer_serial = 0, g_stale_first = 0, g_stale_bytes = 0;
+ bool g_transfer_stale = false;
+
++// The drawing thread's part of late depth values (struct LateDepth below).
++std::atomic<std::uint32_t> g_late_size{0};  // bytes of the read whose values may come late; 0: none
++struct LateSource {
++    std::uint64_t buf = 0, pos = 0, reg = 0;
++    bool copied = false;  // graphics memory is copied, its values not yet taken out
++    bool claimed = false; // the game has read the whole rectangle: late_settle() gives g_late.bytes[place] the values
++    std::uint32_t place = 0;
++} g_late_sources[gpu::kLateSlots];
++std::uint32_t g_late_last = 0;  // the slot of the newest copy
++void late_settle();
++
++// The pages of a depth rectangle, 24 or 32 bits a pixel. Addresses wrap at the end of graphics memory, coordinates at 2048, as in read_pixel(): the
++// sun is often above the picture, and the game then reads at y = -10. 0: too many.
++std::uint32_t late_pages(std::uint32_t bp, std::uint32_t bw, std::uint32_t x, std::uint32_t y, std::uint32_t w, std::uint32_t h, std::uint32_t *pages) {
++    if (!w || !h || w > 64 || h > 32) return 0;
++    std::uint32_t n = 0;
++    for (const std::uint32_t py : {y, y + h - 1})
++        for (const std::uint32_t px : {x, x + w - 1}) {
++            const std::uint32_t at = page_address(bp, bw, px & 0x7FFu, py & 0x7FFu, 64, 32) % kMemorySize;
++            if (at > kMemorySize - 8192) return 0;
++            if (std::find(pages, pages + n, at) == pages + n) pages[n++] = at;
++        }
++    return n;
++}
++
+ void download_source(const State &s) {
+     const std::uint32_t sbp = static_cast<std::uint32_t>(s.bitbltbuf) & 0x3FFFu, sbw = static_cast<std::uint32_t>(s.bitbltbuf >> 16) & 0x3Fu;
+     const std::uint32_t spsm = static_cast<std::uint32_t>(s.bitbltbuf >> 24) & 0x3Fu;
+@@ -349,6 +376,18 @@
+     const std::uint32_t end = page_address(sbp, sbw, x + w - 1, y + h - 1, pw, ph) + 8192;
+     ++g_transfer_serial;
+     g_transfer_stale = false;
++    if (const std::uint32_t late = g_late_size.load(); late && spsm == PSMZ32 && w == 8 && h == 5 && w * h * 4 == late) {
++        std::uint32_t pages[gpu::kLatePages];
++        if (const std::uint32_t n = late_pages(sbp, sbw, x, y, w, h, pages)) {
++            const std::uint32_t slot = (g_late_last + 1) % gpu::kLateSlots;
++            if (g_late_sources[slot].copied || (g_late_sources[g_late_last].copied && !g_late_sources[g_late_last].claimed)) late_settle();
++            gpu::late_copy(slot, pages, n);
++            g_late_sources[slot] = {s.bitbltbuf, s.trxpos, s.trxreg, true, false, 0};
++            g_late_last = slot;
++            return;
++        }
++    }
++    late_settle();  // of the reads before: this one goes into g_memory after them
+     if (!w || !h || x + w > 2048 || y + h > 2048 || end > kMemorySize) {
+         gpu::download(g_memory);
+         return;
+@@ -373,6 +412,10 @@
+
+ void exact_download() {
+ #ifdef PS2_GPU
++    if (LateSource &l = g_late_sources[g_late_last]; l.copied && !l.claimed) {  // the read turned out to be another one, or stopped half way
++        l.copied = false;
++        if (!gpu::late_fetch(g_late_last, g_memory)) gpu::download(g_memory);
++    }
+     if (!g_transfer_stale) return;
+     g_transfer_stale = false;
+     if (!gpu::finish_download(g_transfer_serial)) gpu::download(g_memory, g_stale_first, g_stale_bytes);
+@@ -837,12 +880,16 @@
+         std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
+     }
+ #endif
+-    if (wanted != gpu::Mode::off && !gpu::init(wanted)) std::fprintf(stderr, "[gs] WebGPU unavailable, using the software renderer\n");
++    if (wanted != gpu::Mode::off && !gpu::init(wanted)) {
++        std::fprintf(stderr, "[gs] WebGPU unavailable, using the software renderer\n");
++        gpu::g_no_card.store(true);
++    }
+ #endif
  }
- 
+
+ void render_reset() {
+ #ifdef PS2_GPU
++    late_settle();
+     g_seen_ranges.clear();
+     g_transfer_stale = false;
+ #endif
+@@ -868,6 +915,7 @@
+ }
+
+ void reset() {
++    finish_late_depth();
+     g_shadow = DownloadKey{};
+     g_shadow_download = ShadowDownload{};
+     {
+@@ -1075,6 +1123,16 @@
+
+ }
+
 +// PS2_TEST_DRAW_EVERY=<n>: the software renderer draws only from three frames before to one frame after each multiple of n. For long
 +// headless test runs: guest time does not depend on drawing, and captures taken at those multiples stay close to a full run.
 +static bool test_draws_now() {
@@ -2275,7 +3203,7 @@
  // Inlined into the PACKED run (write_packed_run): as a call of its own it cost the ship about 0.15 ms of the drawing thread a frame.
  [[gnu::always_inline]] static inline void kick(bool draw) {
      State &s = g_state;
-@@ -1083,7 +1093,7 @@
+@@ -1083,7 +1141,7 @@
      if (s.count < needed) return;
      if (draw) {
          if (!trace::any() || trace::draw(s, needed)) {
@@ -2284,12 +3212,490 @@
  #ifdef PS2_GPU
              if (gpu_on()) gpu::draw(s, s.queue, needed);
  #endif
+@@ -1141,7 +1199,7 @@
+     State &s = g_state;
+     ++g_writes[reg & 127u];
+     constexpr std::uint64_t kVertexRegs = (1ull << 0x01) | (1ull << 0x02) | (1ull << 0x03) | (1ull << 0x04) | (1ull << 0x05) | (1ull << 0x0A) | (1ull << 0x0C) | (1ull << 0x0D);
+-    if (reg >= 64 || !((kVertexRegs >> reg) & 1u)) ++g_setup_generation;
++    if (reg >= 64 || !((kVertexRegs >> reg) & 1u || (reg == 0 && value == s.prim))) ++g_setup_generation;
+     if (gsseq() && !snapshot::speculating()) [[unlikely]] {
+         static std::uint64_t n = 0, start = std::strtoull(gsseq(), nullptr, 10);
+         if (++n >= start && n < start + 100000) std::fprintf(stderr, "[gs] w %02X %016llX\n", reg, static_cast<unsigned long long>(value));
+@@ -1470,6 +1528,267 @@
+     return triplets * 3u;
+ }
+
++#ifdef PS2_GPU
++// The same triplets when they are triangle strips that only the graphics chip draws. The corners go into one block, and the drawing thread's
++// set-up takes the block at once (gpu::draw_strip). One block can hold many strips: some games send thousands of strips of a few corners each,
++// every one with its own GIF tag. A corner whose two predecessors belong to another strip completes no triangle there.
++// Quads: a loop is RGBAQ and four times UV, XYZ (nine quadwords): four corners of one colour, as particles and leaves come. Else ST, RGBAQ, XYZ.
++template <bool Xyzf, bool Quads>
++struct StripBlock {
++    static constexpr int kColor = Quads ? 0 : 16;  // bytes from paint[] or from[]
++    static constexpr int kMax = gpu::prim_setup::kStripMax;
++    gpu::prim_setup::Strip &strip;
++    float ofx, ofy;
++    std::uint32_t late_fog, u, v;
++    float s, t, q;                       // what the triplets leave alone
++    int n = 0;
++    std::uint64_t kick = 0, adc = 0;
++    std::uint32_t skipped = 0;           // corners with the "no drawing" bit
++    const std::uint8_t *from[kMax];      // each corner's three quadwords (Quads: UV and XYZ are the second and third), null for one from the queue
++    const std::uint8_t *paint[Quads ? kMax : 1];  // the loop's RGBAQ
++    Vertex before[2];
++
++    StripBlock(gpu::prim_setup::Strip &block, const State &state, std::uint64_t attr) : strip(block) {
++        const Context &c = state.ctx[(attr >> 9) & 1u];
++        ofx = static_cast<float>(c.xyoffset & 0xFFFFu);
++        ofy = static_cast<float>((c.xyoffset >> 32) & 0xFFFFu);
++        late_fog = static_cast<std::uint32_t>(state.fog >> 56);
++        u = static_cast<std::uint32_t>(state.uv) & 0x3FFFu;
++        v = static_cast<std::uint32_t>(state.uv >> 16) & 0x3FFFu;
++        std::memcpy(&s, &state.st, 4);
++        std::memcpy(&t, reinterpret_cast<const char *>(&state.st) + 4, 4);
++        q = state.q;
++        strip.fst = Quads;
++    }
++    static std::uint32_t word(const std::uint8_t *p, int i) {
++        std::uint32_t w;
++        std::memcpy(&w, p + i * 4, 4);
++        return w;
++    }
++    static std::uint32_t color(const std::uint8_t *p) {
++        p += kColor;
++        return p[0] | static_cast<std::uint32_t>(p[4]) << 8 | static_cast<std::uint32_t>(p[8]) << 16 | static_cast<std::uint32_t>(p[12]) << 24;
++    }
++    Vertex corner(int i) const {  // as vertex() stores it
++        const std::uint8_t *p = from[i];
++        return p ? corner_at(p, Quads ? paint[i] : p) : before[i];
++    }
++    Vertex corner_at(const std::uint8_t *p, const std::uint8_t *rgba) const {
++        Vertex c;
++        c.x = word(p, 8) & 0xFFFFu;
++        c.y = word(p, 9) & 0xFFFFu;
++        c.z = Xyzf ? (word(p, 10) >> 4) & 0xFFFFFFu : word(p, 10);
++        c.f = static_cast<std::uint8_t>(Xyzf ? word(p, 11) >> 4 : late_fog);
++        c.r = rgba[kColor], c.g = rgba[kColor + 4], c.b = rgba[kColor + 8], c.a = rgba[kColor + 12];
++        if constexpr (Quads) {
++            c.q = q, c.s = s, c.t = t;
++            c.u = word(p, 4) & 0x3FFFu;
++            c.v = word(p, 5) & 0x3FFFu;
++        } else {
++            std::memcpy(&c.q, p + 8, 4);
++            std::memcpy(&c.s, p, 4);
++            std::memcpy(&c.t, p + 4, 4);
++            c.u = u;
++            c.v = v;
++        }
++        return c;
++    }
++    void held(const Vertex &c) {  // a corner from the queue, before all others
++        before[n] = c;
++        from[n] = nullptr;
++        gpu::prim_setup::strip_corner(strip, n, c.x, c.y, ofx, ofy);
++        if constexpr (Quads) strip.stq[n][0] = static_cast<float>(c.u), strip.stq[n][1] = static_cast<float>(c.v), strip.stq[n][2] = 1.0f;
++        else strip.stq[n][0] = c.s, strip.stq[n][1] = c.t, strip.stq[n][2] = c.q;
++        strip.color[n] = c.r | static_cast<std::uint32_t>(c.g) << 8 | static_cast<std::uint32_t>(c.b) << 16 | static_cast<std::uint32_t>(c.a) << 24;
++        strip.z[n] = c.z;
++        strip.fog[n] = c.f;
++        ++n;
++    }
++    // `count` corners that go on with a strip of which `have` corners (0, 1 or 2) are the last ones in the block.
++    [[gnu::always_inline]] void add(const std::uint8_t *p, std::uint32_t count, std::uint32_t have) {
++        while (count) {
++            if (n == kMax) next(static_cast<int>(have));
++            const std::uint32_t take = std::min(count, static_cast<std::uint32_t>(kMax - n));
++            std::uint64_t off = 0;
++            for (std::uint32_t i = 0; i < take; ++i, p += 48) {
++                const int at = n + static_cast<int>(i);
++                const std::uint32_t w = word(p, 11);
++                from[at] = p;
++                gpu::prim_setup::strip_corner(strip, at, word(p, 8) & 0xFFFFu, word(p, 9) & 0xFFFFu, ofx, ofy);
++                std::memcpy(strip.stq[at], p, 16);
++                strip.color[at] = color(p);
++                strip.z[at] = Xyzf ? (word(p, 10) >> 4) & 0xFFFFFFu : word(p, 10);
++                strip.fog[at] = Xyzf ? (w >> 4) & 0xFFu : late_fog;
++                off |= static_cast<std::uint64_t>(w >> 15 & 1u) << i;
++            }
++            skipped += static_cast<std::uint32_t>(std::popcount(off));
++            const std::uint64_t taken = take == 64 ? ~0ull : (1ull << take) - 1;
++            const std::uint64_t incomplete = have < 2 ? 3ull >> have : 0;  // a strip's first two corners
++            kick |= (taken & ~off & ~incomplete) << n;
++            n += static_cast<int>(take);
++            count -= take;
++            have = std::min(have + take, 2u);
++        }
++    }
++    // The same for `loops` loops of four corners.
++    void add_quads(const std::uint8_t *p, std::uint32_t loops, std::uint32_t have) {
++        for (; loops; --loops, p += 144) {
++            if (n + 4 > kMax) next(static_cast<int>(have));
++            const std::uint32_t rgba = color(p);
++            for (int j = 0; j < 4; ++j, ++n) {
++                const std::uint8_t *c = p + j * 32;
++                const std::uint32_t w = word(c, 11), off = w >> 15 & 1u;
++                from[n] = c, paint[n] = p;
++                gpu::prim_setup::strip_corner(strip, n, word(c, 8) & 0xFFFFu, word(c, 9) & 0xFFFFu, ofx, ofy);
++                strip.stq[n][0] = static_cast<float>(static_cast<std::int32_t>(word(c, 4) & 0x3FFFu));
++                strip.stq[n][1] = static_cast<float>(static_cast<std::int32_t>(word(c, 5) & 0x3FFFu));
++                strip.stq[n][2] = 1.0f;
++                strip.color[n] = rgba;
++                strip.z[n] = Xyzf ? (word(c, 10) >> 4) & 0xFFFFFFu : word(c, 10);
++                strip.fog[n] = Xyzf ? (w >> 4) & 0xFFu : late_fog;
++                skipped += off;
++                if (!off && have >= 2) kick |= 1ull << n;
++                have = std::min(have + 1, 2u);
++            }
++        }
++    }
++    void draw() {
++        if (kick) {
++            strip.count = n;
++            strip.kick = kick;
++            Vertex c[kMax];
++            for (int i = 0; i < n; ++i) c[i] = corner(i);
++            gpu::draw_strip(g_state, c, n, kick >> 2, &strip);
++            g_primitives += static_cast<std::uint64_t>(std::popcount(kick));
++        }
++        kick = 0;
++    }
++    void next(int keep) {  // draws the block and starts another with its last `keep` corners
++        draw();
++        for (int i = 0; i < keep; ++i) {
++            const int at = n - keep + i;
++            before[i] = corner(at);
++            from[i] = from[at];
++            if constexpr (Quads) paint[i] = paint[at];
++            std::memcpy(strip.xy + i * 2, strip.xy + at * 2, 8);
++            std::memcpy(strip.stq[i], strip.stq[at], 16);
++            strip.color[i] = strip.color[at];
++            strip.z[i] = strip.z[at];
++            strip.fog[i] = strip.fog[at];
++        }
++        n = keep;
++    }
++    // Leaves g_state and g_writes as the same writes one by one do; `corners` of them were added.
++    void leave(std::uint32_t corners, int count) {
++        State &s = g_state;
++        g_writes[Xyzf ? 0x0C : 0x0D] += skipped;
++        g_writes[Xyzf ? 0x04 : 0x05] += corners - skipped;
++        s.count = std::min(count, 2);
++        // Preserve the saved queue's padding, as packed_run_st_rgbaq_xyz does.
++        auto keep = [&](int slot, const Vertex &v) { std::memcpy(&s.queue[slot], &v, offsetof(Vertex, f) + sizeof v.f); };
++        for (int i = 0; i < s.count; ++i) keep(i, corner(n - s.count + i));
++        if (count > 2) keep(2, s.queue[1]);
++        const std::uint8_t *p = from[n - 1];
++        if constexpr (Quads) s.uv = (word(p, 4) & 0x3FFFu) | ((word(p, 5) & 0x3FFFu) << 16);
++        else {
++            std::memcpy(&s.st, p, 8);
++            std::memcpy(&s.q, p + 8, 4);
++        }
++        std::uint32_t qbits;
++        std::memcpy(&qbits, &s.q, 4);
++        s.rgbaq = color(Quads ? paint[n - 1] : p) | static_cast<std::uint64_t>(qbits) << 32;
++    }
++};
++
++static thread_local gpu::prim_setup::Strip g_strip;
++
++// Whether strips drawn with the registers as they are can go in blocks at all.
++static bool strips_usable(std::uint64_t attr, std::uint32_t triplet) {
++    const bool uv = attr & 256u, sends_uv = triplet >= kStripQuads;
++    return gpu_on() && !cpu_raster() && uv == sends_uv && gpu::strips_on() && !trace::any();
++}
++
++// One run of a tag's triplets. Returns the quadwords it took: all whole triplets, or 0 when this run is not for it.
++template <bool Xyzf, bool Quads>
++static std::uint32_t packed_strip(const std::uint8_t *data, std::uint32_t count, std::uint32_t triplet) {
++    State &s = g_state;
++    const std::uint32_t loops = count / (Quads ? 9u : 3u), triplets = Quads ? loops * 4u : loops;  // triplets: corners
++    if (triplets < 4 || (s.prim & 7u) != 4) return 0;  // a shorter run is not worth the block
++    const std::uint64_t attr = s.prmodecont & 1u ? s.prim : (s.prim & 7u) | (s.prmode & ~7ull);
++    if (!strips_usable(attr, triplet)) return 0;
++    const int held = std::min(s.count, 2);
++    for (int i = 0; i < held; ++i)
++        if ((s.queue[i].x | s.queue[i].y) >> 16) return 0;
++    StripBlock<Xyzf, Quads> block(g_strip, s, attr);
++    for (int i = 0; i < held; ++i) block.held(s.queue[i]);
++    if constexpr (Quads) block.add_quads(data, loops, static_cast<std::uint32_t>(held));
++    else block.add(data, triplets, static_cast<std::uint32_t>(held));
++    block.draw();
++    block.leave(triplets, held + static_cast<int>(std::min(triplets, 3u)));
++    return loops * (Quads ? 9u : 3u);
++}
++
++template <bool Xyzf, bool Quads>
++static StripTags strip_tags(const std::uint8_t *data, std::uint32_t qwc, std::uint64_t attr, std::uint32_t triplet) {
++    State &s = g_state;
++    const float prior_q = s.q;
++    s.q = 1.0f;  // as every tag does
++    StripBlock<Xyzf, Quads> block(g_strip, s, attr);
++    StripTags out;
++    std::uint32_t corners = 0, last = 0;
++    for (std::uint32_t at = 0; at < qwc;) {
++        std::uint64_t tag[2];
++        std::memcpy(tag, data + static_cast<std::size_t>(at) * 16, 16);
++        if (strip_tag(tag, s.prim) != triplet) break;
++        const std::uint32_t qwords = (static_cast<std::uint32_t>(tag[0]) & 0x7FFFu) * static_cast<std::uint32_t>(tag[0] >> 60);
++        const std::uint32_t count = Quads ? qwords / 9u * 4u : qwords / 3u;
++        if (count < 3 || qwords + 1u > qwc - at) break;
++        if constexpr (Quads) block.add_quads(data + static_cast<std::size_t>(at + 1) * 16, qwords / 9u, 0);
++        else block.add(data + static_cast<std::size_t>(at + 1) * 16, count, 0);
++        corners += count;
++        last = count;
++        ++out.tags;
++        out.last = at;
++        at += 1 + qwords;
++        out.qwords = at;
++    }
++    if (!out.tags) { s.q = prior_q; return out; }
++    block.draw();
++    block.leave(corners, static_cast<int>(std::min(last, 3u)));
++    g_writes[0] += out.tags;
++    return out;
++}
++
++StripTags write_strip_tags(const std::uint8_t *data, std::uint32_t qwc) {
++    const State &s = g_state;
++    const std::uint64_t attr = s.prmodecont & 1u ? s.prim : (s.prim & 7u) | (s.prmode & ~7ull);
++    std::uint64_t tag[2];
++    std::memcpy(tag, data, 16);
++    const std::uint32_t triplet = strip_tag(tag, s.prim);
++    if (gsseq() || !triplet || !strips_usable(attr, triplet)) return {};
++    // a tag that does not end in this message goes the usual way, before anything is touched
++    if ((static_cast<std::uint32_t>(tag[0]) & 0x7FFFu) * static_cast<std::uint32_t>(tag[0] >> 60) + 1u > qwc) return {};
++    switch (triplet) {
++    case 0x412u: return strip_tags<true, false>(data, qwc, attr, triplet);
++    case 0x512u: return strip_tags<false, false>(data, qwc, attr, triplet);
++    case kStripQuads | 4u: return strip_tags<true, true>(data, qwc, attr, triplet);
++    default: return strip_tags<false, true>(data, qwc, attr, triplet);
++    }
++}
++// The whole triplets of a run that starts with the first descriptor, when they are a strip for the blocks; else 0.
++static std::uint32_t strip_run(const std::uint8_t *data, std::uint32_t count, std::uint64_t regs, std::uint32_t nreg) {
++    switch (const std::uint32_t triplet = strip_triplet(regs, nreg)) {
++    case 0x412u: return packed_strip<true, false>(data, count, triplet);
++    case 0x512u: return packed_strip<false, false>(data, count, triplet);
++    case kStripQuads | 4u: return packed_strip<true, true>(data, count, triplet);
++    case kStripQuads | 5u: return packed_strip<false, true>(data, count, triplet);
++    default: return 0;
++    }
++}
++#else
++StripTags write_strip_tags(const std::uint8_t *, std::uint32_t) { return {}; }
++#endif
++
+ // `count` qwords of PACKED data in a row, the first for descriptor `reg` of `regs` (`nreg` of them): the same writes in the same order as
+ // write_packed for each one, but one call for the run instead of one per qword. On the God of War ship (about 53,000 small triangles a
+ // frame, nine qwords each) the calls, the trace check and the reloads around them took about 0.3 ms of the drawing thread a frame.
+@@ -1485,10 +1804,16 @@
+         return;
+     }
+     std::uint32_t k = 0;
+-    if (nreg == 3 && reg == 0 && count >= 3) {
++#ifdef PS2_GPU
++    if (reg == 0 && count >= 12) {
++        k = strip_run(data, count, regs, nreg);
++        reg = k % nreg;
++    }
++#endif
++    if (nreg == 3 && reg == 0 && count - k >= 3) {
+         const std::uint32_t pat = static_cast<std::uint32_t>(regs) & 0xFFFu;
+-        if (pat == 0x412u) k = packed_run_st_rgbaq_xyz<true>(data, count);
+-        else if (pat == 0x512u) k = packed_run_st_rgbaq_xyz<false>(data, count);
++        if (pat == 0x412u) k += packed_run_st_rgbaq_xyz<true>(data + static_cast<std::size_t>(k) * 16, count - k);
++        else if (pat == 0x512u) k += packed_run_st_rgbaq_xyz<false>(data + static_cast<std::size_t>(k) * 16, count - k);
+     }
+     for (; k < count; ++k) {
+         Reg128 q;
+@@ -1999,6 +2324,98 @@
+ #endif
+ }
+
++// Depth values the game reads back but looks at only in its next picture (Enthusia tests with 8 x 8 of them whether the sun is hidden).
++// Waiting for them where the game reads them means waiting for the drawing thread and the graphics card in every picture with the sun in it.
++// Here the read returns at once with zeros. The drawing thread copies the pages where the read stands in the drawing order (download_source) and goes
++// on too. late_depth(), which the translator put at the start of the function that looks at the values, waits for them and puts them where the
++// game expects them: the game sees the same values at the same point of its program. The read may come in pieces, DMA first, the rest through the
++// FIFO into a register that the game then stores itself, which is why main memory gets the values only at late_depth().
++// Nothing else may look at them before: tools/depth_reads.py lists what does. PS2_LATE_DEPTH=0 waits at the read, as before. PS2_LATE_DEPTH=test
++// leaves 0xA5 instead of zeros until the values are there, so that anything else that looks at them changes what the game does, counts the reads and
++// says when a saved or loaded state had to wait for them. It needs the drawing thread (PS2_THREADS=1 without a window). Emulation thread only, except `bytes`.
++struct LateDepth {
++    std::uint8_t *home = nullptr;  // in main memory; none until late_depth() ran for the first time
++    std::uint32_t size = 0;
++    std::uint32_t step = 0;     // 0: one place, otherwise a second one this many bytes after `home`
++    std::uint32_t taken[2] = {};  // by place: bytes the game has read and that are not in main memory yet
++    std::uint32_t at = 0;       // the place that `open` is about
++    bool open = false;          // the transfer that began in a place goes on
++    bool test = false;
++    alignas(16) std::uint8_t bytes[2][0x200];
++} g_late;
++
++bool take_late(std::uint8_t *data, std::uint32_t offset, std::uint32_t bytes) {
++    if (!offset && (data == g_late.home || (g_late.step && data == g_late.home + g_late.step))) {
++        const std::uint32_t place = data == g_late.home ? 0 : 1, other = g_late.taken[1 - place];
++        if (g_late.taken[place] || (other && other < g_late.size)) finish_late_depth();
++        g_late.at = place;
++        g_late.open = g_shadow_download.active && g_shadow_download.w == 8 && g_shadow_download.h == 5 && g_late.size == 160;
++    }
++    std::uint32_t &taken = g_late.taken[g_late.at];
++    if (!g_late.open || offset != taken || bytes > g_late.size - taken) return g_late.open = false;
++    std::memset(data, g_late.test ? 0xA5 : 0, bytes);
++    taken += bytes;
++    if (taken == g_late.size) {
++        queue::post(queue::kLateDepth, g_late.at, 0, nullptr, 0);
++        static std::uint32_t reads = 0;
++        if (g_late.test && ++reads % 50 == 1) std::fprintf(stderr, "[late-depth] frame %llu: read %u came late\n", static_cast<unsigned long long>(frames_run()), reads);
++    }
++    return true;
++}
++
++bool finish_late_depth() {
++    g_late.open = false;
++    if (!g_late.taken[0] && !g_late.taken[1]) return false;
++    const std::uint32_t seen = g_downloads.load();
++    std::uint32_t posts = 0;
++    if (g_late.taken[0] == g_late.size || g_late.taken[1] == g_late.size) queue::post(queue::kLateDepthNow, 0, 0, nullptr, 0), ++posts;
++    for (int place = 0; place < 2; ++place)
++        if (g_late.taken[place] && g_late.taken[place] < g_late.size) {  // in the middle of the read: the values so far, as an ordinary read, and the game's next piece is one too
++            const std::uintptr_t target = reinterpret_cast<std::uintptr_t>(g_late.bytes[place]);
++            queue::post(queue::kDownload, g_late.taken[place] / 16, 0, &target, sizeof target), ++posts;
++        }
++    for (std::uint32_t now = g_downloads.load(); now - seen < posts; now = g_downloads.load()) queue::wait(g_downloads, now, queue::Wait::Download);
++    for (int place = 0; place < 2; ++place) {
++        if (g_late.taken[place]) std::memcpy(g_late.home + place * g_late.step, g_late.bytes[place], g_late.taken[place]);
++        g_late.taken[place] = 0;
++    }
++    return true;
++}
++
++// Drawing thread: the game has read the whole rectangle into this place.
++void late_read(std::uint32_t place) {
++#ifdef PS2_GPU
++    if (LateSource &l = g_late_sources[g_late_last]; l.copied && !l.claimed) {
++        l.claimed = true;
++        l.place = place;
++        g_transfer.x = 0;  // as after reading the last pixel
++        g_transfer.y = static_cast<std::uint32_t>(l.reg >> 32) & 0xFFFu;
++        g_transfer.active = false;
++        return;
++    }
++#endif
++    exact_download();
++    render_read_image(g_late.bytes[place], g_late.size / 16);
++}
++
++#ifdef PS2_GPU
++namespace {
++void late_settle() {
++    for (std::uint32_t k = 1; k <= gpu::kLateSlots; ++k) {  // the oldest first
++        const std::uint32_t slot = (g_late_last + k) % gpu::kLateSlots;
++        LateSource &l = g_late_sources[slot];
++        if (!l.copied) continue;
++        l.copied = false;
++        if (!gpu::late_fetch(slot, g_memory)) {
++            std::fprintf(stderr, "[late-depth] map failed, reading graphics memory directly\n");
++            gpu::download(g_memory);
++        }
++        if (l.claimed) trip::decode_rect(l.buf, l.pos, l.reg, g_late.bytes[l.place], g_late.size);  // otherwise nobody read it
++    }
++}
++}  // namespace
++#endif
++
+ void read_image(std::uint8_t *data, std::uint32_t qwords) {
+     DownloadKey key = g_shadow;
+     key.qwords = qwords;
+@@ -2036,6 +2453,8 @@
+             return;
+         }
+     }
++    if (kind == PSMZ32 && g_late.home && take_late(data, key.offset, static_cast<std::uint32_t>(bytes))) return;
++    finish_late_depth();  // the count below has to be this download's own
+     const std::uint32_t seen = g_downloads.load();
+     const std::uintptr_t target = reinterpret_cast<std::uintptr_t>(data);
+     queue::post(queue::kDownload, qwords, 0, &target, sizeof target);
+@@ -2055,7 +2474,9 @@
+             std::fprintf(stderr, "[gs] download %ux%u psm %02X: %llu qwords, read %u in %u reads (frame %llu)\n", d.w, d.h, d.psm,
+                          static_cast<unsigned long long>(d.qwords), g_shadow.offset / 16, d.reads,
+                          static_cast<unsigned long long>(frames_run()));
++        if (g_late.open && g_late.taken[g_late.at] < g_late.size) finish_late_depth();
+         g_shadow.offset = 0;
++        g_late.open = false;
+         d = ShadowDownload{};
+         const std::uint32_t xdir = static_cast<std::uint32_t>(value & 3u);
+         if (xdir == 0u || xdir == 2u) {
+@@ -2532,6 +2953,14 @@
+             queue::notify(g_downloads);
+             break;
+         }
++        case queue::kLateDepth: late_read(h.arg0); break;
++        case queue::kLateDepthNow:
++#ifdef PS2_GPU
++            late_settle();
++#endif
++            g_downloads.fetch_add(1);
++            queue::notify(g_downloads);
++            break;
+         case queue::kDownloadTrip: {
+ #ifdef PS2_GPU
+             trip::Payload p;
+@@ -2719,6 +3148,7 @@
+             g_download_cache_count.store(0, std::memory_order_relaxed);
+         }
+ #ifdef PS2_GPU
++        late_settle();
+         g_seen_ranges.clear();
+         g_transfer_stale = false;
+ #endif
+@@ -2958,12 +3388,16 @@
+ static bool g_renderer_ok = false;
+
+ static void serve_renderer(bool other) {
++#ifdef PS2_GPU
++    late_settle();
++#endif
+     g_renderer_ok = change_renderer(other, g_renderer_error);
+     g_renderer_done.fetch_add(1);
+     queue::notify(g_renderer_done);
+ }
+
+ bool use_backend(bool other, std::string &why) {
++    finish_late_depth();
+ #ifdef PS2_GPU
+     trip::resolve([](const trip::Armed &) { return true; });  // a depth download that only the old renderer holds
+ #endif
+@@ -3009,3 +3443,22 @@
+ }
+
+ }
++
++void ps2::late_depth(std::uint32_t address, std::uint32_t bytes, std::uint32_t step) {
++    if (gs::g_late.home) {
++        gs::finish_late_depth();
++        return;
++    }
++    static const bool off = [] {
++        const char *v = std::getenv("PS2_LATE_DEPTH");
++        gs::g_late.test = v && std::strcmp(v, "test") == 0;
++        return v && std::strcmp(v, "0") == 0;
++    }();
++    if (off || !gs::queue::active() || bytes > sizeof gs::g_late.bytes[0] || !bytes || bytes % 16 || step > kRamSize - bytes || address > kRamSize - bytes - step) return;
++    gs::g_late.size = bytes;
++    gs::g_late.step = step;
++    gs::g_late.home = g_ram + address;
++#ifdef PS2_GPU
++    gs::g_late_size = bytes;
++#endif
++}
 --- a/runtime/src/iop/kernel.cpp
 +++ b/runtime/src/iop/kernel.cpp
 @@ -449,6 +449,26 @@
      g_switch = true;
  }
- 
+
 +void exit_current_thread(Cpu &c, bool remove) {
 +    Thread *t = current();
 +    if (!t) return;
@@ -2313,7 +3719,20 @@
  void start_thread(int id, std::uint32_t a0, std::uint32_t a1) {
      Thread *t = thread(id);
      if (!t) return;
-@@ -721,16 +741,7 @@
+@@ -713,7 +733,11 @@
+     g_kernel_top = kKernelBase;
+     g_now = g_target = 0;
+     g_clock_seen = 0;
+-    const std::int64_t hle_cycles = std::clamp<std::int64_t>(std::atoi(os::env("PS2_IOP_HLE_CYCLES").c_str()), 0, 10000);
++    // Rumble Racing (SLUS-20174): AUDIO.IRX samples its SIF handshake once.
++    // At zero library cost the audio thread can spin before the reply arrives.
++    const auto cost_override = os::env("PS2_IOP_HLE_CYCLES");
++    const std::int64_t hle_cycles = cost_override.empty() ? 20 :
++        std::clamp<std::int64_t>(std::atoi(cost_override.c_str()), 0, 10000);
+     if (hle_cycles != g_hle_cycles) std::fprintf(stderr, "[iop] PS2_IOP_HLE_CYCLES: a call into the IOP's kernel libraries takes %d cycles\n", static_cast<int>(hle_cycles));
+     g_hle_cycles = hle_cycles;
+     g_switch = g_suspended = false;
+@@ -721,16 +745,7 @@
      g_interrupts.clear();
      std::memset(&g_cpu, 0, sizeof g_cpu);
      g_return_stub = hle_stub([](Cpu &) { g_nested_done = true; });
@@ -2402,10 +3821,10 @@
 +#endif
      std::uint64_t reads = 0, writes = 0, erases = 0, reported = 0;  // pages read, pages written, blocks erased (one line at the end of the run)
  };
- 
+
 @@ -472,7 +485,7 @@
  }
- 
+
  // Copies the card file as it is now into its backups folder (see above). `must`: whatever the time since the last copy (the card
 -// about to be written fails the check, so the file there may be the last whole card). Called with the card lock held, before the
 +// about to be written fails the check, so the file there may be the last whole card). Called by the sole writer before the
@@ -2438,12 +3857,12 @@
 +    }
 +    return ok;
  }
- 
+
  // PS2_TEST_CARD_DIRTY=<frame>[,stop][,hold][,crash] is a switch for scripts/test_memcard.py, not for players. At that frame a marker text is
 @@ -888,12 +912,47 @@
      }
  }
- 
+
 -// Writes the card file if the game changed the card since the last write. In a hurry (Ctrl+C, the console or terminal closing)
 -// the card lock is waited for only a moment; a card command that still holds it is in the middle of changing a page, so then
 -// the file is not written at all and keeps the last whole card.
@@ -2575,7 +3994,7 @@
 +    if (quiet >= 50) write_card(false, true);
 +#endif
  }
- 
+
  // the end of the run (the window was closed, the frame limit was reached, the game stopped, Ctrl+C): the card file is written now
 @@ -949,7 +1046,12 @@
  // the copy could not be written.
@@ -2591,6 +4010,24 @@
      std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
      for (int i = 0; i < 100 && !hold.try_lock(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
      if (!hold.owns_lock()) return 2;
+@@ -1058,7 +1160,16 @@
+     s.pod(g_stat);
+     s.deque(g_in);
+     s.deque(g_out);
+-    if (s.version() >= 12) {
++    // Older game builds used version 12 for SPU2 echo, with just two
++    // controllers. Prefer the native layout whenever its section tag fits.
++    constexpr auto tail = sizeof(g_dma) + sizeof(std::uint64_t) + sizeof(g_card.term);
++    if (s.loading() && !s.transient() && (s.version() == 12) &&
++        !s.tag_at(sizeof(g_pads) + sizeof(g_mtap) + tail, "spu2")) {
++        const auto pads = s.version() == 12 ? sizeof(Pad) * 2 : sizeof(g_pads) + sizeof(Multitap);
++        if (!s.tag_at(pads + tail, "spu2")) throw std::runtime_error("state section mismatch at spu2");
++        s.legacy_echo = true;
++    }
++    if (s.version() >= 12 && !s.legacy_echo) {
+         s.pod(g_pads);
+         s.pod(g_mtap);
+     } else {
 --- a/runtime/src/kernel.cpp
 +++ b/runtime/src/kernel.cpp
 @@ -753,6 +753,12 @@
@@ -2710,7 +4147,7 @@
 @@ -199,6 +199,49 @@
      if (std::fclose(f) != 0 || !written) std::fprintf(stderr, "[capture] Failed to write %s\n", name);
  }
- 
+
 +// PS2_DRIVE=<commands>,<replies>: a test driver in another process, one exchange per video frame over two named pipes. The
 +// runner sends the frame number (u64). The driver answers with any number of 'R' <u32 address> <u32 bytes>, each returning guest
 +// memory, then 'G' <u16 buttons> <u8 left stick x> <u8 square pressure, 0 for none given>, the pad for this frame. Guest time stands still meanwhile, so equal
@@ -2763,7 +4200,7 @@
      }
 +    drive_pad();
  }
- 
+
  std::mutex g_pad_lock;
 @@ -523,7 +567,12 @@
      if (!g_options.frames_dir.empty() && frame_capture_requested(g_frames)) dump_frame();
@@ -2779,7 +4216,18 @@
      if (g_options.save_state_frame && g_frames == g_options.save_state_frame) g_state_request = g_file_state_request = true;
      if (quick::vblank_tick()) g_state_request = true;  // F5, F8 or F9 was pressed: served at the same safe point
      schedule(hw::kEventVblank, now() + frame_cycles(g_frames), vblank);
-@@ -726,7 +775,9 @@
+@@ -716,6 +765,10 @@
+     if (std::memcmp(magic, kStateMagic, sizeof magic) != 0) throw std::runtime_error("not a state file");
+     // A state has no room for PATH1 SIGNAL, FINISH and LABEL writes not yet handed on (gif.hpp): a save hands them on first, before anything
+     // is written, and a load forgets those of the run it leaves (after the vector thread below has finished its old work).
++    if (gs::finish_late_depth()) {
++        static const char *const mode = std::getenv("PS2_LATE_DEPTH");
++        if (mode && std::strcmp(mode, "test") == 0) std::fprintf(stderr, "[late-depth] frame %llu: a state waited for the values\n", static_cast<unsigned long long>(g_frames));
++    }
+     if (s.saving() && !s.transient()) gif::save_path1();
+     // Our version 4 differs from upstream's 4 (Cpu and thread layouts); 5 adds upstream's waiting HLE RPC replies; 6 adds the disc stream
+     // of the IOP (sceCdSt*, where it is and whether it runs), so a state saved while a film or a music stream plays goes on streaming;
+@@ -726,7 +779,9 @@
      // 11 preserves a VU0 program waiting for a VI write from the EE.
      // 12 adds the four host pads and the selected slot of the multitap (sio2.cpp); an older state has two pads and no slot.
      // 13 adds the HLE RPC calls that wait for their server's IOP thread (sif.cpp, g_hle_waiting); an older state has none.
@@ -2790,7 +4238,7 @@
      s.set_version(version);
      s.tag("ee");
      s.pod(g_cpu);
-@@ -802,6 +853,13 @@
+@@ -802,6 +857,13 @@
          // The state's memory may come from a build with other patches (a cave's data words, a table): put the patches that hold
          // every frame back now, before the first frame runs, not at its end.
          apply_patches(false);
@@ -2804,7 +4252,7 @@
          // The memory was set from the state before the patches went back, and the program's units were looked at then (machine_state):
          // a state from a build with other code patches had other words at the units' sample points, and those units stayed off.
          check_program_units();
-@@ -1407,6 +1465,10 @@
+@@ -1407,6 +1469,10 @@
          step(c);
      }
      snapshot::discard();
@@ -2815,7 +4263,7 @@
      quick::finish();  // a quick save or a report that is still being written to the disk
      kernel::dump();
      iop::dump();
-@@ -1437,6 +1499,9 @@
+@@ -1437,6 +1503,9 @@
      dmac::stats();
      gif::stats();
      vif::stats();
@@ -2827,7 +4275,76 @@
                       100.0 * static_cast<double>(skipped) / static_cast<double>(std::max<std::uint64_t>(now() - started_at, 1)));
 --- a/runtime/src/vif.cpp
 +++ b/runtime/src/vif.cpp
-@@ -761,6 +761,22 @@
+@@ -327,6 +327,54 @@
+     }
+     if constexpr (Mode >= 2) _mm_storeu_si128(reinterpret_cast<__m128i *>(row_regs), row);
+ }
++
++// What STMASK selects for the four lanes of each of the four write cycles, as whole-register masks.
++struct LaneMasks {
++    __m128i data[4], row[4], keep[4], col[4];  // col holds the values, not a mask: the one column register of that cycle in its lanes
++    LaneMasks(std::uint32_t mask, const std::uint32_t *col_regs, std::uint32_t cycles) {
++        for (std::uint32_t r = 0; r < 4 && r < cycles; ++r) {  // two bits a lane: 0 data, 1 row, 2 column, 3 keep
++            const __m128i bits = _mm_and_si128(_mm_set1_epi32(static_cast<int>(mask >> (r * 8))), _mm_setr_epi32(0x03, 0x0C, 0x30, 0xC0));
++            data[r] = _mm_cmpeq_epi32(bits, _mm_setzero_si128());
++            row[r] = _mm_cmpeq_epi32(bits, _mm_setr_epi32(0x01, 0x04, 0x10, 0x40));
++            col[r] = _mm_and_si128(_mm_cmpeq_epi32(bits, _mm_setr_epi32(0x02, 0x08, 0x20, 0x80)), _mm_set1_epi32(static_cast<int>(col_regs[r])));
++            keep[r] = _mm_cmpeq_epi32(bits, _mm_setr_epi32(0x03, 0x0C, 0x30, 0xC0));
++        }
++    }
++};
++
++// UNPACK with the write mask, normal or skipping write cycles: the same as the loop at the end of unpack(), an element instead of a lane at a time.
++// Only lanes that take the data see STMOD and change the row registers.
++template <std::uint32_t Bits, std::uint32_t Components, bool Usn, std::uint32_t Mode>
++void unpack_masked(std::uint8_t *mem, std::uint32_t mask, std::uint32_t addr, std::uint32_t wl, std::uint32_t skip, const std::uint8_t *bytes, std::uint32_t num, std::uint32_t *row_regs,
++                   const LaneMasks &lanes) {
++    constexpr std::size_t stride = static_cast<std::size_t>(Components) * Bits / 8;
++    __m128i row = _mm_loadu_si128(reinterpret_cast<const __m128i *>(row_regs));
++    std::uint32_t cycle = 0;
++    for (std::uint32_t n = 0; n < num; ++n) {
++        const std::uint32_t r = cycle < 3 ? cycle : 3u;
++        auto *q = reinterpret_cast<__m128i *>(mem + static_cast<std::size_t>(addr & mask) * 16);
++        const __m128i before = row, value = apply_mode<Mode>(unpack_element<Bits, Components, Usn>(bytes + n * stride), row);
++        if constexpr (Mode >= 2) row = _mm_blendv_epi8(before, row, lanes.data[r]);
++        const __m128i taken = _mm_or_si128(_mm_and_si128(value, lanes.data[r]), _mm_and_si128(before, lanes.row[r]));
++        _mm_storeu_si128(q, _mm_or_si128(_mm_or_si128(taken, lanes.col[r]), _mm_and_si128(_mm_loadu_si128(q), lanes.keep[r])));
++        ++addr;
++        if (++cycle >= wl) {
++            addr += skip;
++            cycle = 0;
++        }
++    }
++    if constexpr (Mode >= 2) _mm_storeu_si128(reinterpret_cast<__m128i *>(row_regs), row);
++}
++
++using MaskedUnpack = void (*)(std::uint8_t *, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, const std::uint8_t *, std::uint32_t, std::uint32_t *, const LaneMasks &);
++
++template <std::uint32_t Bits, std::uint32_t Mode>
++constexpr MaskedUnpack kMaskedForm[4][2] = {{unpack_masked<Bits, 1, false, Mode>, unpack_masked<Bits, 1, true, Mode>}, {unpack_masked<Bits, 2, false, Mode>, unpack_masked<Bits, 2, true, Mode>},
++                                            {unpack_masked<Bits, 3, false, Mode>, unpack_masked<Bits, 3, true, Mode>}, {unpack_masked<Bits, 4, false, Mode>, unpack_masked<Bits, 4, true, Mode>}};
++
++// [STMOD][VL]: then [VN][USN]
++constexpr const MaskedUnpack (*kMaskedUnpack[4][3])[2] = {{kMaskedForm<32, 0>, kMaskedForm<16, 0>, kMaskedForm<8, 0>}, {kMaskedForm<32, 1>, kMaskedForm<16, 1>, kMaskedForm<8, 1>},
++                                                          {kMaskedForm<32, 2>, kMaskedForm<16, 2>, kMaskedForm<8, 2>}, {kMaskedForm<32, 3>, kMaskedForm<16, 3>, kMaskedForm<8, 3>}};
+ #else
+ template <std::uint32_t Bits, std::uint32_t Components, bool Usn, std::uint32_t Mode>
+ void unpack_fast(std::uint8_t *mem, std::uint32_t mask, std::uint32_t addr, std::uint32_t wl, std::uint32_t skip, const std::uint8_t *bytes, std::uint32_t num, std::uint32_t *row) {
+@@ -467,6 +515,13 @@
+         u.num = 0;
+         return;
+     }
++#if defined(__SSE4_1__)
++    if (masked && !(wl > cl) && vl != 3) {
++        kMaskedUnpack[u.mode][vl][vn][usn ? 1 : 0](mem, wrap - 1, addr, wl, cl - wl, reinterpret_cast<const std::uint8_t *>(data), num, u.row, LaneMasks(u.mask, u.col, wl));
++        u.num = 0;
++        return;
++    }
++#endif
+     for (std::uint32_t n = 0; n < num; ++n) {
+         const bool fill = wl > cl && cycle >= cl;
+         std::uint32_t value[4] = {0, 0, 0, 0};
+@@ -761,6 +816,22 @@
          return;
      }
      const std::size_t old = u.pending.size();
@@ -3320,3 +4837,1244 @@
 +    SDL_Quit();
 +    return g_failed != 0;
 +}
+--- a/runtime/src/gs/gpu/gpu.hpp
++++ b/runtime/src/gs/gpu/gpu.hpp
+@@ -2,6 +2,7 @@
+
+ #include "../gs.hpp"
+
++#include <atomic>
+ #include <cstdint>
+ #include <string>
+ #include <vector>
+@@ -27,6 +28,10 @@
+
+ extern Mode g_current_mode;  // set by init(); read through mode() on every shape, so it is not a call
+ inline Mode mode() { return g_current_mode; }
++// Waits for values that the game reads back from the card: how many and how long, since the start. For the log line of a slow second.
++inline std::atomic<std::uint32_t> g_card_waits{0};
++inline std::atomic<std::uint64_t> g_card_wait_us{0};
++inline std::atomic<bool> g_no_card{false};  // a card was wanted and none could be used: the software renderer draws, and the window says so
+ bool init(Mode m, std::uint32_t scale = 0);  // scale 0: PS2_SCALE
+ // The same with real graphics chips only: false, and nothing kept open, when every API offers only a software adapter (Direct3D's WARP,
+ // "Microsoft Basic Render Driver") or none. gs.cpp asks this first when another renderer is built in (it may have a real chip on Direct3D 11).
+@@ -34,7 +39,10 @@
+ // Windows: whether Direct3D 11 opens on a real graphics chip, named in `adapter` (d3d11_probe.cpp). Elsewhere false.
+ bool hardware_d3d11(std::string &adapter);
+ void draw(const State &s, const Vertex *v, int count);
+-void draw_strip(const State &s, const Vertex *v, int verts, std::uint64_t draw_mask);
++namespace prim_setup { struct Strip; }
++bool strips_on();
++void draw_strip(const State &s, const Vertex *v, int verts, std::uint64_t draw_mask,
++                const prim_setup::Strip *block = nullptr);
+ void image_begin(const State &s);
+ void image_data(const std::uint8_t *data, std::size_t bytes);
+ void local_copy(const State &s);
+@@ -50,6 +58,11 @@
+ void wait_idle(bool submit_pending = true);
+ void download(std::uint8_t *memory, std::uint32_t offset = 0, std::uint32_t bytes = kMemorySize);
+ bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial);
++// Late depth values (gs.cpp): late_copy takes up to four pages of graphics memory as they are at this point of the drawing order and does not
++// wait; late_fetch waits for them and puts them into `memory` at their places. One copy at a time in each slot.
++constexpr std::uint32_t kLatePages = 4, kLateSlots = 2;
++void late_copy(std::uint32_t slot, const std::uint32_t *pages, std::uint32_t count);
++bool late_fetch(std::uint32_t slot, std::uint8_t *memory);
+ bool finish_download(std::uint32_t serial);
+ // The depth round trip: trip_save copies graphics memory offset..offset+bytes (every sample) into one of
+ // kTripSlots copies, trip_restore puts it back in place of the upload under way (false, and nothing done, unless that upload has had
+--- a/runtime/src/gs/gpu/tiles.cpp
++++ b/runtime/src/gs/gpu/tiles.cpp
+@@ -53,6 +53,7 @@
+     bool span_pow2 = true;
+ };
+ Geometry g_geo;
++bool g_sample_spans = false;
+ bool g_configured = false;
+
+ constexpr int kStripSlots = 4;               // counts kept per tile with strips (the most strips a tile has: 8 pixels / 2)
+@@ -140,6 +141,60 @@
+         return finish(room, context);
+     }
+ };
++
++// Clip a row of sample centers against each triangle half-plane.
++// Only accept 12.4 coordinates in a small range where every edge product
++// is an exact float. Keep the original bounds for all other primitives.
++static bool sample_spans(SpanBuf &spans, const std::uint32_t *rec, int x0, int y0, int x1, int y1, std::uint16_t prim) {
++    if (x1 < x0 || y1 < y0 || x1 - x0 > 255 || y1 - y0 > 255) return false;
++    // A tile spans whole guest pixels at both supported scales. At 2x
++    // the shader samples the integer and half-integer coordinates. Taking
++    // the best of both for each edge also covers rectangle edges evaluated
++    // at the original pixel center. Keep both products exact in binary32.
++    const int scale = g_geo.scale;
++    const int extra = scale == 2 ? 8 : 0;
++    const float inv = u2f(rec[10]);
++    if (!(std::fabs(inv) >= 1e-8f && std::fabs(inv) <= 256.0f)) return false;
++    const int winding = inv < 0 ? -1 : 1;
++    int x[3], y[3];
++    for (int i = 0; i < 3; ++i) {
++        const float u = u2f(rec[4 + 2 * i]) * 16;
++        const float v = u2f(rec[5 + 2 * i]) * 16;
++        if (!(u >= x1 * 16 + extra - 4095 && u <= x0 * 16 + 4095 &&
++              v >= y1 * 16 + extra - 4095 && v <= y0 * 16 + 4095)) return false;
++        x[i] = static_cast<int>(u);
++        y[i] = static_cast<int>(v);
++        if (x[i] != u || y[i] != v) return false;
++    }
++    const int tile = g_geo.tile / scale;
++    for (int row = y0 / tile; row <= y1 / tile; ++row) {
++        const int low = std::max(y0, row * tile);
++        const int high = std::min(y1, row * tile + tile - 1);
++        int left = x0, right = x1;
++        for (int i = 0; i < 3; ++i) {
++            const int a = (i + 1) % 3, b = (i + 2) % 3;
++            const int dx = (y[a] - y[b]) * winding;
++            const int dy = (x[b] - x[a]) * winding;
++            const int best_y = dy < 0 ? low : high;
++            const int bias = ((rec[27] >> i) & 1u) ? 0 : 1;
++            const int edge = dx * (left * 16 - x[a]) + dy * (best_y * 16 - y[a]) - bias
++                           + extra * (std::max(dx, 0) + std::max(dy, 0));
++            const int step = dx * 16;
++            if (edge < 0) {
++                if (step <= 0 || edge + step * (right - left) < 0) { right = left - 1; break; }
++                left += (step - 1 - edge) / step;
++            } else if (step < 0 && edge + step * (right - left) < 0) {
++                right = left + edge / -step;
++            }
++        }
++        if (left <= right) {
++            const auto first = static_cast<std::uint32_t>(row * g_geo.per_row + left / tile);
++            const auto mask = strip_mask_hi(row, y0, y1, scale, g_geo.tile, g_geo.strips);
++            spans.push_back({first | mask, static_cast<std::uint16_t>(right / tile - left / tile + 1), prim});
++        }
++    }
++    return true;
++}
+
+ void Builder::add_slanted_spans(const std::uint32_t *rec, int tx0, int ty0, int tx1, int ty1, int by0, int by1, std::uint16_t prim, const Geometry &geo) {
+     const std::uint32_t per_row = static_cast<std::uint32_t>(geo.per_row);
+@@ -224,6 +279,8 @@
+         if (rows <= 0) continue;
+         spans.ensure(static_cast<std::size_t>(rows));  // at most one span per tile row
+         const std::uint16_t prim = static_cast<std::uint16_t>(i);
++        if (g_sample_spans && (sc == 1 || sc == 2) && tile % sc == 0 && (rec[1] & kKindMask) == 0 &&
++            sample_spans(spans, rec, bx0, by0, bx1, by1, prim)) continue;
+         if ((rec[1] & kKindMask) != 0 || tx1 - tx0 < 2) {
+             const std::uint16_t len = static_cast<std::uint16_t>(tx1 - tx0 + 1);
+             std::uint32_t row_base = static_cast<std::uint32_t>(ty0) * per_row + static_cast<std::uint32_t>(tx0);
+@@ -710,6 +767,7 @@
+ }
+
+ int strips() { return g_geo.strips; }
++void enable_sample_spans(bool enabled) { g_sample_spans = enabled; }
+
+ Lists build_now(const std::uint32_t *prims, std::uint32_t count, Room room, void *context) { return g_own.build(prims, count, room, context); }
+
+--- a/runtime/src/gs/gpu/tiles.hpp
++++ b/runtime/src/gs/gpu/tiles.hpp
+@@ -13,6 +13,7 @@
+ // What the shape record holds that the lists need: word 1 (kind in the low byte: 0 triangle, 1 sprite, 2 line, 3 point), words 2 and 3 (the box,
+ // x | y << 16, first and last pixel), words 4 to 9 (the three corners) and word 10 (the reciprocal of twice the triangle's area), see draw() in gpu.cpp.
+
++#include <string_view>
+ #include <algorithm>
+ #include <atomic>
+ #include <cstddef>
+@@ -93,6 +94,15 @@
+ void configure(int scale, int tile, bool strips = false, double strip_ratio = 4.0);
+ // The number of strips per tile when the lists are kept per strip (tile / 2), 0 when they are not.
+ int strips();
++void enable_sample_spans(bool enabled);
++// Lists by the samples a triangle covers instead of the pixels it touches: shorter lists for the chip, more work for the processor that builds
++// them, the same picture. On by default where the chip is the weak part: integrated Intel and AMD graphics. PS2_NATIVE_SPANS: 0 off, 1 on.
++constexpr bool want_sample_spans(std::string_view set, std::uint32_t vendor, bool integrated) {
++    return set == "1" || (set != "0" && integrated && (vendor == 0x8086 || vendor == 0x1002));
++}
++static_assert(want_sample_spans("", 0x8086, true) && want_sample_spans("", 0x1002, true));    // integrated Intel, AMD
++static_assert(!want_sample_spans("", 0x1002, false) && !want_sample_spans("", 0x10de, false));  // graphics cards
++static_assert(want_sample_spans("1", 0x10de, false) && !want_sample_spans("0", 0x1002, true));  // the variable decides
+
+ // The lists of one batch, all in one array of `words` words. Without strips: a table of `tiles` entries (tile x | y << 16, then the offset of its
+ // list), a closing entry (0, the end of the last list), then the lists. With strips (S per tile): a table of `tiles` entries of S + 2 words
+--- a/runtime/src/gs/gs.hpp
++++ b/runtime/src/gs/gs.hpp
+@@ -68,9 +68,29 @@
+ // no rectangle was ever set (vif.cpp FQC). PS2_TRACE_DOWNLOADS=1 prints each download's size and what the game read of it.
+ int download_left();
+ void write_packed(std::uint32_t reg, const Reg128 &q);
++// What a tag's descriptors repeat, corner by corner: ST, RGBAQ, XYZF2 (0x412) or XYZ2 (0x512). kStripQuads + 4 or 5 for RGBAQ and four times UV
++// and XYZF2 or XYZ2, four corners of one colour in one loop. 0 for anything else.
++inline constexpr std::uint32_t kStripQuads = 0x1000;
++inline std::uint32_t strip_triplet(std::uint64_t regs, std::uint32_t nreg) {
++    if (nreg == 9 && (regs & 0xFFFFFFFFFull) == 0x535353531ull) return kStripQuads | 5u;
++    if (nreg == 9 && (regs & 0xFFFFFFFFFull) == 0x434343431ull) return kStripQuads | 4u;
++    const std::uint32_t t = static_cast<std::uint32_t>(regs) & 0xFFFu;
++    if (nreg % 3u || !nreg || (t != 0x412u && t != 0x512u)) return 0;
++    return ((regs ^ (t * 0x0001001001001001ull)) & ((1ull << (nreg * 4u)) - 1u)) ? 0 : t;
++}
++// Whole GIF tags in a row, each with one triangle strip of such triplets and the PRIM value that is set already: the strips
++// go to the drawing thread's set-up in blocks. `data` starts with a tag that strip_tag() accepts (it gives the triplet, else 0). Returns how many quadwords and tags it took
++// and where the last tag is; nothing when they have to go the usual way.
++struct StripTags { std::uint32_t qwords = 0, tags = 0, last = 0; };
++inline std::uint32_t strip_tag(const std::uint64_t tag[2], std::uint64_t prim) {
++    if ((tag[0] >> 58 & 3u) || !(tag[0] >> 46 & 1u) || (tag[0] >> 47 & 0x7FFu) != prim || (prim & 7u) != 4 || !(tag[0] & 0x7FFFu)) return 0;
++    return strip_triplet(tag[1], static_cast<std::uint32_t>(tag[0] >> 60));
++}
++StripTags write_strip_tags(const std::uint8_t *data, std::uint32_t qwc);
+ void write_packed_run(const std::uint8_t *data, std::uint32_t count, std::uint64_t regs, std::uint32_t nreg, std::uint32_t reg);
+ void write_image(const std::uint8_t *data, std::uint32_t qwords);
+ void read_image(std::uint8_t *data, std::uint32_t qwords);
++bool finish_late_depth();  // the emulation thread, before a state is saved or loaded: main memory gets late depth values now. False: none were on their way
+ void render_read_image(std::uint8_t *data, std::uint32_t qwords);
+ // The depth round trip (gs.cpp). A depth download the emulation thread does not wait for leaves its bytes
+ // out of main memory, under a page guard, until something touches them; an upload of exactly those bytes reaches the GIF as a
+--- a/runtime/src/gs/gpu/setup.hpp
++++ b/runtime/src/gs/gpu/setup.hpp
+@@ -195,8 +195,14 @@
+     const F4 lo2 = vec::min4(a, b), hi2 = vec::max4(a, b);  // {x0 ? x2, y0 ? y2, x1 ? x2, y1 ? y2}
+     const F4 lo = vec::min4(lo2, __builtin_shufflevector(lo2, lo2, 2, 3, 0, 1)), hi = vec::max4(hi2, __builtin_shufflevector(hi2, hi2, 2, 3, 0, 1));
+     const F4 ext = __builtin_shufflevector(lo, hi, 0, 1, 4, 5);
+-    const F4 scale = {samples, samples, 1.0f, 1.0f};
+-    const I4 whole = __builtin_convertvector(vec::floor4(vec::ceil4(ext * scale) / scale), I4) + I4{0, 0, -1, -1};
++    F4 edge;
++    if (samples == 1.0f) {
++        edge = vec::ceil4(ext);  // at 1x the product, the quotient and the second rounding change nothing
++    } else {
++        const F4 scale = {samples, samples, 1.0f, 1.0f};
++        edge = vec::floor4(vec::ceil4(ext * scale) / scale);
++    }
++    const I4 whole = __builtin_convertvector(edge, I4) + I4{0, 0, -1, -1};
+     const int scax0 = static_cast<int>(scissor_x & 0xFFFFu), scax1 = static_cast<int>(scissor_x >> 16);
+     const int scay0 = static_cast<int>(scissor_y & 0xFFFFu), scay1 = static_cast<int>(scissor_y >> 16);
+     const I4 low = {std::max(scax0, 0), std::max(scay0, 0), INT32_MIN, INT32_MIN}, high = {INT32_MAX, INT32_MAX, std::min(scax1, 2047), std::min(scay1, 2047)};
+--- a/tests/draw_setup.cpp
++++ b/tests/draw_setup.cpp
+@@ -4,10 +4,12 @@
+ // offset and scissor at their ends, every scale, flat and smooth shading, STQ and UV, and corners at or above 2^31 (the scalar fallback).
+ // No game needed: ninja ps2drawsetuptest && ./ps2drawsetuptest
+ #include "gs/gpu/setup.hpp"
++#include "gs/gpu/strips.hpp"
+
+ #include <chrono>
+ #include <cstdio>
+ #include <cstring>
++#include <vector>
+
+ using ps2::gs::Vertex;
+ namespace ps = ps2::gs::gpu::prim_setup;
+@@ -141,6 +143,65 @@
+                 }
+ }
+
++// Whole strips (strips.hpp) against one triangle after the other: the drawn triangles, their records, the box and the pixels of all.
++void strip_case(int kind) {
++    static ps::Strip strip;
++    static ps::StripBoxes boxes;
++    Vertex v[ps::kStripMax];
++    const int count = 3 + static_cast<int>(rnd(ps::kStripMax - 2));
++    const int ofx = rnd(3) == 0 ? static_cast<int>(rnd(0x10000)) : 0x8000 - 320 * 16, ofy = rnd(3) == 0 ? static_cast<int>(rnd(0x10000)) : 0x8000 - 224 * 16;
++    const std::uint32_t cx = static_cast<std::uint32_t>(ofx) + rnd(640 * 16), cy = static_cast<std::uint32_t>(ofy) + rnd(448 * 16);
++    const std::uint32_t reach = kind == 0 ? 0x10000 : kind == 1 ? 40 : 4000;
++    const bool fst = rnd(2);
++    strip.kick = 0;
++    strip.count = count;
++    for (int i = 0; i < count; ++i) {
++        attrs(v[i]);
++        v[i].x = kind == 0 ? rnd(reach) : (cx + rnd(reach)) & 0xFFFFu;
++        v[i].y = kind == 0 ? rnd(reach) : (cy + rnd(reach)) & 0xFFFFu;
++        if (rnd(3) == 0) v[i].x &= ~15u;
++        if (rnd(3) == 0) v[i].y &= ~15u;
++        if (i && rnd(8) == 0) v[i].x = v[i - 1].x, v[i].y = v[i - 1].y;
++        ps::strip_corner(strip, i, v[i].x, v[i].y, static_cast<float>(ofx), static_cast<float>(ofy));
++        if (fst) strip.stq[i][0] = static_cast<float>(v[i].u), strip.stq[i][1] = static_cast<float>(v[i].v), strip.stq[i][2] = 1.0f;
++        else {
++            std::memcpy(&strip.stq[i][0], &v[i].s, 4);
++            std::memcpy(&strip.stq[i][1], &v[i].t, 4);
++            std::memcpy(&strip.stq[i][2], &v[i].q, 4);
++        }
++        std::memcpy(&strip.color[i], &v[i].r, 4);
++        strip.z[i] = v[i].z;
++        strip.fog[i] = v[i].f;
++        if (i > 1 && rnd(4)) strip.kick |= 1ull << i;
++    }
++    constexpr float scales[] = {1, 2, 3, 4, 6, 8};
++    const float samples = scales[rnd(6)];
++    const std::uint32_t scx = scissor_word(), scy = scissor_word(), setup = rnd(500);
++    const bool iip = rnd(2);
++    std::vector<std::uint32_t> want, got;
++    int box[4] = {1 << 30, 1 << 30, -1, -1};
++    std::uint64_t pixels = 0;
++    for (int n = 2; n < count; ++n) {
++        if (!(strip.kick >> n & 1u)) continue;
++        std::uint32_t rec[28];
++        int one[4];
++        if (!ps::triangle_scalar(rec, one, v + n - 2, ofx, ofy, samples, scx, scy, fst, iip) || one[0] > one[2] || one[1] > one[3]) continue;
++        rec[0] = setup;
++        rec[2] = static_cast<std::uint32_t>(one[0]) | static_cast<std::uint32_t>(one[1]) << 16;
++        rec[3] = static_cast<std::uint32_t>(one[2]) | static_cast<std::uint32_t>(one[3]) << 16;
++        want.insert(want.end(), rec, rec + 28);
++        for (int i = 0; i < 2; ++i) box[i] = std::min(box[i], one[i]), box[i + 2] = std::max(box[i + 2], one[i + 2]);
++        pixels += static_cast<std::uint64_t>(one[2] - one[0] + 1) * static_cast<std::uint64_t>(one[3] - one[1] + 1);
++    }
++    ps::boxes(strip, boxes, samples, scx, scy);
++    got.resize(static_cast<std::size_t>(std::popcount(boxes.drawn)) * 28);
++    ps::records(strip, boxes, setup, iip, got.data());
++    g_cases += std::popcount(strip.kick);
++    g_drawn += static_cast<long>(want.size() / 28);
++    const bool same = want == got && boxes.pixels == pixels && (want.empty() || (boxes.minx == box[0] && boxes.miny == box[1] && boxes.maxx == box[2] && boxes.maxy == box[3]));
++    if (!same && g_failures++ < 10) std::printf("DIFF (strip of %d, kind %d, scale %g): %zu / %zu triangles\n", count, kind, samples, want.size() / 28, got.size() / 28);
++}
++
+ // Corners at or above 2^31 (the GS never makes them): the vector version hands them to the scalar one.
+ void high_cases() {
+     for (int n = 0; n < 20000; ++n) {
+@@ -204,6 +265,7 @@
+         return 0;
+     }
+     for (int n = 0; n < 4000000; ++n) random_case(n & 3);
++    for (int n = 0; n < 600000; ++n) strip_case(n % 3);
+     grid_cases();
+     high_cases();
+     std::printf("draw set-up: %ld triangles (%ld with area), %d differ\n", g_cases, g_drawn, g_failures);
+--- a/tests/draw_strip.cpp
++++ b/tests/draw_strip.cpp
+@@ -3,11 +3,12 @@
+ // the next shape (box, depth pages, texture ranges), the commands, the tile lists and the GS state must be the same, bit for bit.
+ // Random strips of 1 to 400 vertices over several packets, next to lists and fans, with vertices that do not draw, culled and empty
+ // triangles, random scissors, registers that change between packets, textures over and beside the frame and depth buffers, a depth
+-// buffer in the frame buffer's pages, triangles that read the very pixel they draw, scales 1 to 3. gpu.cpp is compiled into this test, so it needs no graphics chip and no game:
++// buffer in the frame buffer's pages, triangles that read the very pixel they draw, scales 1 to 4, 6 and 8. gpu.cpp is compiled into this test, so it needs no graphics chip and no game:
+ // ninja ps2drawstriptest && ./ps2drawstriptest
+ #include "gs/gpu/gpu.cpp"
+
+ #include "gs/gs.hpp"
++#include "gs/gif.hpp"
+
+ namespace {
+ using namespace ps2;
+@@ -162,6 +163,16 @@
+     part("batch box") = {static_cast<std::uint64_t>(b.minx), static_cast<std::uint64_t>(b.miny), static_cast<std::uint64_t>(b.maxx), static_cast<std::uint64_t>(b.maxy)};
+     part("batch depth pages").assign(b.zpages.bits, b.zpages.bits + 8);
+     part("setups").assign(b.setups.begin(), b.setups.end());
++    part("pixels").assign(b.pixels.begin(), b.pixels.end());
++    std::vector<std::uint64_t> expected(b.setups.size() / gp::kSetupWords);
++    // reset_batch() clears the records; shape_count is reset by the next draw.
++    const auto count = b.prims.size() / gp::kPrimWords;
++    if (count && count != b.shape_count) std::abort();
++    for (std::size_t i = 0; i < count; ++i) {
++        const auto *r = b.prims.data() + i * gp::kPrimWords;
++        if (!(r[1] & gp::kSelfTex)) expected.at(r[0]) += ((r[3] & 65535u) - (r[2] & 65535u) + 1u) * ((r[3] >> 16) - (r[2] >> 16) + 1u);
++    }
++    if (expected != b.pixels) std::abort();
+     part("mipmap words").assign(b.mips.begin(), b.mips.end());
+     auto &reads = part("texture ranges");
+     for (const auto &r : gp::g_batch_reads) reads.insert(reads.end(), {r.lo, r.hi});
+@@ -213,6 +224,15 @@
+     for (const Step &s : steps) {
+         if (s.run.empty()) {
+             write(s.reg, s.value);
++        } else if (s.reg == 128) {
++            // A partial message must leave exactly the same state as individual qwords.
++            const auto size = static_cast<std::uint32_t>(s.run.size());
++            const auto cut = static_cast<std::uint32_t>(s.value);
++            for (std::uint32_t i = 0; i < size;) {
++                const auto n = batched ? (i < cut ? cut : size) - i : 1u;
++                gif::render(1, reinterpret_cast<const std::uint8_t *>(s.run.data() + i), n);
++                i += n;
++            }
+         } else if (batched) {
+             write_packed_run(reinterpret_cast<const std::uint8_t *>(s.run.data()), static_cast<std::uint32_t>(s.run.size()), s.xyzf ? 0x412u : 0x512u, 3, 0);
+         } else {
+@@ -252,12 +272,39 @@
+     gp::g_dec_on = false;   // the decode cache remembers textures from one way of drawing to the next
+     ps2::gs::swizzle_tables(gp::g_swizzle);
+     const bool lists = !gp::tiles::threaded();
+-    for (std::uint32_t scale = 1; scale <= 3; ++scale) {
++    for (std::uint32_t scale : {1u, 2u, 3u, 4u, 6u, 8u}) {
+         gp::g_scale = scale;
+         gp::g_copy_words = (1u << 20) * scale * scale;
+         gp::g_field_words = (1u << 19) * scale * scale;
+         gp::tiles::configure(static_cast<int>(scale), gp::g_tile, false);
+         const int before = g_failures;
++        // Join short strips, including ones too short to draw. Exercise all
++        // four descriptor orders, ADC, split packets and 64-corner boundaries.
++        for (auto quads : {false, true}) for (auto xyzf : {false, true}) {
++            const std::uint64_t prim = 4 | 8 | (quads ? 256 : 0);
++            Step packet{128, 0, {}, false};
++            const unsigned nreg = quads ? 9 : 3;
++            for (unsigned loops : {3, 13, 30, 18, 1, 2, 17, 61, 7, 5, 1}) {
++                Reg128 tag{};
++                tag.d[0] = loops | (1ull << 46) | (prim << 47) | (std::uint64_t(nreg) << 60);
++                tag.d[1] = quads ? (xyzf ? 0x434343431ull : 0x535353531ull) : (xyzf ? 0x412 : 0x512);
++                packet.run.push_back(tag);
++                for (unsigned j = 0; j < loops * nreg; ++j) {
++                    Reg128 q{};
++                    q.w[0] = kOffset + rnd(900);
++                    q.w[1] = kOffset + rnd(900);
++                    q.w[2] = rnd();
++                    q.w[3] = rnd();
++                    packet.run.push_back(q);
++                }
++            }
++            for (unsigned cut : {0, 1, 2, 8, 10, 11, 33, 99, 121, 190}) {
++                packet.value = cut;
++                check(2000000 + cut, {{0x18, kOffset | (std::uint64_t(kOffset) << 32), {}, false},
++                    {0x1A, 1, {}, false}, {0x40, 639u << 16 | (447ull << 48), {}, false},
++                    {0x47, 1u << 16 | (1u << 17), {}, false}, {0, prim, {}, false}, packet}, lists);
++            }
++        }
+         g_shapes_seen = g_batches_seen = 0;
+         for (std::uint64_t n = 1; n <= cases; ++n) {
+             g_seed = n * 0x9E3779B97F4A7C15ull + scale;
+@@ -266,6 +313,11 @@
+         std::printf("scale %u: %llu cases, %llu shapes in %llu batches each way, %d different\n", scale, static_cast<unsigned long long>(cases),
+                     static_cast<unsigned long long>(g_shapes_seen / 2), static_cast<unsigned long long>(g_batches_seen / 2), g_failures - before);
+     }
++    // Keep the large streaming stress test at its original 3x scale.
++    gp::g_scale = 3;
++    gp::g_copy_words = (1u << 20) * 9;
++    gp::g_field_words = (1u << 19) * 9;
++    gp::tiles::configure(3, gp::g_tile, false);
+     // a batch that fills up in the middle of a strip (65,536 shapes), and lists started while it is drawn (kStreamStep)
+     for (std::uint64_t n = 1; n <= 2; ++n) {
+         g_seed = n * 0xD1342543DE82EF95ull;
+--- /dev/null
++++ b/runtime/src/gs/gpu/strips.hpp
+@@ -0,0 +1,177 @@
++#pragma once
++
++// The set-up of a whole triangle strip for the drawing program, eight triangles at a time. A strip's corners lie one after the other, so
++// the corners 0, 1 and 2 of eight neighbouring triangles are three loads that start one corner apart. Two steps, because draw_strip()
++// (gpu.cpp) has to know which triangles draw something before it looks at the open batch:
++//
++// - boxes: area, box and edge rule of every triangle, and which of them are drawn;
++// - records: the 28 words of each drawn triangle, written where the batch keeps them.
++//
++// The words are the same, bit for bit, as those of prim_setup::triangle (setup.hpp) and so of the scalar arithmetic: the same conversions,
++// differences, products and quotients on the same values. ceil and floor go through an integer: the values are within a few times 2^16, where
++// the conversion to an integer and back is exact. tests/draw_setup.cpp compares both.
++
++#include "setup.hpp"
++
++#include <bit>
++
++#if defined(__clang__) || defined(__GNUC__)
++// Without AVX a vector of eight is handed over in two halves; everything that passes one is inlined here, so no call depends on how.
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wpsabi"
++#endif
++
++namespace ps2::gs::gpu::prim_setup {
++
++inline constexpr int kStripMax = 64;  // corners in one block: up to two from before and the new ones
++
++struct Strip {
++    alignas(32) float xy[(kStripMax + 16) * 2];   // in pixels, the offset taken off
++    alignas(16) float stq[kStripMax + 2][4];      // lane 3 is not used
++    std::uint32_t color[kStripMax + 16], z[kStripMax + 16], fog[kStripMax + 16];
++    std::uint64_t kick = 0;                       // bit n: corner n completes a triangle that is drawn
++    int count = 0;
++    bool fst = false;                             // stq holds U, V and 1
++};
++
++struct StripBoxes {
++    alignas(32) std::uint32_t lo[kStripMax + 8], hi[kStripMax + 8], edges[kStripMax + 8];  // words 2, 3 and 27
++    alignas(32) float rcp[kStripMax + 8];                                                  // word 10
++    std::uint64_t drawn = 0;                      // bit n: the triangle of corners n, n + 1 and n + 2
++    int minx = 1 << 30, miny = 1 << 30, maxx = -1, maxy = -1;
++    std::uint64_t pixels = 0;                     // in the boxes, summed
++};
++
++namespace vec {
++typedef float F8 __attribute__((vector_size(32), aligned(4)));
++typedef std::int32_t I8 __attribute__((vector_size(32), aligned(4)));
++template <class V, class T>
++[[gnu::always_inline]] inline V load8(const T *p) {
++    V v;
++    std::memcpy(&v, p, 32);
++    return v;
++}
++[[gnu::always_inline]] inline F8 pick(I8 m, F8 a, F8 b) { return (F8)((m & (I8)a) | (~m & (I8)b)); }
++[[gnu::always_inline]] inline I8 pick(I8 m, I8 a, I8 b) { return (m & a) | (~m & b); }
++[[gnu::always_inline]] inline I8 ceil8(F8 a) {
++    const I8 t = __builtin_convertvector(a, I8);
++    return t - (__builtin_convertvector(t, F8) < a);
++}
++[[gnu::always_inline]] inline I8 floor8(F8 a) {
++    const I8 t = __builtin_convertvector(a, I8);
++    return t + (__builtin_convertvector(t, F8) > a);
++}
++[[gnu::always_inline]] inline F8 all(float f) { return F8{f, f, f, f, f, f, f, f}; }
++[[gnu::always_inline]] inline I8 all(int i) { return I8{i, i, i, i, i, i, i, i}; }
++}  // namespace vec
++
++inline void strip_corner(Strip &s, int n, std::uint32_t x, std::uint32_t y, float ofx, float ofy) {
++    s.xy[n * 2] = (static_cast<float>(x) - ofx) / 16.0f;
++    s.xy[n * 2 + 1] = (static_cast<float>(y) - ofy) / 16.0f;
++}
++
++inline void boxes(const Strip &s, StripBoxes &out, float samples, std::uint32_t scissor_x, std::uint32_t scissor_y) {
++    PS2_SETUP_NO_FMA
++    using vec::F8;
++    using vec::I8;
++    using vec::pick;
++    const F8 zero = vec::all(0.0f), one = vec::all(1.0f), scale = vec::all(samples);
++    const I8 left = vec::all(std::max(static_cast<int>(scissor_x & 0xFFFFu), 0)), right = vec::all(std::min(static_cast<int>(scissor_x >> 16), 2047));
++    const I8 top = vec::all(std::max(static_cast<int>(scissor_y & 0xFFFFu), 0)), bottom = vec::all(std::min(static_cast<int>(scissor_y >> 16), 2047));
++    const I8 bit = {1, 2, 4, 8, 16, 32, 64, 128};
++    I8 minx = vec::all(1 << 30), miny = minx, maxx = vec::all(-1), maxy = maxx, pixels = vec::all(0);
++    out.drawn = 0;
++    out.pixels = 0;
++    for (int n = 0; n + 2 < s.count; n += 8) {
++        const std::uint32_t kicks = static_cast<std::uint32_t>(s.kick >> (n + 2)) & 0xFFu;
++        if (!kicks) continue;
++        F8 x[3], y[3];
++        for (int c = 0; c < 3; ++c) {
++            const F8 a = vec::load8<F8>(s.xy + (n + c) * 2), b = vec::load8<F8>(s.xy + (n + c) * 2 + 8);
++            x[c] = __builtin_shufflevector(a, b, 0, 2, 4, 6, 8, 10, 12, 14);
++            y[c] = __builtin_shufflevector(a, b, 1, 3, 5, 7, 9, 11, 13, 15);
++        }
++        const F8 p0 = (x[1] - x[0]) * (y[2] - y[0]);
++        const F8 p1 = (x[2] - x[0]) * (y[1] - y[0]);
++        const F8 area = p0 - p1;
++        F8 lx = pick(x[1] < x[0], x[1], x[0]), ly = pick(y[1] < y[0], y[1], y[0]), hx = pick(x[0] < x[1], x[1], x[0]), hy = pick(y[0] < y[1], y[1], y[0]);
++        lx = pick(x[2] < lx, x[2], lx);
++        ly = pick(y[2] < ly, y[2], ly);
++        hx = pick(hx < x[2], x[2], hx);
++        hy = pick(hy < y[2], y[2], hy);
++        I8 x0, y0;
++        if (samples == 1.0f) {
++            x0 = vec::ceil8(lx);
++            y0 = vec::ceil8(ly);
++        } else {
++            x0 = vec::floor8(__builtin_convertvector(vec::ceil8(lx * scale), F8) / scale);
++            y0 = vec::floor8(__builtin_convertvector(vec::ceil8(ly * scale), F8) / scale);
++        }
++        I8 x1 = vec::ceil8(hx) - 1, y1 = vec::ceil8(hy) - 1;
++        x0 = pick(x0 < left, left, x0);
++        y0 = pick(y0 < top, top, y0);
++        x1 = pick(right < x1, right, x1);
++        y1 = pick(bottom < y1, bottom, y1);
++        const I8 wanted = (vec::all(static_cast<int>(kicks)) & bit) != 0;
++        const I8 drawn = wanted & (area != zero) & (x0 <= x1) & (y0 <= y1);
++        const I8 bits = drawn & bit;
++        const std::uint32_t mask = static_cast<std::uint32_t>(bits[0] | bits[1] | bits[2] | bits[3] | bits[4] | bits[5] | bits[6] | bits[7]);
++        if (!mask) continue;
++        out.drawn |= static_cast<std::uint64_t>(mask) << n;
++        minx = pick(drawn & (x0 < minx), x0, minx);
++        miny = pick(drawn & (y0 < miny), y0, miny);
++        maxx = pick(drawn & (maxx < x1), x1, maxx);
++        maxy = pick(drawn & (maxy < y1), y1, maxy);
++        pixels += drawn & ((x1 - x0 + 1) * (y1 - y0 + 1));  // up to 2^22 each, eight rounds of them: below 2^31
++        const I8 lo = x0 | (y0 << 16), hi = x1 | (y1 << 16);
++        std::memcpy(out.lo + n, &lo, 32);
++        std::memcpy(out.hi + n, &hi, 32);
++        const F8 rcp = one / area;
++        std::memcpy(out.rcp + n, &rcp, 32);
++        const F8 sign = pick(area > zero, one, -one);
++        const auto inclusive = [&](int a, int b) {
++            const F8 gx = (y[a] - y[b]) * sign, gy = (x[b] - x[a]) * sign;
++            return (gx > zero) | ((gx == zero) & (gy > zero));
++        };
++        const I8 edges = (inclusive(1, 2) & 1) | (inclusive(2, 0) & 2) | (inclusive(0, 1) & 4);
++        std::memcpy(out.edges + n, &edges, 32);
++    }
++    out.minx = 1 << 30, out.miny = 1 << 30, out.maxx = -1, out.maxy = -1;
++    for (int i = 0; i < 8; ++i) {
++        out.minx = std::min(out.minx, minx[i]);
++        out.miny = std::min(out.miny, miny[i]);
++        out.maxx = std::max(out.maxx, maxx[i]);
++        out.maxy = std::max(out.maxy, maxy[i]);
++        out.pixels += static_cast<std::uint32_t>(pixels[i]);
++    }
++}
++
++// Writes the records of the drawn triangles one after the other, 28 words each.
++inline void records(const Strip &s, const StripBoxes &b, std::uint32_t setup, bool iip, std::uint32_t *rec) {
++    for (std::uint64_t left = b.drawn; left; left &= left - 1, rec += 28) {
++        const int n = std::countr_zero(left);
++        rec[0] = setup;
++        rec[1] = 0;
++        rec[2] = b.lo[n];
++        rec[3] = b.hi[n];
++        std::memcpy(rec + 4, s.xy + n * 2, 24);
++        std::memcpy(rec + 10, b.rcp + n, 4);
++        rec[11] = s.fog[n] | (s.fog[n + 1] << 8) | (s.fog[n + 2] << 16);
++        if (iip) std::memcpy(rec + 12, s.color + n, 12);
++        else rec[12] = rec[13] = rec[14] = s.color[n + 2];
++        std::memcpy(rec + 15, s.stq[n], 16);  // the fourth word is overwritten by what follows
++        std::memcpy(rec + 18, s.stq[n + 1], 16);
++        std::memcpy(rec + 21, s.stq[n + 2], 16);
++        const std::int64_t z = s.z[n];
++        rec[24] = s.z[n];
++        rec[25] = bits_of(static_cast<float>(static_cast<std::int64_t>(s.z[n + 1]) - z));
++        rec[26] = bits_of(static_cast<float>(static_cast<std::int64_t>(s.z[n + 2]) - z));
++        rec[27] = b.edges[n];
++    }
++}
++
++}  // namespace ps2::gs::gpu::prim_setup
++
++#if defined(__clang__) || defined(__GNUC__)
++#pragma GCC diagnostic pop
++#endif
+--- /dev/null
++++ b/tests/strip_order.cpp
+@@ -0,0 +1,140 @@
++// No game data: a triangle strip that reads a picture the GS has just drawn, set up as a block (gpu::draw_strip) and corner by corner (gpu::draw).
++// Both must leave the same samples in graphics memory at every scale. Above 1x a shape whose bilinear texture was drawn by the GS itself is
++// filtered between samples (kUpscaledSource in gpu.cpp), and a picture only counts as drawn once the batch that drew it is out. A block that asks
++// before it sends that batch off misses this for the first strip after a change of the target: motion blur at the picture's edge looked different.
++// Needs a graphics adapter. ninja ps2striporder
++#include "gs/gs.hpp"
++#include "gs/gpu/gpu.hpp"
++
++#include "ps2/cpu.hpp"
++
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <vector>
++
++using namespace ps2;
++using namespace ps2::gs;
++
++namespace {
++
++constexpr std::uint32_t kW = 256, kH = 128;   // both pictures: PSMCT32, 16 pages
++constexpr std::uint32_t kTo = 32;             // the page where the second one starts; the first one starts at 0
++constexpr int kRows = 8;                      // of the strip, two corners each and two more
++
++enum class Source { uploaded, just_drawn, drawn_before };
++
++std::uint64_t frame_at(std::uint32_t page) { return page | (std::uint64_t{kW / 64} << 16) | (std::uint64_t{PSMCT32} << 24); }
++
++void set_frame(State &s, std::uint32_t page) {
++    s.prmodecont = 1;
++    Context &x = s.ctx[0];
++    x.frame = frame_at(page);
++    x.zbuf = 0x100ull | (std::uint64_t{1} << 32);  // depth not written
++    x.scissor = (kW - 1ull) << 16 | ((kH - 1ull) << 48);
++    x.test = (1ull << 16) | (1ull << 17);  // depth test on, always passes
++    ++g_setup_generation;                  // as gs::write counts
++}
++
++// Slanted triangles of different colours: their edges differ from sample to sample inside a pixel.
++void draw_picture(std::uint32_t page) {
++    State s{};
++    s.prim = 3;
++    set_frame(s, page);
++    for (std::uint32_t i = 0; i < 24; ++i) {
++        Vertex v[3]{};
++        for (std::uint32_t k = 0; k < 3; ++k) {
++            v[k].x = ((i * 37 + k * 61 + k * k * 23) % kW) * 16 + (i * 5 + k * 3) % 16;
++            v[k].y = ((i * 29 + k * 47 + k * k * 31) % kH) * 16 + (i * 3 + k * 7) % 16;
++            v[k].r = static_cast<std::uint8_t>(40 + i * 53), v[k].g = static_cast<std::uint8_t>(200 - i * 31), v[k].b = static_cast<std::uint8_t>(i * 87), v[k].a = 0x80;
++            v[k].q = 1.0f;
++        }
++        gpu::draw(s, v, 3);
++    }
++}
++
++// The strip as PACKED data: ST, RGBAQ and XYZ2 for each corner. It shows the first picture's left half at twice its size.
++std::vector<Reg128> strip() {
++    std::vector<Reg128> out;
++    for (int i = 0; i < (kRows + 1) * 2; ++i) {
++        const float st[2] = {(i & 1) ? 0.5f : 0.0f, static_cast<float>(i / 2) / static_cast<float>(kRows) * 0.5f}, one = 1.0f;
++        Reg128 q{};
++        std::memcpy(&q.w[0], st, 8);
++        std::memcpy(&q.w[2], &one, 4);
++        out.push_back(q);
++        q = Reg128{};
++        q.w[0] = q.w[1] = q.w[2] = q.w[3] = 0x80;
++        out.push_back(q);
++        q = Reg128{};
++        q.w[0] = (i & 1) ? kW * 16 : 0;
++        q.w[1] = static_cast<std::uint32_t>(i / 2) * (kH / kRows) * 16;
++        out.push_back(q);
++    }
++    return out;
++}
++
++std::vector<std::uint32_t> run(Source source, bool block) {
++    std::vector<std::uint32_t> words(kMemorySize / 4, 0), clut(512, 0);
++    for (std::uint32_t y = 0; y < kH; ++y)
++        for (std::uint32_t x = 0; x < kW; ++x) words[address32(0, kW / 64, x, y) / 4] = 0x80000000u | (x * y * 2654435761u >> 8);
++    gpu::write_state(words, 1, clut);  // one value for all samples of a pixel: nothing counts as drawn
++    if (source != Source::uploaded) draw_picture(0);
++    if (source == Source::drawn_before) draw_picture(64);  // another picture in between
++    g_state = State{};
++    g_state.prim = 4u | 0x10u;  // strip, textured, STQ
++    set_frame(g_state, kTo);
++    Context &x = g_state.ctx[0];
++    x.tex0 = (std::uint64_t{kW / 64} << 14) | (std::uint64_t{PSMCT32} << 20) | (std::uint64_t{8} << 26) | (std::uint64_t{7} << 30) | (std::uint64_t{1} << 34) |
++             (std::uint64_t{1} << 35);     // 256x128 at 0, RGBA, decal
++    x.tex1 = (1ull << 5) | (1ull << 6);  // bilinear
++    const std::vector<Reg128> data = strip();
++    if (block) write_packed_run(reinterpret_cast<const std::uint8_t *>(data.data()), static_cast<std::uint32_t>(data.size()), 0x512, 3, 0);
++    else
++        for (std::size_t i = 0; i < data.size(); ++i) write_packed(0x512u >> (i % 3 * 4) & 0xFu, data[i]);
++    std::vector<std::uint32_t> all;
++    std::uint32_t scale = 1;
++    gpu::read_state(all, scale, clut);
++    const std::size_t page = std::size_t{2048} * scale * scale;
++    return {all.begin() + static_cast<std::ptrdiff_t>(kTo * page), all.begin() + static_cast<std::ptrdiff_t>((kTo + 16) * page)};
++}
++
++void set_env(const char *name, const char *value) {
++#ifdef _WIN32
++    _putenv_s(name, value);
++#else
++    setenv(name, value, 1);
++#endif
++}
++
++}  // namespace
++
++int main() {
++    std::setvbuf(stdout, nullptr, _IONBF, 0);
++    set_env("PS2_GS", "gpu");
++    set_env("PS2_STRIP_BLOCKS", "1");
++    set_env("PS2_SCALE", "1");
++    init();
++    if (gpu::mode() != gpu::Mode::primary) {
++        std::printf("strip order: no graphics adapter, nothing checked\n");
++        return 2;
++    }
++    const struct {
++        Source source;
++        const char *name;
++    } cases[] = {{Source::uploaded, "an uploaded picture"}, {Source::just_drawn, "a picture just drawn"}, {Source::drawn_before, "a picture drawn before another"}};
++    int failed = 0;
++    for (std::uint32_t scale : {1u, 2u, 3u, 4u, 6u, 8u}) {
++        gpu::set_scale(scale);
++        for (const auto &c : cases) {
++            const std::vector<std::uint32_t> one = run(c.source, false), block = run(c.source, true);
++            std::size_t differ = 0, empty = 0;
++            for (std::size_t i = 0; i < one.size(); ++i) differ += one[i] != block[i], empty += one[i] == 0;
++            const bool ok = !differ && !empty && one.size() == block.size() && one.size() == std::size_t{kW} * kH * scale * scale;
++            failed += !ok;
++            std::printf("%s %ux, strip reads %s: %zu of %zu samples differ, %zu empty\n", ok ? "ok  " : "FAIL", scale, c.name, differ, one.size(), empty);
++        }
++    }
++    std::printf("strip order: %d failed\n", failed);
++    return failed ? 1 : 0;
++}
+--- a/runtime/src/iop/spu2.cpp
++++ b/runtime/src/iop/spu2.cpp
+@@ -1539,6 +1539,13 @@
+     s.pod(g_spdif_media);
+     s.pod(g_next_tick);
+     s.pod(g_tick_pending);
++    if (s.legacy_echo) {
++        // The old linear interpolator's two stereo samples cannot seed the
++        // current FIR filter. Use the same empty history as a native load.
++        std::int32_t previous[2][2]{};
++        s.pod(previous);
++        if (!s.tag_at(0, "iopio")) throw std::runtime_error("state section mismatch at iopio");
++    }
+ }
+
+ }
+--- a/runtime/src/gs/raster.cpp
++++ b/runtime/src/gs/raster.cpp
+@@ -516,7 +516,14 @@
+             const float w0 = e0 * inv;
+             const float w1 = e1 * inv;
+             const float w2 = 1.0f - w0 - w1;
+-            plot(s, x, y, lerp3(a0, a1, a2, w0, w1, w2));
++            Attr at = lerp3(a0, a1, a2, w0, w1, w2);
++            if (s.fst) {
++                // The weights add up to 1 only nearly, so a row that starts at texel 112 came out as 111.99999 and read the texel
++                // before it: dots from the neighbour on the texture sheet along a piece's first row or column. Round to 1/4096 texel.
++                at.s = std::floor(at.s * 256.0f + 0.5f) / 256.0f;
++                at.t = std::floor(at.t * 256.0f + 0.5f) / 256.0f;
++            }
++            plot(s, x, y, at);
+         }
+     }
+ }
+@@ -546,6 +553,14 @@
+     }
+ }
+
++// The pixel a line reaches after k of its steps, halves away from zero; start and end in sixteenths of a pixel. Exact, and the same as
++// line_at in gs.wgsl: a line that starts on half a pixel is decided by a tie at every pixel.
++int line_at(int start, int end, int k, int steps) {
++    const int parts = 16 * std::max(steps, 1), whole = start * std::max(steps, 1) + (end - start) * k;
++    const int distance = (2 * std::abs(whole) + parts) / (2 * parts);
++    return whole < 0 ? -distance : distance;
++}
++
+ void line(const Setup &s, const Vertex *v) {
+     // A line whose two ends are the same point covers no pixel: the GS draws a line from its first pixel up to, but not including, its
+     // last (the loop below does the same), and here the first is the last. A report for Ace Combat 04 (no disc here, not checked) says
+@@ -555,10 +570,11 @@
+     const float x1 = (static_cast<float>(v[1].x) - static_cast<float>(s.ofx)) / 16.0f, y1 = (static_cast<float>(v[1].y) - static_cast<float>(s.ofy)) / 16.0f;
+     Attr a = attr_of(s, v[0]), b = attr_of(s, v[1]);
+     if (!s.iip) a = Attr{b.r, b.g, b.b, b.a, a.s, a.t, a.q, a.f, a.z};
++    const auto sixteenths = [](auto at, auto offset) { return static_cast<int>(at) - static_cast<int>(offset); };
+     const int steps = static_cast<int>(std::max(std::fabs(x1 - x0), std::fabs(y1 - y0)));
+     for (int i = 0; i < std::max(steps, 1); ++i) {
+         const float t = steps ? static_cast<float>(i) / static_cast<float>(steps) : 0.0f;
+-        plot(s, static_cast<int>(std::lround(x0 + (x1 - x0) * t)), static_cast<int>(std::lround(y0 + (y1 - y0) * t)),
++        plot(s, line_at(sixteenths(v[0].x, s.ofx), sixteenths(v[1].x, s.ofx), i, steps), line_at(sixteenths(v[0].y, s.ofy), sixteenths(v[1].y, s.ofy), i, steps),
+              lerp3(a, b, b, 1.0f - t, t, 0.0f));
+     }
+ }
+--- a/runtime/src/gs/gpu/hwdraw.wgsl
++++ b/runtime/src/gs/gpu/hwdraw.wgsl
+@@ -427,8 +427,9 @@
+         var u: f32;
+         var vv: f32;
+         if ((flags & F_FST) != 0u) {
+-            u = st.x / 16.0;
+-            vv = st.y / 16.0;
++            // to 1/4096 texel: a hair below a whole texel reads the one before it (raster.cpp, triangle)
++            u = floor(st.x * 256.0 + 0.5) / 4096.0;
++            vv = floor(st.y * 256.0 + 0.5) / 4096.0;
+         } else {
+             var q = st.z;
+             if (q == 0.0) {
+--- /dev/null
++++ b/tests/line_rounding.cpp
+@@ -0,0 +1,124 @@
++// No game data: lines must light the same pixels in the software renderer and on the graphics card, and a horizontal line of a whole
++// number of pixels must have no holes. Lines that start on half a pixel are the hard case: every pixel is decided by a tie, and the
++// card's float division is not exact, so dots of the line went missing. ninja ps2linetest. Without a card only the holes are checked.
++// Not covered: a line whose length is not whole takes steps a little longer than a pixel and can skip one, in both renderers.
++#include "gs/gs.hpp"
++#include "gs/raster.hpp"
++#include "gs/gpu/gpu.hpp"
++
++#include <algorithm>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <random>
++#include <vector>
++
++using namespace ps2::gs;
++
++namespace {
++
++constexpr std::uint32_t kW = 640, kH = 448;
++constexpr int kOffset = 1728 * 16 + 8;  // a usual XYOFFSET, on half a pixel
++constexpr int kLines = 40, kRounds = 120;
++
++State make_state() {
++    State s{};
++    s.prim = 1;  // a line, flat, no texture, no blending
++    s.prmodecont = 1;
++    Context &x = s.ctx[0];
++    x.xyoffset = static_cast<std::uint64_t>(kOffset) | (static_cast<std::uint64_t>(kOffset) << 32);
++    x.frame = (std::uint64_t{kW / 64} << 16) | (std::uint64_t{PSMCT32} << 24);
++    x.zbuf = 0x100ull | (std::uint64_t{1} << 32);
++    x.scissor = (kW - 1ull) << 16 | ((kH - 1ull) << 48);
++    x.test = (1ull << 16) | (1ull << 17);
++    return s;
++}
++
++struct Line { int x0, y0, x1, y1; };  // sixteenths of a pixel
++
++void vertices(const Line &l, std::uint32_t colour, Vertex *v) {
++    for (int i = 0; i < 2; ++i) {
++        v[i] = Vertex{};
++        v[i].x = static_cast<std::uint32_t>((i ? l.x1 : l.x0) + kOffset);
++        v[i].y = static_cast<std::uint32_t>((i ? l.y1 : l.y0) + kOffset);
++        v[i].z = 0x100;
++        v[i].r = colour & 0xFF;
++        v[i].g = (colour >> 8) & 0xFF;
++        v[i].b = 0xFF;
++        v[i].a = 0x80;
++        v[i].q = 1.0f;
++    }
++}
++
++std::vector<std::uint32_t> picture(const std::uint32_t *words, std::uint32_t samples) {
++    std::vector<std::uint32_t> out;
++    for (std::uint32_t y = 0; y < kH; ++y)
++        for (std::uint32_t x = 0; x < kW; ++x) out.push_back(words[static_cast<std::size_t>(address32(0, kW / 64, x, y) / 4) * samples] & 0xFFFFFFu);
++    return out;
++}
++
++}  // namespace
++
++int main() {
++#ifdef _WIN32
++    _putenv_s("PS2_GS", "gpu");
++    _putenv_s("PS2_SCALE", "1");
++#else
++    setenv("PS2_GS", "gpu", 1);
++    setenv("PS2_SCALE", "1", 1);
++#endif
++    init();
++    const bool card = gpu::mode() == gpu::Mode::primary;
++    const State s = make_state();
++    std::mt19937 random(20261224);
++    auto pick = [&](int low, int high) { return low + static_cast<int>(random() % static_cast<unsigned>(high - low + 1)); };
++    std::uint64_t differ = 0, holes = 0, lit = 0;
++    for (int round = 0; round < kRounds; ++round) {
++        std::vector<Line> lines;
++        for (int i = 0; i < kLines; ++i) {
++            const int x = pick(0, 500 * 16), y = (i * 11 + 4) * 16 + pick(0, 15), length = pick(16, 130 * 16);
++            const int kind = round % 4;
++            if (kind == 0) lines.push_back({x / 16 * 16 + 8, y, x / 16 * 16 + 8 + length / 16 * 16, y});  // whole length from half a pixel
++            else if (kind == 1) lines.push_back({x + length, y, x, y});                                   // leftwards, any place
++            else if (kind == 2) lines.push_back({(i * 15 + 5) * 16 + pick(0, 15), y / 4, (i * 15 + 5) * 16 + 8, y / 4});
++            else lines.push_back({x, y, pick(0, 639 * 16), pick(0, 447 * 16)});
++            if (kind == 2) lines.back().x1 = lines.back().x0, lines.back().y1 = lines.back().y0 + length;  // downwards
++        }
++        std::vector<std::uint32_t> words(kMemorySize / 4, 0), clut(512, 0);
++        std::memset(memory(), 0, kMemorySize);
++        if (card) gpu::write_state(words, 1, clut);
++        ++g_setup_generation;
++        for (std::size_t i = 0; i < lines.size(); ++i) {
++            Vertex v[2];
++            vertices(lines[i], static_cast<std::uint32_t>(i * 5 + 1), v);
++            raster::draw(s, v, 2);
++            if (card) gpu::draw(s, v, 2);
++        }
++        std::memcpy(words.data(), memory(), kMemorySize);
++        const std::vector<std::uint32_t> soft = picture(words.data(), 1);
++        for (std::uint32_t p : soft) lit += p != 0;
++        std::vector<std::vector<std::uint32_t>> all{soft};
++        if (card) {
++            std::uint32_t scale = 1;
++            gpu::read_state(words, scale, clut);
++            all.push_back(picture(words.data(), scale * scale));
++            for (std::size_t i = 0; i < soft.size(); ++i) differ += soft[i] != all[1][i];
++        }
++        if (round % 4 == 0)
++            for (const auto &p : all)
++                for (std::size_t i = 0; i < lines.size(); ++i) {
++                    const std::uint32_t colour = static_cast<std::uint32_t>(i * 5 + 1) | 0xFF0000u;
++                    std::vector<int> along;
++                    for (std::uint32_t y = 0; y < kH; ++y)
++                        for (std::uint32_t x = 0; x < kW; ++x)
++                            if (p[y * kW + x] == colour) along.push_back(static_cast<int>(x));
++                    if (along.empty()) { ++holes; continue; }
++                    const auto [low, high] = std::minmax_element(along.begin(), along.end());
++                    holes += static_cast<std::uint64_t>(*high - *low + 1 - static_cast<int>(along.size()));
++                }
++    }
++    std::printf("lines: %llu pixels lit, %llu holes, %llu pixels differ between software and card%s\n", static_cast<unsigned long long>(lit),
++                static_cast<unsigned long long>(holes), static_cast<unsigned long long>(differ), card ? "" : " (no card, not compared)");
++    return lit == 0 || holes || differ;
++}
+--- a/recomp/codegen.cpp
++++ b/recomp/codegen.cpp
+@@ -320,7 +320,9 @@
+         prepare_unit_soft_spans(end);
+
+         std::ostringstream head;
+-        head << "#include \"units.hpp\"\n\nnamespace gen {\n\nusing namespace ps2;\n\n";
++        head << "#include \"units.hpp\"\n";
++        if (options_.late_depth.code && in_unit(options_.late_depth.code)) head << "#include \"ps2/late_depth.hpp\"\n";
++        head << "\nnamespace gen {\n\nusing namespace ps2;\n\n";
+         head << "const std::uint16_t " << table_name(u) << "[" << (layout_.size() / 4) << "] = {";
+         std::vector<std::uint16_t> dense(layout_.size() / 4, 0);
+         for (const auto &[a, id] : ids_[u]) dense[(a - base_) >> 2] = id;
+@@ -366,6 +368,11 @@
+                 // intact so mfc0 $9 (Count) matches interp.cpp, charging pending_ only if soft_ok fails.
+                 block_start_ = UINT32_MAX;
+                 emit_inline_guard(a, pending_);
++            }
++            if (options_.late_depth.code && a == options_.late_depth.code) {
++                if (!labelled) throw std::runtime_error("--late-depth: the address is not the start of a function");
++                line(options_.late_depth.step ? std::format("late_depth(0x{:08X}u, {}u, {}u);", options_.late_depth.data, options_.late_depth.bytes, options_.late_depth.step)
++                                              : std::format("late_depth(0x{:08X}u, {}u);", options_.late_depth.data, options_.late_depth.bytes));
+             }
+             if (options_.probes.count(a)) line(std::format("probe(c, {});", pc(a)));
+             const Insn i = at(a);
+--- a/recomp/codegen.hpp
++++ b/recomp/codegen.hpp
+@@ -27,6 +27,12 @@
+     std::uint32_t unit_bits = 14;
+     std::set<std::uint32_t> probes;
+     std::map<std::uint32_t, Toggle> toggles;
++    // --late-depth CODE,DATA,BYTES: the function at CODE is the only one that looks at the depth values the game reads back into DATA.
++    // It starts with a call of late_depth() (ps2/late_depth.hpp). CODE 0: none. With a fourth number, STEP, the game has two such places, the second one
++    // STEP bytes after the first (two views of a split screen, for example).
++    struct LateDepth {
++        std::uint32_t code{}, data{}, bytes{}, step{};
++    } late_depth;
+     // Not 0: the translation becomes a loadable library of the runner (runtime/src/ee_live.cpp) and table.cpp exports its
+     // ps2_ee_live_stamp() and ps2_ee_live_init() instead of register_generated_code().
+     std::uint64_t live_stamp = 0;
+--- a/recomp/main.cpp
++++ b/recomp/main.cpp
+@@ -141,7 +141,7 @@
+ }
+
+ int usage() {
+-    std::fprintf(stderr, "usage: eerecomp <elf> [--entries file] [--modules dir] [--overlays dir] [--programs dir] [--probes file] [--toggles file] [--out dir] [--stats]\n");
++    std::fprintf(stderr, "usage: eerecomp <elf> [--entries file] [--modules dir] [--overlays dir] [--programs dir] [--probes file] [--toggles file] [--late-depth code,data,bytes[,step]] [--out dir] [--stats]\n");
+     std::fprintf(stderr, "       eerecomp --live-image <captured.bin> --base <hex> --stamp <hex> --out <dir> [--entry <hex>]... [--expect-name <base_crc>] [--dense-checks]\n");
+     return 2;
+ }
+@@ -219,6 +219,7 @@
+             return 1;
+         }
+     }
++    CodegenOptions::LateDepth late_depth;
+     std::string elf_path = argv[1], entries_path, out, probes_path, toggles_path, modules_dir, overlays_dir, programs_dir;
+     bool stats = false;
+     for (int i = 2; i < argc; ++i) {
+@@ -228,6 +229,18 @@
+         else if (arg == "--out" && i + 1 < argc) out = argv[++i];
+         else if (arg == "--probes" && i + 1 < argc) probes_path = argv[++i];
+         else if (arg == "--toggles" && i + 1 < argc) toggles_path = argv[++i];
++        else if (arg == "--late-depth" && i + 1 < argc) {  // three or four hexadecimal numbers
++            char more = 0;
++            int end = 0;
++            const char *text = argv[++i];
++            const bool read = std::sscanf(text, "%x,%x,%x%n", &late_depth.code, &late_depth.data, &late_depth.bytes, &end) == 3 &&
++                              (!text[end] || (std::sscanf(text + end, ",%x%c", &late_depth.step, &more) == 1 && late_depth.step >= late_depth.bytes && late_depth.step % 16 == 0));
++            if (!read || !late_depth.code || late_depth.code % 4 ||
++                late_depth.data % 16 || !late_depth.bytes || late_depth.bytes % 16 || late_depth.bytes > 0x200) {
++                std::fprintf(stderr, "--late-depth wants code,data,bytes[,step]\n");
++                return 2;
++            }
++        }
+         else if (arg == "--modules" && i + 1 < argc) modules_dir = argv[++i];
+         else if (arg == "--overlays" && i + 1 < argc) overlays_dir = argv[++i];
+         else if (arg == "--programs" && i + 1 < argc) programs_dir = argv[++i];
+@@ -394,6 +407,7 @@
+         if (!out.empty()) {
+             CodegenOptions options;
+             options.output = out;
++            options.late_depth = late_depth;
+             if (!probes_path.empty())
+                 for (std::uint32_t a : read_entries(probes_path).main) options.probes.insert(a);
+             if (!toggles_path.empty()) options.toggles = read_toggles(toggles_path);
+--- a/runtime/src/gs/queue.hpp
++++ b/runtime/src/gs/queue.hpp
+@@ -7,7 +7,7 @@
+
+ namespace ps2::gs::queue {
+
+-enum Type : std::uint32_t { kWrap, kGif, kGifReset, kReset, kSoftReset, kVblank, kPresent, kDownload, kVif1, kVif1Write, kVuReset, kState, kVuFence, kDownloadAsync, kPath3Idle, kDownloadTrip, kIdle, kRegisters, kRenderer };
++enum Type : std::uint32_t { kWrap, kGif, kGifReset, kReset, kSoftReset, kVblank, kPresent, kDownload, kVif1, kVif1Write, kVuReset, kState, kVuFence, kDownloadAsync, kPath3Idle, kDownloadTrip, kIdle, kRegisters, kRenderer, kLateDepth, kLateDepthNow };
+
+ enum class Role { Emulation, Vu, Render };
+
+--- /dev/null
++++ b/runtime/include/ps2/late_depth.hpp
+@@ -0,0 +1,11 @@
++#pragma once
++#include <cstdint>
++
++namespace ps2 {
++
++// At the start of the one function that looks at the depth values the game reads back into this piece of main memory (the translator's
++// --late-depth): waits for values still on their way and puts them there. From the first call on, reading them back no longer waits (gs.cpp).
++// With `step` there are two such places, at address and address + step, read back one after the other; one call takes the values of both.
++void late_depth(std::uint32_t address, std::uint32_t bytes, std::uint32_t step = 0);
++
++}
+--- /dev/null
++++ b/tests/late_depth.cpp
+@@ -0,0 +1,156 @@
++#define TWO_VIEWS
++// Use the same PATH3 setup, drawing and transfer helpers as the depth-trip test.
++#define main depth_trip_main
++#include "depth_trip.cpp"
++#undef main
++#include "ps2/late_depth.hpp"
++#include <algorithm>
++#include <array>
++
++int main() {
++#ifdef TWO_VIEWS
++    constexpr unsigned addr = 0x2451d0, bytes = 160, step = 256;
++#else
++    constexpr unsigned addr = 0x4ec8b0, bytes = 192;
++#endif
++    const std::string mode = std::getenv("PS2_LATE_DEPTH") ? std::getenv("PS2_LATE_DEPTH") : "";
++    const bool late = mode != "0";
++    start_gs();
++    gs::start_thread();
++    std::atomic<bool> stop{false};
++    std::thread render([&] {
++        while (!stop.load())
++            if (gs::render_pending([](const gs::DisplayRegs &) {}, 8.0) == Rendered::idle)
++                gs::queue::render().wait_for_work(4);
++    });
++    unsigned failed = 0, checks = 0;
++    auto check = [&](bool ok, const char *what) {
++        ++checks;
++        if (!ok) std::fprintf(stderr, "FAIL %u: %s\n", checks, what), ++failed;
++    };
++    auto begin = [](unsigned x, unsigned y, unsigned h = 8, unsigned psm = gs::PSMZ24) {
++        transfer(bitbltbuf(kZbp * 32, kWidth / 64, psm, 0, 0, 0), x, y, 8, h, 1);
++    };
++    auto *home = ram(addr);
++    std::array<std::uint8_t, bytes> exact{};
++#ifdef TWO_VIEWS
++    const auto rect = [&](unsigned view) { begin(view ? 60 : 16, view ? 30 : 10, 5, gs::PSMZ32); };
++    auto other = exact;
++    scene(gs::PSMZ32);
++    rect(0);
++    gs::read_image(exact.data(), bytes / 16);
++    rect(1);
++    gs::read_image(other.data(), bytes / 16);
++    check(exact != other, "two different views");
++    late_depth(addr, bytes, step);
++    for (unsigned first : {0u, 1u}) {
++        for (unsigned split = 1; split <= bytes / 16; ++split) {
++            std::memset(home, 0x61, step + bytes);
++            scene(gs::PSMZ32);
++            for (unsigned view : {first, 1 - first}) {
++                rect(view);
++                auto *dst = home + step * view;
++                gs::read_image(dst, split);
++                if (split < bytes / 16) gs::read_image(dst + 16 * split, bytes / 16 - split);
++                if (late)
++                    check(std::all_of(dst, dst + bytes, [&](auto b) { return b == (mode == "test" ? 0xa5 : 0); }), "deferred view");
++                else check(!std::memcmp(dst, (view ? other : exact).data(), bytes), "immediate view");
++            }
++            quad(0, 0, kWidth, kHeight, 0x777777, 0x777777, 0xff00ff00, 1);
++            late_depth(addr, bytes, step);
++            check(!std::memcmp(home, exact.data(), bytes), "first view before later draws");
++            check(!std::memcmp(home + step, other.data(), bytes), "second view before later draws");
++            check(std::all_of(home + bytes, home + step, [](auto b) { return b == 0x61; }), "gap untouched");
++            check(!gs::finish_late_depth(), "both settled once");
++        }
++    }
++    scene(gs::PSMZ32);
++    rect(0);
++    gs::read_image(home, 10);
++    rect(1);
++    gs::read_image(home + step, 4);
++    check(gs::finish_late_depth() == late, "whole and partial state fence");
++    check(!std::memcmp(home, exact.data(), bytes) && !std::memcmp(home + step, other.data(), 64), "both segments");
++    gs::read_image(home + step + 64, 6);
++    check(!std::memcmp(home + step, other.data(), bytes), "partial continuation");
++    rect(1);
++    gs::read_image(home, 4);
++    rect(0);
++    gs::read_image(home + step, 10);
++    check(!std::memcmp(home, other.data(), 64), "replacement after a partial read");
++    check(gs::finish_late_depth() == late && !std::memcmp(home + step, exact.data(), bytes), "replacement view");
++    rect(0);
++    gs::read_image(home + step, 10);
++    rect(1);
++    gs::read_image(home + step, 10);
++    late_depth(addr, bytes, step);
++    check(!std::memcmp(home + step, other.data(), bytes), "newest view replaces previous");
++    transfer(bitbltbuf(kZbp * 32, kWidth / 64, gs::PSMZ32, 0, 0, 0), 16, 10, 10, 4, 1);
++    gs::read_image(home, 10);
++    check(!gs::finish_late_depth(), "unrelated rectangle of same byte length");
++    begin(60, 28, 5, gs::PSMZ24);
++    gs::read_image(home, 8);
++    check(!gs::finish_late_depth(), "wrong depth format");
++#else
++    scene(gs::PSMZ24);
++    begin(60, 28);
++    gs::read_image(home, 12);
++    check(std::any_of(home, home + bytes, [](auto b) { return b != 0; }), "depth slope before installation");
++    late_depth(addr, bytes);
++    for (unsigned y : {20u, 28u, 2038u, 2044u}) {
++        for (unsigned x : {24u, 60u, 2044u}) {
++            scene(gs::PSMZ24);
++            begin(x, y);
++            gs::read_image(exact.data(), 12);
++            check(!gs::finish_late_depth(), "different destination");
++            if (x != 2044 && y < 64)
++                check(std::any_of(exact.begin(), exact.end(), [](auto b) { return b != 0; }), "visible reference");
++            for (unsigned split : {1u, 5u, 11u, 12u}) {
++                scene(gs::PSMZ24);
++                begin(x, y);
++                gs::read_image(home, split);
++                if (split != 12) {
++                    std::array<std::uint8_t, bytes> fifo{};
++                    gs::read_image(fifo.data(), 12 - split);
++                    std::memcpy(home + 16 * split, fifo.data(), bytes - 16 * split);
++                }
++                if (late)
++                    check(std::all_of(home, home + bytes, [&](auto b) { return b == (mode == "test" ? 0xa5 : 0); }), "deferred bytes");
++                else check(!std::memcmp(home, exact.data(), bytes), "immediate bytes");
++                quad(0, 0, kWidth, kHeight, 0x777777, 0x777777, 0xff00ff00, 1);
++                late_depth(addr, bytes);
++                check(!std::memcmp(home, exact.data(), bytes), "read retained its original position in drawing order");
++                check(!gs::finish_late_depth(), "single completion");
++            }
++        }
++    }
++    scene(gs::PSMZ24);
++    begin(60, 28);
++    gs::read_image(exact.data(), 12);
++    begin(60, 28);
++    gs::read_image(home, 5);
++    check(gs::finish_late_depth() == late, "partial state fence");
++    check(!std::memcmp(home, exact.data(), 80), "partial first segment");
++    gs::read_image(home + 80, 7);
++    check(!std::memcmp(home, exact.data(), bytes), "partial continuation");
++    begin(60, 28);
++    gs::read_image(home, 5);
++    begin(10, 4, 4);
++    gs::read_image(home + 256, 6);
++    check(!std::memcmp(home, exact.data(), 80), "replacement after a partial read");
++    begin(60, 28);
++    gs::read_image(home, 12);
++    check(gs::finish_late_depth() == late, "whole state fence");
++    check(!std::memcmp(home, exact.data(), bytes), "whole state contents");
++    begin(60, 28, 4);
++    gs::read_image(home, 6);
++    check(!gs::finish_late_depth(), "short rectangle");
++    begin(60, 28, 6, gs::PSMZ32);
++    gs::read_image(home, 12);
++    check(!gs::finish_late_depth(), "32-bit transfer of same byte length");
++#endif
++    stop.store(true);
++    render.join();
++    std::printf("late depth: %u checks, %u failed\n", checks, failed);
++    return failed ? 1 : 0;
++}
+--- a/host/keymap.hpp
++++ b/host/keymap.hpp
+@@ -135,6 +135,10 @@
+ // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
+ void restore_default_inputs(Config &config, std::vector<int> &changed);
+ Config defaults();
++Config old_defaults();  // of the versions before the driving layout
++// For the text of a key file from an older version: when all its keys are still the old defaults, they are replaced by the new ones and true
++// comes back. Otherwise nothing changes. `base` is what a line that is missing in the file stands for.
++bool renew_defaults(std::string &text, Config &base);
+
+ // Reads the text of a key file on top of `config` (which starts as defaults()). Every problem becomes a line in `problems`; the
+ // line it is about is ignored, the rest still counts.
+--- /dev/null
++++ b/host/start_hint.hpp
+@@ -0,0 +1,28 @@
++#pragma once
++
++// How to leave the game: a full screen has no title bar, and most games never say it. The window shows this note once per start.
++namespace start_hint {
++
++inline constexpr const char *kText = "F1: menu and quit";
++inline constexpr unsigned kMilliseconds = 5000;
++inline constexpr int kPictures = 50;  // a second of pictures first: a window that has just gone to full screen may not be visible yet
++
++class Hint {
++    int pictures_ = 0;
++    bool over_ = false;
++
++public:
++    // Called for every picture. True once: show the note now. It waits while another note is up. A player who has opened the menu knows it.
++    bool due(bool wanted, bool menu_open, bool other_note) {
++        if (over_) return false;
++        if (!wanted || menu_open) {
++            over_ = true;
++            return false;
++        }
++        if (pictures_ < kPictures) ++pictures_;
++        if (pictures_ < kPictures || other_note) return false;
++        return over_ = true;
++    }
++};
++
++}  // namespace start_hint

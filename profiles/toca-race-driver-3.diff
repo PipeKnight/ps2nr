@@ -8,12 +8,12 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -15,6 +15,8 @@
- 
+
  set(PS2_GENERATED "" CACHE PATH "Folder with the C++ generated for a game")
  set(PS2_RUNTIME_LIB "" CACHE FILEPATH "libps2runtime.a built earlier from this source tree (scripts/runtime.sh); a game links it instead of compiling the runtime again")
 +set(PS2_LIBCHDR_DIR "" CACHE PATH "Optional libchdr source directory for native DVD CHD support")
 +option(PS2_EMBED_COMPILER_PATH "Use the build compiler path as a live compiler fallback" ON)
- 
+
  # ps2run.exe with no DLL next to it (SDL2 and winpthread linked in): the single-file pack (scripts/extract_disc.py bundle). The normal Windows build
  # keeps SDL2.dll beside the program.
 @@ -180,7 +182,7 @@
@@ -60,11 +60,11 @@
 +        set_property(SOURCE runtime/src/disc.cpp APPEND PROPERTY COMPILE_DEFINITIONS PS2_DVD_CHD)
 +    endif()
 +endif()
- 
+
  if(NOT EMSCRIPTEN)
      # Rewritten EE instructions after FlushCache/iFlushCache, no game needed.
-@@ -1111,6 +1134,9 @@
- 
+@@ -1116,6 +1139,9 @@
+
      add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
      target_link_libraries(ps2run PRIVATE ps2game ps2runtime)
 +    if(PS2_LIBCHDR_DIR)
@@ -211,14 +211,14 @@
 @@ -2,6 +2,7 @@
  #include "big_stack_thread.hpp"
  #include "stick_map.hpp"
- 
+
 +#include "ps2/wide.hpp"
  #include "ps2/system.hpp"
- 
+
  #ifdef _WIN32
-@@ -235,6 +236,16 @@
+@@ -237,6 +238,16 @@
  }
- 
+
  bool create_renderer() {
 +    // Keep GS rendering on the GPU. Only the last copy to the window uses SDL.
 +    if (ps2::os::env("PS2_TOCA_SDL_PRESENT") == "1") {
@@ -233,16 +233,16 @@
      g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_ACCELERATED);
      if (!g_renderer) g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_SOFTWARE);
      if (!g_renderer) {
-@@ -253,7 +264,7 @@
+@@ -255,7 +266,7 @@
  #endif
- 
+
  bool attach_gpu() {
 -    if (std::getenv("PS2_SDL_RENDERER")) return false;
 +    if (std::getenv("PS2_SDL_RENDERER") || ps2::os::env("PS2_TOCA_SDL_PRESENT") == "1") return false;
      SDL_SysWMinfo info;
      SDL_VERSION(&info.version);
      if (!SDL_GetWindowWMInfo(g_window, &info)) return false;
-@@ -1081,17 +1092,25 @@
+@@ -1083,17 +1094,25 @@
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
@@ -271,7 +271,7 @@
      static std::uint64_t last[4] = {~0ull, ~0ull, ~0ull, ~0ull};
      const std::uint64_t state = pressed | (static_cast<std::uint64_t>(rx) << 16) | (static_cast<std::uint64_t>(ry) << 24) | (static_cast<std::uint64_t>(lx) << 32) |
                                  (static_cast<std::uint64_t>(ly) << 40) | (static_cast<std::uint64_t>(l2) << 48) | (static_cast<std::uint64_t>(r2) << 56);
-@@ -2023,6 +2042,8 @@
+@@ -2036,6 +2055,8 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
@@ -280,20 +280,67 @@
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2095,6 +2116,12 @@
-         SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w) * (tex_wide ? 9 : 3) / (tex_wide ? 16 : 4));
+@@ -2097,6 +2118,14 @@
+         std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
+ }
+
++// Full hitch tracing forces synchronous GPU submission. Time SDL separately.
++static double sdl_timing_limit() {
++    static const double limit = ps2::os::env("PS2_SDL_TIMING") == "1" && !std::getenv("PS2_HITCH_LOG")
++        ? 250.0 : ps2::hitch::threshold_ms();
++    return limit;
++}
++
++
+ void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
+     static bool tex_wide = false;
+     if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
+@@ -2109,11 +2138,28 @@
          g_tex_w = w;
          g_tex_h = h;
-+    }
+     }
 +    if (ps2::wide::enabled()) {
 +        int lw, lh;
 +        SDL_RenderGetLogicalSize(g_renderer, &lw, &lh);
 +        const int height = static_cast<int>(w / ps2::wide::aspect(false) + 0.5f);
 +        if (lw != static_cast<int>(w) || lh != height) SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), height);
-     }
++    }
++    const double limit = sdl_timing_limit();
++    const auto upload = limit > 0 ? ps2::hitch::now_ns() : 0;
      SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
++    const auto draw = limit > 0 ? ps2::hitch::now_ns() : 0;
      SDL_RenderClear(g_renderer);
-@@ -2808,6 +2835,7 @@
+     SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
+     draw_menu_sdl();
++    const auto flip = limit > 0 ? ps2::hitch::now_ns() : 0;
+     SDL_RenderPresent(g_renderer);
++    if (limit > 0) {
++        const auto end = ps2::hitch::now_ns();
++        if (double(end - upload) / 1e6 >= limit)
++            std::fprintf(stderr, "[hitch] SDL upload %.1f ms, draw %.1f ms, present %.1f ms, window flags 0x%x\n",
++                         double(draw - upload) / 1e6, double(flip - draw) / 1e6, double(end - flip) / 1e6,
++                         unsigned(SDL_GetWindowFlags(g_window)));
++    }
+ }
+
+ void present() {
+@@ -2122,7 +2168,14 @@
+         return;
+     }
+     std::uint32_t w = 0, h = 0;
+-    if (ps2::display_frame(g_pixels, w, h)) show_pixels(g_pixels.data(), w, h);
++    const double limit = sdl_timing_limit();
++    const auto start = limit > 0 ? ps2::hitch::now_ns() : 0;
++    const bool changed = ps2::display_frame(g_pixels, w, h);
++    if (limit > 0) {
++        const double ms = double(ps2::hitch::now_ns() - start) / 1e6;
++        if (ms >= limit) std::fprintf(stderr, "[hitch] SDL frame readback %.1f ms\n", ms);
++    }
++    if (changed) show_pixels(g_pixels.data(), w, h);
+ }
+
+ double audio_seconds() { return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency()); }
+@@ -2840,6 +2893,7 @@
      if (g_window) {
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
@@ -1807,17 +1854,100 @@
  #include "gpu.hpp"
  #include "hwdraw.hpp"
  #include "overlay.hpp"
-@@ -252,6 +253,9 @@
+@@ -173,6 +174,7 @@
+ WGPUComputePipeline g_pipelines[kPipelines] = {};
+ // ScaleSet installs the plain, mip and strip pipelines together.
+ WGPUComputePipeline g_raster_mip = nullptr;
++WGPUComputePipeline g_scene_triangles = nullptr;
+ // The draw program for batches whose tile lists are kept per strip (PS2_GPU_STRIPS, STRIPS in gs.wgsl), plain and with mipmap levels (built with
+ // g_raster_mip); nullptr without strips.
+ WGPUComputePipeline g_raster_strips = nullptr, g_raster_strips_mip = nullptr;
+@@ -182,11 +184,14 @@
+     std::uint32_t param;
+     bool mip = false;  // kRaster only: the batch carries a mipmap table, so it needs the draw program built with HAS_MIP (g_raster_mip)
+     bool strips = false;  // kRaster only: the batch's tile lists are kept per strip (g_raster_strips)
++    bool scene = false;
+ };
+
+ // The program a draw command runs. A batch with a mipmap table runs the HAS_MIP program, if the shader supports it.
+ WGPUComputePipeline pipeline_of(const Command &c) {
+     if (c.pipeline != kRaster) return g_pipelines[c.pipeline];
++    // place_tiles can turn strips on after the batch was queued.
++    if (c.scene && !c.strips) return g_scene_triangles;
+     if (!c.mip) return c.strips ? g_raster_strips : g_pipelines[kRaster];
+     if (c.strips) return g_raster_strips_mip ? g_raster_strips_mip : g_raster_strips;
+     return g_raster_mip ? g_raster_mip : g_pipelines[kRaster];
+@@ -231,6 +236,9 @@
  } g_bench;
  std::vector<BenchInfo> g_bench_info;
  std::uint64_t g_vblanks = 0;
 +// A slow one-page FIFO read may recur after the next large render target.
 +bool g_early_fifo = false;
 +std::uint32_t g_fifo_window = 0, g_fifo_hold = 0;
- 
+
  // PS2_BATCH_LOG=1: once per frame, why the drawing batches ended (docs/speed.md, "The arena dip")
  enum Why { kWhyKey, kWhyTexel, kWhyUnder, kWhyOverlap, kWhyZ, kWhyUpload, kWhyClut, kWhyCopy, kWhySize, kWhyFlush,
-@@ -4543,14 +4547,14 @@
+@@ -608,6 +616,7 @@
+ }  // namespace post
+
+ struct Batch {
++    bool scene = true;
+     Shapes &prims = g_shapes;
+     std::vector<std::uint32_t> setups;
+     std::vector<std::uint32_t> mips;  // kMipWords per setup, the same index as `setups` (make_mip)
+@@ -1204,6 +1213,13 @@
+ // (and float rounding for triangles). Whole texture when it cannot be said: lines/points, region repeat, mixed/zero Q, non-finite/huge coords,
+ // or upscaled triangles (at g_scale > 1, clamped sub-pixel samples on upright rectangle halves can evaluate slightly outside the triangle's
+ // three corners, which on a minified large texture can exceed the fixed 2-texel margin).
++// An anisotropic footprint can extend beyond the vertex UV bounds.
++bool road_footprint(const std::uint32_t *setup) {
++    static const auto af = os::env("PS2_ROAD_AF");
++    return (af == "2" || af == "4") && (setup[0] & (2u | 16u)) == 2u &&
++           setup[12] != setup[1] && (setup[15] & 0xFFu) >= 5u && (setup[15] >> 8) >= 5u;
++}
++
+ bool read_rect(const std::uint32_t *rec, const std::uint32_t *setup, int &u0, int &v0, int &u1, int &v1) {
+     const int tw = tex_axis_extent((setup[7] >> 24) & 3u, setup[15] & 0xFFu, setup[18]);
+     const int th = tex_axis_extent((setup[7] >> 26) & 3u, setup[15] >> 8, setup[19]);
+@@ -1211,7 +1227,7 @@
+     u1 = tw - 1;
+     v1 = th - 1;
+     const std::uint32_t kind = rec[1] & kKindMask;
+-    if (kind == 0u) return g_scale == 1u && triangle_read_rect(rec, setup, u0, v0, u1, v1);
++    if (kind == 0u) return !road_footprint(setup) && g_scale == 1u && triangle_read_rect(rec, setup, u0, v0, u1, v1);
+     if (kind != 1u || !(setup[0] & 16u)) return false;
+     // Wrap mode 3 (region repeat) reads (u & MINU) | MAXU, which need not lie between the corners of the sprite: no rectangle (repeat_range works out its words instead).
+     if (region_repeat(setup)) return false;
+@@ -3635,7 +3651,8 @@
+
+ // An older PS2_GS_SHADER can read the other side of a level transition. Keep every level for those experiments.
+ void shader_mip_span(const std::uint32_t *mip, const std::uint32_t *rec, std::uint32_t top, std::uint32_t &lo, std::uint32_t &hi) {
+-    if (g_shader_lod_steps) return mip_span(mip, rec, g_scale, lo, hi);
++    static const auto filter = os::env("PS2_MIP_FILTER");
++    if (g_shader_lod_steps && filter != "base" && filter != "blend") return mip_span(mip, rec, g_scale, lo, hi);
+     lo = 0;
+     hi = top;
+ }
+@@ -3846,6 +3863,7 @@
+     Batch &b = g_batch;
+     exact_reset();
+     b.prims.clear();
++    b.scene = true;
+     b.setups.clear();
+     b.mips.clear();
+     b.any_mip = false;
+@@ -4005,7 +4023,9 @@
+     if (g_bench.capturing && hw::enabled()) hw::capture_batch(static_cast<std::uint32_t>(g_bench.subs.size()), static_cast<std::uint32_t>(g_commands.size()), b.prims.data(), prims, b.setups.data(), static_cast<std::uint32_t>(b.setups.size() / kSetupWords));
+     const std::uint32_t groups = raster_groups(lists);
+     if (alias_serial && b.zwrite) dispatch_linear(kZMerge, alias_w * alias_h, push_params({setup_offset, alias_list, 0, alias_x, alias_y, alias_w, alias_w * alias_h}));  // clears the list
+-    g_commands.push_back({kRaster, std::min(groups, 1024u), (groups + 1023) / 1024, param, mip_offset != 0xFFFFFFFFu, lists.strips || g_split});
++    const bool scene = g_scene_triangles && b.scene && !lists.strips && !g_split &&
++                       !hw::enabled() && !g_live;
++    g_commands.push_back({kRaster, std::min(groups, 1024u), (groups + 1023) / 1024, param, mip_offset != 0xFFFFFFFFu, lists.strips || g_split, scene});
+     g_shape_params.push_back(param);
+     if (job) {  // the helper has the records; the slots wait for its numbers
+         job->param = param;
+@@ -4522,14 +4542,14 @@
      rd.timestampWrites = timestamps;
      WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
      const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
@@ -1834,7 +1964,93 @@
          last_w = w;
          last_h = h;
          last_aspect = aspect;
-@@ -6207,6 +6211,10 @@
+@@ -4793,7 +4813,7 @@
+         pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
+     }
+     Pipeline current = kPipelines;
+-    bool current_mip = false, current_strips = false;  // a batch kept per strip runs another program (g_raster_strips)
++    bool current_mip = false, current_strips = false, current_scene = false;  // a batch kept per strip runs another program (g_raster_strips)
+     ++g_submits;
+     ++g_total_passes;
+     static const unsigned skip = [] {  // PS2_GPU_SKIP=raster,snapshot: leave these kinds of work out (the picture is wrong; only to see what they cost)
+@@ -4817,12 +4837,13 @@
+             pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
+             current = kPipelines;
+         }
+-        if (c.pipeline != current || c.mip != current_mip || c.strips != current_strips) {
++        if (c.pipeline != current || c.mip != current_mip || c.strips != current_strips || c.scene != current_scene) {
+             wt::Scope s(wt::kSetPipeline);
+             wgpuComputePassEncoderSetPipeline(pass, pipeline_of(c));
+             current = c.pipeline;
+             current_mip = c.mip;
+             current_strips = c.strips;
++            current_scene = c.scene;
+         }
+         const std::uint32_t offset = c.param * kParamStride;
+         {
+@@ -5013,17 +5034,18 @@
+         for (std::size_t i = 0; i < g_bench.subs.size(); ++i) {
+             WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, nullptr);
+             Pipeline current = kPipelines;
+-            bool current_mip = false, current_strips = false;
++            bool current_mip = false, current_strips = false, current_scene = false;
+             for (std::size_t n = 0; n < g_bench.subs[i].commands.size(); ++n) {
+                 const Command &c = g_bench.subs[i].commands[n];
+                 if (skip & (1u << c.pipeline)) continue;
+                 if (size_filter && size_filter <= 2 && c.pipeline == kRaster && ((c.x * c.y <= 8u) == (size_filter == 1))) continue;  // 1: leave out the small runs (8 tiles or fewer), 2: leave out the big ones
+                 if (size_filter >= 3 && c.pipeline == kRaster && (g_bench_glow[i][n] != 0) == (size_filter == 3)) continue;  // 3: leave out the full-screen sprite passes (lane glow), 4: leave out all the others
+-                if (c.pipeline != current || c.mip != current_mip || c.strips != current_strips) {
++                if (c.pipeline != current || c.mip != current_mip || c.strips != current_strips || c.scene != current_scene) {
+                     wgpuComputePassEncoderSetPipeline(pass, pipeline_of(c));
+                     current = c.pipeline;
+                     current_mip = c.mip;
+                     current_strips = c.strips;
++                    current_scene = c.scene;
+                 }
+                 const std::uint32_t offset = c.param * kParamStride;
+                 wgpuComputePassEncoderSetBindGroup(pass, 0, bufs[i].group, 1, &offset);
+@@ -5542,6 +5564,7 @@
+ bool texel_rect(const std::uint32_t *setup, const Vertex *v, int count, std::uint32_t prim, bool fst, int rect[4]) {
+     const int tw = 1 << (setup[15] & 0xFFu), th = 1 << (setup[15] >> 8);
+     float u0, v0, u1, v1;
++    if (prim >= 3 && prim <= 5 && road_footprint(setup)) return false;
+     if (!texel_extent(setup, v, count, prim, fst, u0, v0, u1, v1)) return false;
+     const auto axis = [](std::uint32_t mode, float lo, float hi, int size, std::uint32_t clamp, int &a, int &b) {
+         if (!(lo >= -1e8f && hi <= 1e8f)) return false;
+@@ -6077,7 +6100,7 @@
+ struct ScaleSet {
+     WGPUBuffer vram{}, scratch{}, readback{};
+     WGPUBindGroup group{}, blit{};
+-    WGPUComputePipeline programs[kPipelines]{}, mip{}, strips{}, strips_mip{};
++    WGPUComputePipeline programs[kPipelines]{}, mip{}, strips{}, strips_mip{}, scene{};
+
+     ScaleSet() = default;
+     ScaleSet(const ScaleSet &) = delete;
+@@ -6086,6 +6109,7 @@
+         if (group) wgpuBindGroupRelease(group);
+         if (blit) wgpuBindGroupRelease(blit);
+         for (auto p : programs) if (p) wgpuComputePipelineRelease(p);
++        if (scene) wgpuComputePipelineRelease(scene);
+         for (auto p : {mip, strips, strips_mip}) if (p) wgpuComputePipelineRelease(p);
+         for (auto b : {vram, scratch, readback}) if (b) wgpuBufferRelease(b);
+     }
+@@ -6098,6 +6122,7 @@
+         std::swap(g_blit_group, blit);
+         std::swap(g_pipelines, programs);
+         std::swap(g_raster_mip, mip);
++        std::swap(scene, g_scene_triangles);
+         std::swap(g_raster_strips, strips);
+         std::swap(g_raster_strips_mip, strips_mip);
+         g_scale = scale;
+@@ -6134,6 +6159,7 @@
+ static void exchange_programs(ScaleSet &a, ScaleSet &b) {
+     std::swap(a.programs, b.programs);
+     std::swap(a.mip, b.mip);
++    std::swap(a.scene, b.scene);
+     std::swap(a.strips, b.strips);
+     std::swap(a.strips_mip, b.strips_mip);
+ }
+@@ -6382,6 +6408,10 @@
      if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 2u);
      g_scale_edges = os::env("PS2_SCALE_EDGES") != "0";
      if (const int tile = std::atoi(os::env("PS2_TILE").c_str()); tile == 4 || tile == 8 || tile == 16) g_tile = tile;
@@ -1845,7 +2061,100 @@
      g_strips = os::env("PS2_GPU_STRIPS") == "1";
      // PS2_GPU_STRIPS_RATIO: a batch gets lists per strip when they hold at most this many times the entries of its lists per tile (4 or more: always)
      const std::string strip_ratio = os::env("PS2_GPU_STRIPS_RATIO");
-@@ -6625,8 +6633,16 @@
+@@ -6525,6 +6555,14 @@
+     // a shader loaded with PS2_GS_SHADER may lack the later constants; TILE, EXPLICIT_FMA, SHARP, EDGE_CLAMP and HAS_MIP are listed only when it declares them
+     const bool has_tile = shader_text.empty() || shader_text.find("override TILE") != std::string::npos;
+     const bool has_fma = shader_text.empty() || shader_text.find("override EXPLICIT_FMA") != std::string::npos;
++    const auto af = os::env("PS2_ROAD_AF");
++    const unsigned taps = af == "4" ? 4u : af == "2" ? 2u : 0u;
++    const auto filter = os::env("PS2_MIP_FILTER");
++    const unsigned mip_mode = filter == "base" ? 1u : filter == "blend" ? 2u : 0u;
++    const bool road_options = shader_text.empty() || (shader_text.find("override AF_TAPS") != std::string::npos &&
++        shader_text.find("override MIP_MODE") != std::string::npos);
++    if (road_options && (taps || mip_mode))
++        std::fprintf(stderr, "[gpu] perspective filter %u taps, mip mode %u\n", taps, mip_mode);
+     const bool has_mip = shader_text.empty() || shader_text.find("override HAS_MIP") != std::string::npos;
+     const bool has_sharp = shader_text.empty() || shader_text.find("override SHARP") != std::string::npos;
+     const bool has_edges = shader_text.empty() || shader_text.find("override EDGE_CLAMP") != std::string::npos;
+@@ -6548,13 +6586,13 @@
+     const bool edges = g_scale_edges;
+     // `mip`: the draw program that reads mipmap levels (HAS_MIP in gs.wgsl); without it the program is the plain one. `strips`: the draw program for
+     // lists per strip (STRIPS in gs.wgsl, PS2_GPU_STRIPS)
+-    auto make_pipeline = [=](int entry, bool mip, bool strips = false) {
++    auto make_pipeline = [=](int entry, bool mip, bool strips = false, bool scene = false) {
+         WGPUComputePipelineDescriptor cd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+         cd.layout = g_pipeline_layout;
+         cd.compute.module = module;
+         cd.compute.entryPoint = view(kEntryPoints[entry]);
+         // a shader loaded with PS2_GS_SHADER may lack the later constants; each is listed only when the shader declares it
+-        WGPUConstantEntry constants[9];
++        WGPUConstantEntry constants[12];
+         std::size_t count = 0;
+         const auto set = [&](bool declared, const char *key, double value) {
+             if (!declared) return;
+@@ -6569,9 +6607,12 @@
+         set(has_sharp, "SHARP", static_cast<double>(sharp));
+         set(has_edges, "EDGE_CLAMP", edges ? 1.0 : 0.0);
+         set(has_mip, "HAS_MIP", mip ? 1.0 : 0.0);
++        set(road_options && entry == kRaster, "AF_TAPS", static_cast<double>(taps));
++        set(road_options && entry == kRaster, "MIP_MODE", static_cast<double>(mip_mode));
+         set(has_strips, "STRIPS", strips && !g_split ? 1.0 : 0.0);  // (the plain programs get false and TILE rows)
+         set(has_split, "SPLIT", strips && g_split ? 1.0 : 0.0);       // the strip programs of split tiles (PS2_GPU_STRIPS=2)
+         set(has_strips, "ROWS", strips ? 2.0 : static_cast<double>(tile));
++        set(scene, "SCENE_TRIANGLES", 1.0);
+         cd.compute.constantCount = count;
+         cd.compute.constants = constants;
+         return wgpuDeviceCreateComputePipeline(g_device, &cd);
+@@ -6588,6 +6629,28 @@
+         if (strips && !(set.strips = make_pipeline(kRaster, false, true))) return false;
+         if (has_mip && !(set.mip = make_pipeline(kRaster, true))) return false;
+         if (has_mip && strips && !(set.strips_mip = make_pipeline(kRaster, true, true))) return false;
++#ifdef _WIN32
++        if (scale == 6 && g_vendor_id == 0x10de && shader_text.empty() && !g_split &&
++            !hw::enabled() && os::env("PS2_GS_NATIVE_TRIANGLES") != "0") {
++            WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
++            if (wgpuAdapterGetInfo(g_adapter, &info) == WGPUStatus_Success) {
++                const bool supported = info.adapterType == WGPUAdapterType_DiscreteGPU &&
++                    (info.backendType == WGPUBackendType_D3D12 || info.backendType == WGPUBackendType_Vulkan);
++                wgpuAdapterInfoFreeMembers(info);
++                if (supported) {
++                    // The basic 6x programs remain usable if this optional variant fails.
++                    ScaleSet variant;
++                    if (checked_scale_step("scene triangles", [&] {
++                        variant.scene = make_pipeline(kRaster, true, false, true);
++                        return variant.scene != nullptr;
++                    })) {
++                        std::swap(variant.scene, set.scene);
++                        std::fprintf(stderr, "[gpu] 6x scene triangle specialization\n");
++                    }
++                }
++            }
++        }
++#endif
+         return true;
+     }();
+     wgpuShaderModuleRelease(module);
+@@ -6618,6 +6681,19 @@
+     const bool fail_fb_no_z = can_fail && (afail == 1u || afail == 3u) &&
+                               fb_writes(setup[4] | (afail == 3u ? 0xFF000000u : 0u));
+     return {may_write_z, z_possible && (pass_fb_no_z || fail_fb_no_z)};
++}
++
++// Textured upright halves at constant depth need the native coverage test.
++static void check_scene(Batch &b, const std::uint32_t *rec, std::uint32_t flags, const Vertex *v) {
++    if (b.scene && g_scene_triangles) {
++        if (rec[1] & (kKindMask | kUpscaledSource)) {
++            b.scene = false;
++        } else if ((flags & 2u) && v[0].z == v[1].z && v[1].z == v[2].z) {
++            const bool flat = v[0].y == v[1].y || v[1].y == v[2].y || v[2].y == v[0].y;
++            const bool upright = v[0].x == v[1].x || v[1].x == v[2].x || v[2].x == v[0].x;
++            if (flat && upright) b.scene = false;
++        }
++    }
+ }
+
+ void draw(const State &st, const Vertex *v, int count) {
+@@ -6759,8 +6835,16 @@
      const auto [may_write_z, may_write_colour_without_z] = setup_writes(setup, flags);
      const std::uint64_t key = cache.key;
      if (b.key != ~0ull && b.key != key) {
@@ -1862,7 +2171,31 @@
      }
      // When frame and depth buffers alias, flush_batch defers depth writes to kZMerge after rasterisation. Flush pending depth writes
      // before a shape that may write colour without depth into physical pages holding pending depth writes so kZMerge does not overwrite the new colour.
-@@ -7308,6 +7324,7 @@
+@@ -6959,6 +7043,7 @@
+     if (b.prims.empty()) {
+         b.texflushes = g_texflushes;
+         b.shape_count = 0;
++        b.scene = true;
+         b.key = key;
+         b.fbp = setup[1];
+         b.fbw = setup[2];
+@@ -7077,6 +7162,7 @@
+     rec[2] = static_cast<std::uint32_t>(minx) | (static_cast<std::uint32_t>(miny) << 16);
+     rec[3] = static_cast<std::uint32_t>(maxx) | (static_cast<std::uint32_t>(maxy) << 16);
+     const bool fresh_batch = b.prims.empty();
++    check_scene(b, rec, flags, v);
+     b.prims.append(rec, kPrimWords);
+     const std::uint32_t shapes = ++b.shape_count;
+     // Stream big painter batches in kStreamStep chunks so their lists are mostly built at flush. A card batch only needs lists if it falls back there.
+@@ -7221,6 +7307,7 @@
+         dst[0] = setup_index;
+         dst[2] = static_cast<std::uint32_t>(minx) | (static_cast<std::uint32_t>(miny) << 16);
+         dst[3] = static_cast<std::uint32_t>(maxx) | (static_cast<std::uint32_t>(maxy) << 16);
++        check_scene(b, dst, flags, v + i);
+         dst += kPrimWords;
+         ++shapes;
+         if (writes.depth) {
+@@ -7442,6 +7529,7 @@
          g_exact.tests = g_exact.merged = g_exact.hazards = g_exact.refused = g_exact.zhazards = 0;
          g_exact.ns[0] = g_exact.ns[1] = 0;
      }
@@ -1870,17 +2203,42 @@
      if (!g_bench.configured || g_bench.done) return;
      ++g_vblanks;
      if (g_bench.capturing) bench_run();
-@@ -7416,7 +7433,8 @@
+@@ -7468,6 +7556,7 @@
+ // the one slot still busy with the first half, so the second was never read again and the bottom half of the screen stayed at the first frame
+ // of the effect. They land in the order they were started, so a newer read of the same bytes is never overwritten by an older one.
+ struct PendingDownload {
++    bool small_read = false;
+     WGPUBuffer buffer = nullptr;
+     std::uint64_t capacity = 0;
+     std::uint8_t *memory = nullptr;
+@@ -7498,7 +7587,7 @@
+     }
+ }
+
+-bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial) {
++bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial, bool depth_probe) {
+     collect_download();
+     PendingDownload *slot = nullptr;
+     for (PendingDownload &p : g_pending)
+@@ -7528,6 +7617,7 @@
+     pd.memory = memory;
+     pd.offset = offset;
+     pd.bytes = bytes;
++    pd.small_read = bytes == 8192 || depth_probe;
+     pd.serial = serial;
+     pd.order = ++g_pending_order;
+     pd.busy = true;
+@@ -7550,7 +7640,8 @@
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
      const bool diagnose = readback_log_enabled();
 -    const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-+    const bool sample = g_early_fifo && g_scale == 1 && target->bytes == 8192;
++    const bool sample = g_early_fifo && g_scale == 1 && target->small_read;
 +    const auto started = (diagnose || sample) ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      wt::Scope s(wt::kWait);
      const auto waiting = [&] {
          for (const PendingDownload &p : g_pending)
-@@ -7427,6 +7445,12 @@
+@@ -7561,6 +7652,12 @@
      if (diagnose && log_slow_readback(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count())) std::fprintf(stderr, "[readback] async frame %llu serial %u bytes %u: wait %.3f ms\n",
          static_cast<unsigned long long>(frame_count()), serial, target->bytes,
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
@@ -1893,7 +2251,7 @@
      const bool done = target->busy && target->ready;
      collect_download();
      return done;
-@@ -8022,7 +8046,7 @@
+@@ -8148,7 +8245,7 @@
          const std::uint32_t param = display_params(g_last_src, current);
          push_display(g_last_src, current, param);
          const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -1902,7 +2260,7 @@
          const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
          const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
          wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
-@@ -8123,7 +8147,7 @@
+@@ -8250,7 +8347,7 @@
      const std::uint32_t param = display_params(src, current);
      push_display(src, current, param);
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -1911,7 +2269,7 @@
      const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
      const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
      post::drain();  // the last picture is presented before this one's acquire
-@@ -8333,7 +8357,7 @@
+@@ -8460,7 +8557,7 @@
      // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
      // window's size, the picture look and the Deinterlace choice of now
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -1922,7 +2280,132 @@
      wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
 --- a/runtime/src/gs/gpu/gs.wgsl
 +++ b/runtime/src/gs/gpu/gs.wgsl
-@@ -1667,7 +1667,14 @@
+@@ -29,6 +29,9 @@
+ // the host builds the draw program twice: HAS_MIP = false (plain, the one every draw without mipmap words uses, built at start) and
+ // HAS_MIP = true (built in the background, used by the batches that carry a mipmap table). With false every use below folds away.
+ override HAS_MIP: bool = false;
++override AF_TAPS: u32 = 0u;
++override MIP_MODE: u32 = 0u;
++override SCENE_TRIANGLES: bool = false;
+
+ // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
+ // Microsoft's DXC another, which moved a colour or a texel position by the last bit on a few pixels (docs/speed.md, section DXC).
+@@ -1065,10 +1068,11 @@
+     let linear = select(0u, 1u, mmin >= 4u);
+     let mxl = (s.mip >> 1u) & 7u;
+     let capped = min(u32(lod), 16u * mxl);
+-    if ((mmin & 1u) == 0u) {
++    if (MIP_MODE == 1u) { return Pick(0u, 0u, linear); }
++    if (MIP_MODE != 2u && (mmin & 1u) == 0u) {
+         return Pick((capped + 8u) >> 4u, 0u, linear);
+     }
+-    return Pick(capped >> 4u, capped & 15u, linear);
++    return Pick(capped >> 4u, capped & 15u, select(linear, 1u, MIP_MODE == 2u));
+ }
+
+ fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
+@@ -1220,7 +1224,45 @@
+     return true;
+ }
+
+-fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
++// Compute the major axis of the local texel footprint from the STQ Jacobian.
++// A region clamp is enforced on each bilinear tap by texel_x/texel_y.
++// A region repeat is a tile only when the mask is contiguous and the origin aligned.
++fn af_region(m: u32, mn: u32, mx: u32, size: u32) -> bool {
++    if (m < 2u) { return true; }
++    if (m == 2u) { return mx >= mn + 31u && mx < size; }
++    return mn >= 31u && (mn & (mn + 1u)) == 0u && (mn & mx) == 0u && (mn | mx) < size;
++}
++
++fn af_axis(s: Setup, t: vec4<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>,
++           dx: vec2<f32>, dy: vec2<f32>) -> vec2<f32> {
++    let zero = vec2<f32>(0.0);
++    if (AF_TAPS == 0u || self_tex || !has(s, F_TME) || has(s, F_FST) || upscaled_source || has(s, F_ABE) ||
++        s.tbp == s.fbp || abs(t.z) < 0.000001 || (a.z == b.z && a.z == c.z) ||
++        s.tw < 5u || s.th < 5u || !af_region(mode(s, 24u, 2u), s.minu, s.maxu, 1u << s.tw) ||
++        !af_region(mode(s, 26u, 2u), s.minv, s.maxv, 1u << s.th)) { return zero; }
++    let texels = vec2<f32>(f32(1u << s.tw), f32(1u << s.th));
++    let uv = t.xy / t.z;
++    let scale = texels / (t.z * f32(SCALE));
++    let ab = (b.xy - a.xy - uv * (b.z - a.z)) * scale;
++    let ac = (c.xy - a.xy - uv * (c.z - a.z)) * scale;
++    let gx = ab * dx.x + ac * dx.y;
++    let gy = ab * dy.x + ac * dy.y;
++    let diag = gx * gx + gy * gy;
++    let xy = gx.x * gx.y + gy.x * gy.y;
++    let d = diag.x - diag.y;
++    let gap = sqrt(d * d + 4.0 * xy * xy);
++    let hi = 0.5 * (diag.x + diag.y + gap);
++    let lo = max(1.0, hi - gap);
++    if (!(hi > 1.5 * lo && hi < 16384.0)) { return zero; }
++    let dir = select(vec2<f32>(xy, hi - diag.x), vec2<f32>(hi - diag.y, xy), d >= 0.0);
++    let length = min(sqrt(hi), f32(AF_TAPS) * 2.5) * smoothstep(1.5, 3.0, hi / lo);
++    let axis = normalize(dir) * length;
++    let edge = min(uv, 1.0 - uv) * texels;
++    if (any((edge < abs(axis) * 0.5 + 0.5) & vec2<bool>(mode(s, 24u, 2u) == 1u, mode(s, 26u, 2u) == 1u))) { return zero; }
++    return axis;
++}
++
++fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr, axis: vec2<f32>) {
+     let ux = u32(x);
+     let uy = u32(y);
+     let z = min(at.z, s.zmax);
+@@ -1293,7 +1335,22 @@
+                     lv = nv * f32(1u << l.th);
+                 }
+             }
+-            let c = sample(l, lu, lv, k);
++            var c = 0u;
++            if (AF_TAPS == 0u || all(axis == vec2<f32>(0.0))) {
++                c = sample(l, lu, lv, k);
++            } else {
++                l.flags |= F_BILINEAR;
++                let count = max(1u, AF_TAPS);
++                var total = vec4<u32>(0u);
++                for (var tap = 0u; tap < count; tap++) {
++                    let fraction = (f32(tap) + 0.5) / f32(count) - 0.5;
++                    let delta = axis * (fraction / f32(1u << n));
++                    let texel = sample(l, lu + delta.x, lv + delta.y, k);
++                    total += (vec4<u32>(texel) >> vec4<u32>(0u, 8u, 16u, 24u)) & vec4<u32>(255u);
++                }
++                let rgba = (total + vec4<u32>(count / 2u)) / count;
++                c = rgba.x | (rgba.y << 8u) | (rgba.z << 16u) | (rgba.w << 24u);
++            }
+             if (i == 0u) {
+                 t = c;
+             } else {
+@@ -1523,9 +1580,10 @@
+     rt_copy = false;
+     // word 1: the kind of shape in the low byte, bit 8 when the texture is an upscaled picture the GS drew (gpu.cpp, kUpscaledSource),
+     // bit 9 when a nearest triangle reads strictly its own framebuffer pixel (gpu.cpp, kSelfTex)
+-    let kind = data[p + 1u] & 0xFFu;
+-    upscaled_source = (data[p + 1u] & 0x100u) != 0u;
++    let kind = select(data[p + 1u] & 0xFFu, 0u, SCENE_TRIANGLES);
++    upscaled_source = !SCENE_TRIANGLES && (data[p + 1u] & 0x100u) != 0u;
+     self_tex = (data[p + 1u] & 0x200u) != 0u;
++    var axis = vec2<f32>(0.0);
+     var at: Attr;
+     sharp_sprite = false;
+     switch kind {
+@@ -1555,7 +1613,7 @@
+             let flat = y0 == y1 || y1 == y2 || y2 == y0;
+             let upright = x0 == x1 || x1 == x2 || x2 == x0;
+             let level = fat(p + 25u) == 0.0 && fat(p + 26u) == 0.0;
+-            let rect = SCALE > 1u && flat && upright && level && has(s, F_TME);
++            let rect = !SCENE_TRIANGLES && SCALE > 1u && flat && upright && level && has(s, F_TME);
+             let a0 = rect && (x1 == x2 || y1 == y2);
+             let a1 = rect && (x2 == x0 || y2 == y0);
+             let a2 = rect && (x0 == x1 || y0 == y1);
+@@ -1627,6 +1685,7 @@
+             let t2 = vertex_tex(p, 2u);
+             var t = weighted4(t0, t1, t2, w0, w1, w2);
+             t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
++            axis = af_axis(s, t, t0, t1, t2, vec2<f32>(y2 - y0, y0 - y1) * inv, vec2<f32>(x0 - x2, x1 - x0) * inv);
+             at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
+         }
+         case 1u {
+@@ -1667,7 +1726,14 @@
              let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
              let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
              // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
@@ -1938,14 +2421,35 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
+@@ -1768,7 +1834,7 @@
+             at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
+         }
+     }
+-    plot(s, x, y, k, at);
++    plot(s, x, y, k, at, axis);
+ }
+
+ @compute @workgroup_size(64)
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
 @@ -1,3 +1,4 @@
 +#include "ps2/wide.hpp"
  #include "gs.hpp"
- 
+
  #include "backend.hpp"
-@@ -1083,10 +1084,35 @@
+@@ -358,7 +359,10 @@
+     // A download started ahead lands before the game's next read of the cache (read_image); when none can be started (every slot waits) the
+     // rectangle is read now: ignoring that left the emulation's copy of it as it was, and the cached answer with it (issue #135, the bottom
+     // half of Code: Veronica X's blurred picture stayed at the effect's first frame).
+-    if (queue::active() && seen && gpu::download_async(g_memory, first, end - first, g_transfer_serial)) {
++    // A small depth read can straddle rows of pages. Always map the complete byte span.
++    const bool depth = spsm == PSMZ32 || spsm == PSMZ24 || spsm == PSMZ16 || spsm == PSMZ16S;
++    const bool depth_probe = depth && w <= 4 && h <= 4;
++    if (queue::active() && seen && gpu::download_async(g_memory, first, end - first, g_transfer_serial, depth_probe)) {
+         g_transfer_stale = true;
+         g_stale_first = first;
+         g_stale_bytes = end - first;
+@@ -1083,10 +1087,35 @@
      if (s.count < needed) return;
      if (draw) {
          if (!trace::any() || trace::draw(s, needed)) {
@@ -2023,7 +2527,7 @@
  #include <map>
  #include <mutex>
  #include <string>
-@@ -76,10 +79,16 @@
+@@ -76,10 +79,20 @@
      std::size_t address = 0;
      std::uint8_t term = 0x55;
      // The emulation thread changes the card; the window thread (window closed) or a console handler (Ctrl+C) may write the file
@@ -2036,21 +2540,25 @@
 +    // Only the card lock owner touches the future. The worker uses its own immutable image
 +    // and exclusively owns the backup state until get() returns. Destroy it before the card.
 +    std::atomic<bool> pending{false};
++    // While pending, only the worker may read staging. The owner waits for
++    // get() before reusing its capacity. Idle frames release it after a burst.
++    std::vector<std::uint8_t> staging;
++    unsigned idle = 0;  // emulation thread only
 +    std::future<bool> writer;
 +#endif
      std::uint64_t reads = 0, writes = 0, erases = 0, reported = 0;  // pages read, pages written, blocks erased (one line at the end of the run)
  };
- 
-@@ -472,7 +481,7 @@
+
+@@ -472,7 +485,7 @@
  }
- 
+
  // Copies the card file as it is now into its backups folder (see above). `must`: whatever the time since the last copy (the card
 -// about to be written fails the check, so the file there may be the last whole card). Called with the card lock held, before the
 +// about to be written fails the check, so the file there may be the last whole card). Called by the sole writer before the
  // file is replaced; a copy that cannot be made is said once and does not stop the card write.
  void back_up(Card &c, bool must) {
  #ifdef __EMSCRIPTEN__
-@@ -848,13 +857,24 @@
+@@ -848,13 +861,24 @@
  // run ends while the game is in the middle of a save, or something went wrong) is still written, since it is what the game has,
  // but only after the file it replaces was copied, whatever the time since the last copy: so a whole card is never replaced by a
  // broken one without a copy, and the next run finds the file damaged and goes back to that copy.
@@ -2076,12 +2584,12 @@
 +    }
 +    return ok;
  }
- 
+
  // PS2_TEST_CARD_DIRTY=<frame>[,stop][,hold][,crash] is a switch for scripts/test_memcard.py, not for players. At that frame a marker text is
-@@ -888,12 +908,24 @@
+@@ -888,12 +912,47 @@
      }
  }
- 
+
 -// Writes the card file if the game changed the card since the last write. In a hurry (Ctrl+C, the console or terminal closing)
 -// the card lock is waited for only a moment; a card command that still holds it is in the middle of changing a page, so then
 -// the file is not written at all and keeps the last whole card.
@@ -2099,6 +2607,29 @@
 +    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
 +}
 +
++#ifndef __EMSCRIPTEN__
++// Every guest edit restarts quiet at zero under the card lock. Start a fresh
++// image at frame 19 and copy 264 KiB per frame through the existing deadline.
++// An unfinished image is never used by shutdown, retry or crash recovery.
++constexpr std::uint32_t kFirstSlice = 19;
++void stage_card(Card &c) {
++    const auto frame = c.quiet.load();
++    if (frame < kFirstSlice || frame > 50) return;
++    const auto n = frame - kFirstSlice;
++    const auto slices = 51 - kFirstSlice;
++    const auto start = c.data.size() * n / slices;
++    const auto end = c.data.size() * (n + 1) / slices;
++    if (n == 0) c.staging.clear();
++    if (c.staging.size() != start) return;
++    try {
++        if (n == 0) c.staging.reserve(c.data.size());
++        c.staging.insert(c.staging.end(), c.data.begin() + start, c.data.begin() + end);
++    } catch (...) {
++        c.staging.clear();  // use the ordinary full snapshot on the due frame
++    }
++}
++#endif
++
 +// One outstanding snapshot per card. A save made during disk I/O starts its own quiet
 +// period and never gets cleared by the completion of an older snapshot.
 +void write_card(bool hurry, bool periodic = false) {
@@ -2108,12 +2639,13 @@
      std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
      if (!hurry) hold.lock();
      else
-@@ -902,28 +934,53 @@
+@@ -902,28 +961,66 @@
          std::fprintf(stderr, "[mc] the card is busy, so %s is not written now; it keeps the card written last\n", c.file.c_str());
          return;
      }
 -    if (!c.dirty.exchange(false)) return;  // another thread wrote it in the meantime
 +#ifndef __EMSCRIPTEN__
++    if (periodic && c.dirty && !c.pending) stage_card(c);
 +    if (c.writer.valid()) {
 +        if (periodic && c.writer.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
 +        bool ok = false;
@@ -2122,6 +2654,7 @@
 +        } catch (...) {
 +            std::fprintf(stderr, "[mc] background write failed\n");
 +        }
++        c.staging.clear();
 +        card_result(c, ok);
 +        c.pending = false;
 +        if (periodic && !ok) return;
@@ -2146,8 +2679,11 @@
 +#ifndef __EMSCRIPTEN__
 +    if (periodic) {
 +        try {
-+            c.writer = std::async(std::launch::async, [card = &c, image = c.data]() {
-+                return write_card_file(*card, image, false);
++            // The previous writer can still be active during the quiet period.
++            // In that case no second full image was staged. Copy the live card now.
++            if (c.staging.size() != c.data.size()) c.staging = c.data;
++            c.writer = std::async(std::launch::async, [card = &c]() {
++                return write_card_file(*card, card->staging, false);
 +            });
 +            c.pending = true;
 +            c.dirty = false;
@@ -2156,6 +2692,7 @@
 +            std::fprintf(stderr, "[mc] cannot start card writer, saving synchronously\n");
 +        }
 +    }
++    std::vector<std::uint8_t>().swap(c.staging);
 +#endif
 +    const bool ok = write_card_file(c, c.data, hurry);
 +    if (ok) c.dirty = false;
@@ -2171,15 +2708,22 @@
      test_hook(c);
 -    if (!c.dirty || c.quiet.fetch_add(1) + 1 < 50) return;
 -    write_card(false);
-+    bool due = c.dirty && c.quiet.fetch_add(1) + 1 >= 50;
++    const auto quiet = c.dirty ? c.quiet.fetch_add(1) + 1 : 0u;
 +#ifndef __EMSCRIPTEN__
-+    due = due || c.pending;
++    if (quiet >= kFirstSlice || c.pending) {
++        write_card(false, true);
++        c.idle = 150;
++    } else if (!quiet && c.idle && --c.idle == 0) {
++        std::lock_guard<std::mutex> hold(c.lock);
++        if (!c.pending && !c.dirty) std::vector<std::uint8_t>().swap(c.staging);
++    }
++#else
++    if (quiet >= 50) write_card(false, true);
 +#endif
-+    if (due) write_card(false, true);
  }
- 
+
  // the end of the run (the window was closed, the frame limit was reached, the game stopped, Ctrl+C): the card file is written now
-@@ -949,7 +1006,12 @@
+@@ -949,7 +1046,12 @@
  // the copy could not be written.
  int save_card_after_crash(const char **where) {
      Card &c = g_card;
@@ -2193,6 +2737,21 @@
      std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
      for (int i = 0; i < 100 && !hold.try_lock(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
      if (!hold.owns_lock()) return 2;
+@@ -1058,7 +1160,13 @@
+     s.pod(g_stat);
+     s.deque(g_in);
+     s.deque(g_out);
+-    if (s.version() >= 12) {
++    // Version 12 added pacing and VU0 to TOCA's two-pad layout.
++    constexpr auto tail = sizeof(g_dma) + sizeof(std::uint64_t) + sizeof(g_card.term);
++    if (s.loading() && !s.transient() && s.version() == 12 &&
++        !s.tag_at(sizeof(g_pads) + sizeof(g_mtap) + tail, "spu2") &&
++        s.tag_at(2 * sizeof(Pad) + tail, "spu2"))
++        s.toca_checkpoint = true;
++    if (s.version() >= 12 && !s.toca_checkpoint) {
+         s.pod(g_pads);
+         s.pod(g_mtap);
+     } else {
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
 @@ -1,3 +1,4 @@
@@ -2757,3 +3316,700 @@
    shared_runtime
    shared_renderer
    build_runner || { renderer_drop "$native" && build_runner; } || exit 1
+--- a/runtime/src/gs/gpu/gpu.hpp
++++ b/runtime/src/gs/gpu/gpu.hpp
+@@ -49,7 +49,7 @@
+ // range of the texture arena while the draws of the frames before still read from it.
+ void wait_idle(bool submit_pending = true);
+ void download(std::uint8_t *memory, std::uint32_t offset = 0, std::uint32_t bytes = kMemorySize);
+-bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial);
++bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial, bool depth_probe);
+ bool finish_download(std::uint32_t serial);
+ // The depth round trip: trip_save copies graphics memory offset..offset+bytes (every sample) into one of
+ // kTripSlots copies, trip_restore puts it back in place of the upload under way (false, and nothing done, unless that upload has had
+--- a/runtime/src/iop/spu2.cpp
++++ b/runtime/src/iop/spu2.cpp
+@@ -68,7 +68,17 @@
+     int channel = -1;
+ };
+
++// A restored ENVX preview is visible only until the next mixer tick.
++// The voice's real envelope still begins at the saved mixer position.
++struct SavedPreview {
++    Envelope value;
++    Phase phase = kOff;
++    std::uint64_t cycle = 0;
++    bool active = false;
++};
++
+ struct Core {
++    SavedPreview preview[24]{};
+     Voice voices[24];
+     std::uint16_t attr = 0, admas = 0;
+     std::uint32_t irqa = 0x800u, tsa = 0;
+@@ -876,7 +886,162 @@
+     bump(g_totals.batches);
+ }
+
++// TOCA 3 can mute both engine layers during a collision while the next
++// pitched loop is already running. Optionally crossfade that live loop
++// into the host output only. Never change registers, capture RAM or reverb.
++struct EngineBlend {
++    unsigned armed = 0, quiet = 0, level = 0, source = 0;
++
++    unsigned step(const Core &core, const Routing &route, std::uint32_t noise) {
++        const auto &v = core.voices;
++        // Observe two pitch-locked quartets plus a third pair. Never use
++        // a stopped, re-keyed or noise voice as the live replacement.
++        bool muted = true;
++        for (int i = 0; i < 12; ++i)
++            if (v[i].phase != kOff && (v[i].voll || v[i].volr)) muted = false;
++        bool engine = true;
++        for (int i = 0; i < 10; ++i)
++            if (v[i].phase == kOff || !v[i].pitch || v[i].pitch != v[i & ~3].pitch) engine = false;
++        if (engine && !muted && v[0].pitch != v[4].pitch && (route.dry[0] & route.dry[1] & 1u))
++            armed = 330; // 220 ms at 32 samples per batch
++        if (!armed || v[0].phase == kOff || !v[0].pitch || v[0].key_on || (noise & 1u) ||
++            !(route.dry[0] & route.dry[1] & 1u) || (level && v[0].ssa != source)) {
++            *this = {};
++            return 0;
++        }
++        --armed;
++        source = v[0].ssa;
++        quiet = muted ? quiet + 1 : 0;
++        const bool pair = v[1].phase != kOff && v[0].pitch == v[1].pitch && v[0].ssa != v[1].ssa;
++        // Require 12 ms of silence. Ramp over 8 ms, then taper to zero
++        // even if the game intentionally mutes the whole group.
++        if (pair && quiet > 18 && quiet <= 222 && armed > 12)
++            level = std::min(level + 1u, 12u);
++        else if (level) --level;
++        return level;
++    }
++};
++EngineBlend g_engine_blend;
++
++// During acceleration the game crossfades quartets 0-3 and 4-7, and
++// alternates auxiliary pairs 8-9 and 10-11. Follow live pitch updates,
++// never a held PCM block. Do not alter the dry bus or guest registers.
++struct RollingEngine {
++    unsigned armed = 0, quiet = 0, changes = 0;
++    unsigned pitch[2] = {}, level[2] = {}, source[2] = {};
++
++    unsigned main_motion = 0;
++    unsigned reacquire = 0, first_update = 0, previous_bank = 0;
++    unsigned aux_pitch[2] = {}, aux_source[2] = {}, aux_motion = 0;
++
++    void step(const Core &core, const Routing &route, std::uint32_t noise) {
++        const auto &v = core.voices;
++        auto group = [&](int first, int count) {
++            for (int i = first; i < first + count; ++i)
++                if (v[i].phase == kOff || v[i].key_on || !v[i].pitch ||
++                    v[i].pitch != v[first].pitch || (noise & (1u << i))) return false;
++            return v[first].ssa != v[first + 1].ssa;
++        };
++        // Long gaps need independent evidence of a running engine.
++        // Changes of sample or pair alone are not RPM updates.
++        bool pair = false;
++        if (aux_motion) --aux_motion;
++        if (main_motion) --main_motion;
++        for (int j = 0; j < 2; ++j) {
++            const int i = 8 + 2 * j;
++            const bool match = group(i, 2);
++            pair |= match;
++            if (match && aux_pitch[j] && v[i].ssa == aux_source[j] && v[i].pitch != aux_pitch[j])
++                aux_motion = 330; // 220 ms at 48 kHz
++            aux_pitch[j] = match ? v[i].pitch : 0;
++            aux_source[j] = v[i].ssa;
++        }
++        bool valid[2] = {};
++        bool muted = true, moved = false, heard = false;
++        unsigned continuing = 0, updated = 0;
++        for (int i = 0; i < 12; ++i) {
++            if (v[i].phase == kOff || !(v[i].voll || v[i].volr)) continue;
++            muted = false;
++            if (i < 8 && v[i].pitch) heard = true;
++        }
++        for (int j = 0; j < 2; ++j) {
++            const int i = j * 4;
++            const auto &voice = v[i];
++            const bool routed = (route.dry[0] & route.dry[1] & (1u << i)) != 0;
++            valid[j] = routed && group(i, 4) && (!muted || voice.ssa == source[j]);
++            if (!routed || voice.phase == kOff || voice.key_on || !voice.pitch ||
++                voice.ssa != source[j] || (noise & (1u << i))) level[j] = 0;
++            if (valid[j] && pitch[j] && voice.ssa == source[j]) {
++                continuing |= 1u << j;
++                if (pitch[j] != voice.pitch) updated |= 1u << j;
++            }
++            pitch[j] = valid[j] ? voice.pitch : 0;
++            source[j] = voice.ssa;
++        }
++        // A re-key of both loops can leave the addresses unchanged. Once
++        // neither original loop survives, discard the previous pitch history.
++        if (muted && !continuing) armed = changes = main_motion = 0;
++        moved = updated != 0;
++        const bool bank = pair && (valid[0] || valid[1]);
++        // A held RPM can outlast the fade. Allow a short silent watch
++        // only after confirmed motion and while the same loop survives.
++        // Require two new updates plus fresh auxiliary motion to resume.
++        if (reacquire) --reacquire;
++        if (first_update) --first_update;
++        if (armed && muted && changes == 2 && bank && moved && aux_motion) {
++            previous_bank = updated;
++            reacquire = 4500;
++        }
++        previous_bank &= continuing;
++        if (!muted || !pair || !previous_bank) reacquire = first_update = 0;
++        if (!armed && reacquire && (updated & previous_bank) && aux_motion) {
++            if (first_update) {
++                armed = 330;
++                main_motion = 660;
++                first_update = 0;
++            } else {
++                first_update = 330;
++            }
++        }
++        if (!muted) {
++            main_motion = 0;
++            if (heard && bank) armed = 330;
++            quiet = changes = 0;
++        } else if (armed) {
++            quiet = std::min(quiet + 1u, 15000u);
++            if (bank && moved && (quiet < 15000 || aux_motion)) {
++                changes = std::min(changes + 1u, 2u);
++                if (changes == 2) {
++                    armed = 330;
++                    // A long, confirmed mute can span a one-second RPM
++                    // plateau. Extend only while the same loop survives
++                    // and a second engine layer still changes pitch.
++                    main_motion = quiet >= 15000 && previous_bank ? 1500 : 660;
++                }
++            } else if (bank && changes == 2 && main_motion && aux_motion == 330 && (previous_bank || quiet < 15000)) {
++                // A PAL downshift can hold the main loop at one pitch for
++                // over 220 ms while the auxiliary loop keeps changing.
++                // Only a fresh update can bridge it, bounded by main_motion.
++                armed = std::max(armed, std::min(main_motion, 330u));
++            }
++        }
++        if (armed) --armed;
++        if (armed && quiet == 750 && changes == 2)
++            std::fprintf(stderr, "[engine] muted for 500 ms with continuing pitch updates, live mix enabled\n");
++        // The short bridge has faded out by 156 ms. Renew this one only
++        // on pitch changes. After ten seconds require both layers to move.
++        for (int j = 0; j < 2; ++j) {
++            if (quiet > 222 && changes == 2 && armed > 12 && pair && valid[j])
++                level[j] = std::min(level[j] + 1u, 12u);
++            else if (level[j]) --level[j];
++        }
++    }
++};
++RollingEngine g_rolling;
++
+ void tick() {
++    for (auto &k : g_cores)
++        for (auto &p : k.preview) p.active = false;
+     const cost::Timer time_it(cost::kSpuTick);
+     std::int16_t out[kBatch * 2];
+     Side core0[2] = {};  // what core 0 hands to core 1, after core 0's master volume
+@@ -884,6 +1049,40 @@
+     std::int32_t peak_pre[2] = {}, peak_out = 0;  // for the problem report: the loudest sample before and after the master volume
+     static const bool count_enabled = std::getenv("PS2_SPU2_COUNT") != nullptr;
+     const bool output = !snapshot::speculating();
++    // Optional 100 ms dry-mix windows. Read the actual contribution after
++    // routing, pitch, ADSR and volume without changing any mixer state.
++    static const bool trace_enabled = os::env("PS2_VOICE_TRACE") == "1";
++    const bool trace_voices = output && trace_enabled;
++    static unsigned batches = 0, window = 0;
++    struct VoiceSample { int peak; unsigned active, starts, last_ssa, pitch; };
++    static VoiceSample levels[2][24] = {};
++    // Optional dry bus, e.g. PS2_VOICE_BUS=0:0-11. Check both channels
++    // after summation. A loud neighbouring voice can mask a bank dropout.
++    struct Bus {
++        int core = -1, first = 0, last = 0;
++        unsigned quiet = 0, longest = 0;
++        unsigned active = 0, gain = 0, pitched = 0;
++        int peak[2] = {};
++    };
++    static Bus bus = [] {
++        Bus b;
++        const std::string value(os::env("PS2_VOICE_BUS"));
++        char extra;
++        if (std::sscanf(value.c_str(), "%1d:%2d-%2d%c", &b.core, &b.first, &b.last, &extra) != 3 ||
++            b.core < 0 || b.core > 1 || b.first < 0 || b.last < b.first || b.last >= 24) b.core = -1;
++        return b;
++    }();
++    // Count batches rather than voices. A newly keyed sample may be
++    // running at zero register volume during a bank change. Sweeps are
++    // potentially audible, even if the current sweep level is zero.
++    bool running = false, gain = false, pitched = false;
++    std::int32_t bank[kBatch][2];
++    if (trace_voices && bus.core >= 0) std::memset(bank, 0, sizeof bank);
++
++    static const bool continuity = os::env("PS2_TOCA_ENGINE_BLEND") == "1";
++    std::int16_t live[kBatch] = {}, live4[kBatch] = {};
++    unsigned from = 0, to = 0, from4 = 0, to4 = 0;
++    Side bridge[2] = {};  // host signal only; never feed it to core 1's reverb or the capture rings
+     const bool count = count_enabled && output;
+     static std::uint64_t ticks = 0, active = 0, phases[5] = {};
+     if ((g_cores[0].attr | g_cores[1].attr) & 0x40u) check_voice_blocks();
+@@ -899,6 +1098,25 @@
+         const std::uint32_t non = g_cores[c].regs[0x184 >> 1] | static_cast<std::uint32_t>(g_cores[c].regs[0x186 >> 1] & 0xFFu) << 16;
+         // PMON (0x180/0x182): the pitch of these voices follows the sound of the voice before them, sample by sample (vibrato, sirens, engines)
+         const std::uint32_t pmon = (k.regs[0x180 >> 1] | static_cast<std::uint32_t>(k.regs[0x182 >> 1] & 0xFFu) << 16) & ~1u;
++        if (output && continuity && c == 0) {
++            const auto &v = g_cores[c].voices;
++            const auto before = g_rolling;
++            g_rolling.step(g_cores[c], route, non);
++            from = g_engine_blend.level;
++            to = g_engine_blend.step(g_cores[c], route, non);
++            if (!g_engine_blend.armed) from = 0;
++            auto prior = [&](int j) {
++                const int i = 4 * j;
++                if (before.source[j] != v[i].ssa || v[i].key_on || !v[i].pitch ||
++                    v[i].phase == kOff || (non & (1u << i)) ||
++                    !(route.dry[0] & route.dry[1] & (1u << i))) return 0u;
++                return before.level[j];
++            };
++            from = std::max(from, prior(0));
++            to = std::max(to, g_rolling.level[0]);
++            from4 = prior(1);
++            to4 = g_rolling.level[1];
++        }
+         Side made[2] = {};  // the voice before this one and this one, in turn
+         for (int i = 0; i < 24; ++i) {
+             Voice &v = g_cores[c].voices[i];
+@@ -911,8 +1129,35 @@
+                 ++active;
+                 ++phases[v.phase];
+             }
+-            render_voice(v, static_cast<unsigned>(i), route, dry, wet, made[i & 1], pmon >> i & 1u ? &made[~i & 1] : nullptr, i == 1 ? rings[c][2] : i == 3 ? rings[c][3] : nullptr,
++            Side previous[2];
++            if (trace_voices && active_voice) {
++                std::memcpy(previous, dry, sizeof previous);
++                auto &level = levels[c][i];
++                if (bus.core == c && i >= bus.first && i <= bus.last) {
++                    running = true;
++                    gain |= (v.voll | v.volr) != 0;
++                    pitched |= v.pitch != 0;
++                }
++                ++level.active;
++                level.starts += v.key_on;
++                level.last_ssa = v.ssa;
++                level.pitch = v.pitch;
++            }
++            auto *raw = i == 1 ? rings[c][2] : i == 3 ? rings[c][3] : nullptr;
++            if (c == 0 && i == 0 && (from || to)) raw = live;
++            if (c == 0 && i == 4 && (from4 || to4)) raw = live4;
++            render_voice(v, static_cast<unsigned>(i), route, dry, wet, made[i & 1], pmon >> i & 1u ? &made[~i & 1] : nullptr, raw,
+                          (non >> i) & 1u ? noise : nullptr);
++            if (trace_voices && active_voice) {
++                auto &peak = levels[c][i].peak;
++                if (bus.core == c && i >= bus.first && i <= bus.last)
++                    for (unsigned n = 0; n < kBatch; ++n)
++                        for (int ch = 0; ch < 2; ++ch)
++                            bank[n][ch] += dry[ch][n] - previous[ch][n];
++                for (unsigned n = 0; n < kBatch; ++n)
++                    for (int ch = 0; ch < 2; ++ch)
++                        peak = std::max(peak, std::abs(dry[ch][n] - previous[ch][n]));
++            }
+         }
+         // The core's mixer. The voices' sums are saturated to 16 bits (that is also what goes into the chip's memory), then the voices,
+         // the stream input and, on core 1, the sound of core 0 (after core 1's volume for it, AVOL) are added as the switches of MMIX
+@@ -943,6 +1188,19 @@
+             std::int32_t loudest = 0, loudest_out = 0;
+             Side made, volume;
+             run_master(k, side, volume);
++            if (from || to || from4 || to4) {
++                for (unsigned n = 0; n < kBatch; ++n) {
++                    if (c == 0) {
++                        const int a = static_cast<int>(from * (kBatch - n) + to * n);
++                        const int b = static_cast<int>(from4 * (kBatch - n) + to4 * n);
++                        const int tail = (live[n] * a + live4[n] * b) / (12 * int(kBatch) * 16);
++                        bridge[side][n] = ((tail * volume[n]) >> 15) & heard & route.voices_dry[side];
++                    } else {
++                        const int avol = static_cast<std::int16_t>(k.avol[side]);
++                        mix[side][n] += ((bridge[side][n] * avol) >> 15) & route.core0_dry[side];
++                    }
++                }
++            }
+             for (unsigned n = 0; n < kBatch; ++n) {
+                 loudest = std::max(loudest, std::abs(mix[side][n]));
+                 made[n] = clamp16(mix[side][n]) * volume[n] >> 15;
+@@ -958,6 +1216,43 @@
+             }
+         }
+     }
++    if (trace_voices && bus.core >= 0) {
++        bus.active += running * kBatch;
++        bus.gain += gain * kBatch;
++        bus.pitched += pitched * kBatch;
++        for (unsigned n = 0; n < kBatch; ++n) {
++            const int l = std::abs(bank[n][0]), r = std::abs(bank[n][1]);
++            bus.peak[0] = std::max(bus.peak[0], l);
++            bus.peak[1] = std::max(bus.peak[1], r);
++            bus.quiet = std::max(l, r) < 128 ? bus.quiet + 1 : 0;
++            bus.longest = std::max(bus.longest, bus.quiet);
++        }
++    }
++    if (trace_voices && ++batches == 4800 / kBatch) {
++        ++window;
++        if (bus.core >= 0) {
++            std::fprintf(stderr, "[bus] %u %d:%d-%d %d %d %u\n", window, bus.core, bus.first,
++                         bus.last, bus.peak[0], bus.peak[1], bus.longest);
++            std::fprintf(stderr, "[bus-state] %u %d:%d-%d %u %u %u\n", window, bus.core, bus.first,
++                         bus.last, bus.active, bus.gain, bus.pitched);
++            bus.active = bus.gain = bus.pitched = 0;
++            bus.peak[0] = bus.peak[1] = 0;
++            bus.longest = 0;  // keep quiet across window boundaries
++        }
++        char line[3072];
++        int used = std::snprintf(line, sizeof line, "[voice] %u", window);
++        for (int c = 0; c < 2; ++c) {
++            for (int i = 0; i < 24; ++i) {
++                auto &x = levels[c][i];
++                if (x.active && used > 0 && static_cast<unsigned>(used) + 60 < sizeof line)
++                    used += std::snprintf(line + used, sizeof line - used, " %d.%d:%05X,%u,%u,%u,%d", c, i, x.last_ssa, x.pitch, x.active, x.starts, x.peak);
++                x = {};
++            }
++        }
++        // One write keeps messages from other threads out of a window.
++        std::fprintf(stderr, "%s\n", line);
++        batches = 0;
++    }
+     if (output) note_batch(peak_pre, peak_out);
+     write_rings(0, rings[0]);
+     write_rings(1, rings[1]);
+@@ -1008,6 +1303,15 @@
+     return static_cast<std::uint32_t>(env.level);
+ }
+
++void update_preview(SavedPreview &p, const Voice &v) {
++    const auto now = std::min(kernel::now(), g_next_tick);
++    if (!p.active || now <= p.cycle) return;
++    const auto samples = std::min<std::uint64_t>(kBatch, (now - p.cycle) / kCyclesPerSample);
++    for (std::uint64_t i = 0; i < samples && p.phase != kOff; ++i)
++        step_envelope(p.phase, p.value, v.adsr1, phase_rate(v, p.phase));
++    p.cycle += samples * kCyclesPerSample;
++}
++
+ std::uint32_t read_voice(Core &k, std::uint32_t off) {
+     if (off < 0x180u) {
+         const Voice &v = k.voices[off >> 4];
+@@ -1017,7 +1321,12 @@
+         case 0x4: return v.pitch;
+         case 0x6: return v.adsr1;
+         case 0x8: return v.adsr2;
+-        case 0xA: return envx(v);
++        case 0xA: {
++            auto &p = k.preview[off >> 4];
++            if (!p.active) return envx(v);
++            update_preview(p, v);
++            return static_cast<std::uint32_t>(p.value.level);
++        }
+         case 0xC: return static_cast<std::uint32_t>(v.vol[0].level);
+         default: return static_cast<std::uint32_t>(v.vol[1].level);
+         }
+@@ -1057,6 +1366,8 @@
+ void write_voice(Core &k, std::uint32_t off, std::uint32_t value) {
+     if (off < 0x180u) {
+         Voice &v = k.voices[off >> 4];
++        auto &p = k.preview[off >> 4];
++        if (p.active && (off & 0xFu) >= 6) update_preview(p, v);
+         switch (off & 0xFu) {
+         case 0x0:
+             if (trace_sweep(value)) std::fprintf(stderr, "[spu2] voice volume sweep L 0x%04X (voice %u)\n", value, off >> 4);
+@@ -1071,7 +1382,7 @@
+         case 0x4: v.pitch = static_cast<std::uint16_t>(value); break;
+         case 0x6: v.adsr1 = static_cast<std::uint16_t>(value); break;
+         case 0x8: v.adsr2 = static_cast<std::uint16_t>(value); break;
+-        case 0xA: v.env.level = static_cast<std::int16_t>(value); break;
++        case 0xA: v.env.level = static_cast<std::int16_t>(value); if (p.active) p.value.level = v.env.level; break;
+         default: break;
+         }
+         return;
+@@ -1111,12 +1422,26 @@
+             std::fprintf(stderr, "[kon] %.4f s core %d voice %d %s (pending %d phase %d env %d end %d ssa 0x%05X)\n", trace_time(), static_cast<int>(&k - g_cores), i,
+                          on ? "on" : "off", v.key_on ? 1 : 0, static_cast<int>(v.phase), v.env.level, v.end ? 1 : 0, v.ssa);
+         if (on) {
++            // Immediate KON consumes key_on before the next mixer batch.
++            // Invalidate only the restarted layer, even for an unchanged SSA.
++            if (&k == &g_cores[0] && (i == 0 || i == 4)) {
++                if (!i) g_engine_blend = {};
++                const int layer = i / 4;
++                g_rolling.pitch[layer] = g_rolling.level[layer] = 0;
++                g_rolling.previous_bank &= ~(1u << layer);
++            }
++            k.preview[i].active = false;
+             v.key_on = true;
+             v.kon_sample = static_cast<std::uint8_t>(samples_into_batch());
+             if (!kon_late()) key_on(v);
+         } else if (v.key_on) v.key_on = false;
+         else if (just_keyed_on(v)) {}
+         else if (v.phase != kOff && v.phase != kRelease) {
++            auto &p = k.preview[i];
++            if (p.active) {
++                update_preview(p, v);
++                if (p.phase != kOff) p.phase = kRelease;
++            }
+             v.phase = kRelease;
+             v.env.counter = 0;
+         }
+@@ -1314,6 +1639,8 @@
+     if (snapshot::speculating()) return;
+     g_reverb_off = os::env("PS2_SPU2_REVERB") == "0";
+     g_first_tick = g_last_tick = 0;
++    g_engine_blend = {};
++    g_rolling = {};
+     clear_summary();
+     const std::string chip = os::env("PS2_DUMP_AUDIO"), out = os::env("PS2_AUDIO_DUMP");
+     if (!chip.empty() && g_chip_wav.open(chip)) std::fprintf(stderr, "[spu2] writing the sound chip's output to %s\n", chip.c_str());
+@@ -1325,7 +1652,11 @@
+     }
+ }
+
+-void restart_ticks() { g_tick_pending = false; }
++void restart_ticks() {
++    g_tick_pending = false;
++    for (auto &k : g_cores)
++        for (auto &p : k.preview) p.active = false;
++}
+
+ std::uint16_t *ram() { return g_ram.data(); }
+
+@@ -1498,6 +1829,13 @@
+
+ void state(ps2::state::Stream &s) {
+     s.tag("spu2");
++    if (s.transient()) {
++        s.pod(g_engine_blend);
++        s.pod(g_rolling);
++    } else if (s.loading()) {
++        g_engine_blend = {};
++        g_rolling = {};
++    }
+     // Keep the vector length in the disk format. The chip has a fixed amount
+     // of RAM and its tracked pages must never move during a checkpoint.
+     if (s.count(g_ram.size()) != g_ram.size()) throw std::runtime_error("invalid SPU2 RAM size");
+@@ -1511,7 +1849,22 @@
+     }
+     for (Core &k : g_cores) {
+         s.pod(k.voices);
+-        if (!s.transient() && s.loading())
++        if (s.transient()) s.pod(k.preview);
++        else if (s.loading()) {
++            for (auto &p : k.preview) p = {};
++            if (s.toca_checkpoint)
++                for (auto &v : k.voices) v.kon_sample = 0; // formerly padding
++        }
++        if (s.toca_checkpoint && s.version() >= 11) {
++            // Buffered ADPCM headers may since have been overwritten by DMA.
++            for (auto &flags : g_block_end[&k - g_cores])
++                for (auto &flag : flags) {
++                    std::uint8_t bit = 0;
++                    s.pod(bit);
++                    if (bit > 1) throw std::runtime_error("invalid TOCA block flag");
++                    flag = bit != 0;
++                }
++        } else if (!s.transient() && s.loading())
+             for (const Voice &v : k.voices)
+                 for (int i = 0; i < 2; ++i) block_end(v)[i] = (g_ram[v.block[i] & kRamMask] >> 8) & 1u;
+         s.pod(k.attr);
+@@ -1533,12 +1886,30 @@
+         });
+         s.pod(k.regs);
+         if (s.loading()) adopt(k);
++        if (s.toca_checkpoint) {
++            for (auto &p : k.preview) {
++                std::uint32_t phase = 0;
++                std::uint8_t active = 0;
++                s.pod(p.value.counter);
++                s.pod(p.value.level);
++                s.pod(phase);
++                s.pod(p.cycle);
++                s.pod(active);
++                if (phase > kRelease || active > 1 || (active && (p.value.level < -32768 ||
++                    p.value.level > 32767 || p.value.counter < 0 || p.value.counter > 0xffff)))
++                    throw std::runtime_error("invalid TOCA early envelope");
++                p.phase = static_cast<Phase>(phase);
++                p.active = active != 0;
++            }
++        }
+     }
+     s.pod(g_spdif_out);
+     s.pod(g_spdif_mode);
+     s.pod(g_spdif_media);
+     s.pod(g_next_tick);
+     s.pod(g_tick_pending);
++    if (s.toca_checkpoint && !s.tag_at(0, "iopio"))
++        throw std::runtime_error("state section mismatch at iopio");
+ }
+
+ }
+--- a/runtime/include/ps2/vu_ops.hpp
++++ b/runtime/include/ps2/vu_ops.hpp
+@@ -77,6 +77,17 @@
+     // The code memory. A compiled VU1 program reads its float constants (the lower word of a pair with the I bit) from it when it gets to
+     // them (loi): its key does not hold them (program_key_moved), so it stands for the code with whatever constants the game puts there.
+     const std::uint8_t *code = g_vu1_code;
++    // Keep the new value in r.p for the program exit. Until its issue
++    // latency expires an MFP still sees the previous value. This state
++    // travels with the packet across compiled/interpreted handoffs.
++    bool timed_p = false;
++    std::uint32_t p_before = 0, p_due = 0;
++    void issue_p(std::uint32_t old, std::uint32_t now, std::uint32_t latency) {
++        if (timed_p) { p_before = old; p_due = now + latency; }
++    }
++    std::uint32_t read_p(std::uint32_t value, std::uint32_t now) const {
++        return now < p_due ? p_before : value;
++    }
+ };
+ inline std::uint32_t loi(const std::uint8_t *code, std::uint32_t pc) {
+     std::uint32_t v;
+--- a/runtime/src/vu_micro.cpp
++++ b/runtime/src/vu_micro.cpp
+@@ -70,6 +70,24 @@
+ std::uint32_t g_generation[2] = {1, 1};
+ std::uint32_t g_top = 0, g_itop = 0;
+ Entry g_vu1_entry;
++
++static bool toca_reflections(std::uint32_t pc) {
++    if (pc != 0x1D10u && pc != 0x2410u && pc != 0x2428u && pc != 0x2A90u) return false;
++    static const bool enabled = os::env("PS2_TOCA_EFU_TIMING") == "1";
++    if (!enabled) return false;
++    // Fingerprint the three pairs identified by the game's reflection patch.
++    std::uint64_t tag = 0, pair;
++    for (unsigned at : {0x21B0u, 0x2208u, 0x2210u}) {
++        std::memcpy(&pair, g_vu1_code + at, sizeof pair);
++        tag = tag * 65599u + pair;
++    }
++    return tag == 0x78c5a1bd4d8126fcull;
++}
++
++static void start_toca_p(std::uint32_t pc) {
++    g_vu1_entry.timed_p = toca_reflections(pc);
++    g_vu1_entry.p_due = 0;
++}
+
+ struct QDelay {
+     std::uint32_t generation = 0, start = 0, value = 0;
+@@ -816,7 +834,11 @@
+         case 0x41: if (ft) for (int i = 0; i < 4; ++i) if (dest & (8u >> i)) r.vf[ft].w[i] = (r.r & 0x7FFFFFu) | fp::kOne; break;
+         case 0x42: r.r = r.vf[fs].w[fsf] & 0x7FFFFFu; break;
+         case 0x43: r.r = (r.r ^ r.vf[fs].w[fsf]) & 0x7FFFFFu; break;
+-        case 0x64: if (ft) for (int i = 0; i < 4; ++i) if (dest & (8u >> i)) r.vf[ft].w[i] = r.p; break;
++        case 0x64: {
++            const auto value = u.code == g_vu1_code ? g_vu1_entry.read_p(r.p, u.pipe->t) : r.p;
++            if (ft) for (int i = 0; i < 4; ++i) if (dest & (8u >> i)) r.vf[ft].w[i] = value;
++            break;
++        }
+         // g_top and g_itop are VU1's, set by the VIF1 on the thread that runs VU1; VU0 (run from the EE thread) has no TOP and its own
+         // ITOP in the VIF0. Sharing them lost VU1 its TOP whenever the VIF0 started a program, and gave VU0 whatever VU1 had latched.
+         case 0x68: store_vi(r, it, u.code == g_vu1_code ? g_top : 0u); break;
+@@ -1839,6 +1861,7 @@
+     g_chaining = true;
+     if (live::ready() && !snapshot::speculating()) install_live();
+     const std::uint32_t start_pc = pc & 16383u;
++    start_toca_p(start_pc);
+     g_vu1_entry.cycle = kStartCycle;
+     g_vu1_entry.packet.clear();
+     g_vu1_entry.q_wait = 0;
+@@ -1981,13 +2004,18 @@
+     static std::uint64_t compiled = 0, interpreted = 0;
+     static std::unordered_map<std::uint32_t, std::uint64_t> misses;
+     if (unit == 1 && !interpret_only) {
+-        const ProgramFn fn = lookup(pc);
++        ProgramFn fn = lookup(pc);
++        const bool timed_jit = g_vu1_entry.timed_p && jit::mode() != 0;
++        if (timed_jit) {
++            const auto native = g_programs.find(g_entries[(pc & 16383u) >> 3].key);
++            fn = native == g_programs.end() ? nullptr : native->second;
++        }
+         if (fn) {
+             const std::uint8_t *const incoming_pending = g_vu1_entry.pending;
+             g_vu1_entry.pc = pc & 16383u;
+             g_vu1_entry.pending = nullptr;
+             ++compiled;
+-            const ProgramFn jit = g_entries[(pc & 16383u) >> 3].jit;
++            const ProgramFn jit = timed_jit ? nullptr : g_entries[(pc & 16383u) >> 3].jit;
+             static std::uint64_t sampled = 0;
+             static const bool check_vs_interpreter = std::getenv("PS2_VU_CHECK") != nullptr;
+             static bool checking = false;
+@@ -2336,6 +2364,10 @@
+         } else {
+             bool branch = false;
+             std::uint32_t target = npc;
++            if (n == 1 && g_vu1_entry.timed_p) {
++                if (const auto latency = p_unit_latency(lo, hi)) g_vu1_entry.issue_p(r.p, pipe.t, latency);
++                else if (waits_p(lo, hi)) g_vu1_entry.p_due = 0;
++            }
+             lower(u, lo, current, target, branch);
+             if (branch) npc = target;
+             if (branch && record_jumps && n == 1 && ((lo >> 25) == 0x24u || (lo >> 25) == 0x25u)) lookup(target);
+@@ -2431,6 +2463,7 @@
+ }
+
+ void run_reference(int n, std::uint32_t address) {
++    if (n == 1) start_toca_p(address & 16383u);
+     Unit u = unit_of(n);
+     Vu0Regs &r = *u.regs;
+     if (g_scan[n]) scan_flags(n, u.code, u.code_mask + 1);
+@@ -2484,6 +2517,10 @@
+             r.i = lo;
+         } else {
+             std::uint32_t target = npc;
++            if (n == 1 && g_vu1_entry.timed_p) {
++                if (const auto latency = p_unit_latency(lo, hi)) g_vu1_entry.issue_p(r.p, pipe.t, latency);
++                else if (waits_p(lo, hi)) g_vu1_entry.p_due = 0;
++            }
+             lower(u, lo, current, target, branch);
+             if (branch) npc = target;
+             if (branch && n == 0 && pc == ((current + 8u) & u.code_mask) && !ending) {
+@@ -2592,7 +2629,7 @@
+
+ void state(ps2::state::Stream &s) {
+     s.tag("vu");
+-    if (s.version() >= 11) s.pod(vu0_wait_mask);
++    if (s.version() >= 11 && !s.toca_checkpoint) s.pod(vu0_wait_mask);
+     else if (s.loading()) cancel_vu0_poll();
+     s.pod(g_vu1);
+     s.pod(g_top);
+--- a/recomp/vurecomp_gen.cpp
++++ b/recomp/vurecomp_gen.cpp
+@@ -1350,6 +1350,12 @@
+         } else {
+             if (const auto kb = keep_bk.find(pc); kb != keep_bk.end()) body += std::format("next_bk = r.vi[{}]; ", kb->second);
+             std::string lcode = l.code, ucode = u.pre;
++            if (moved && !(hi & 0x80000000u)) {
++                if (const auto latency = ps2::vu::p_unit_latency(lo, hi))
++                    body += std::format("start.issue_p(r.p, fl.t, {}u); ", latency);
++                else if (ps2::vu::waits_p(lo, hi)) body += "start.p_due = 0; ";
++                replace_all(lcode, " = r.p; ", " = start.read_p(r.p, fl.t); ");
++            }
+             // ITOF where the body's MXCSR holds for certain: one conversion (vitofd). FTOI of a register that is kept as an operand: nothing to clean.
+             if (lazy && daz_in[pc]) replace_all(ucode, "vitof(", "vitofd(");
+             if (lazy) {
+@@ -1623,7 +1629,7 @@
+ // 32: VU1 programs read their float constants (pairs with the I bit) from the code memory; their key does not hold them (#310).
+ // 33: the EFU uses integer arithmetic and can run under the body's rounding mode.
+ // 34: the processor rounds toward zero and flushes tiny results, so no result is cleaned any more; Q stays in a vector register.
+-const char *const kGeneratorVersion = "vurecomp 34";
++const char *const kGeneratorVersion = "vurecomp 34 toca3-p1";
+
+ // The key a program is built and found under, worked out from its code: VU0 keeps program_key (the address counts), VU1 has program_key_moved
+ // (the same code at any address is one program). A recording of the old kind (VU1, its name holds a key that counted the address) is a
+--- a/runtime/src/kernel.cpp
++++ b/runtime/src/kernel.cpp
+@@ -1713,7 +1713,13 @@
+     s.pod(g_osd_config);
+     s.pod(g_boot_argc);
+     s.pod(g_boot_argv);
+-    if (s.version() >= 10) {  // the picture pace's last picture and a hold that is due (an older state has neither)
++    // TOCA 3 used 10 and 11 for mixer changes before it stored picture
++    // pacing or the VU0 wait mask. Both layouts end here with the EE hardware tag.
++    constexpr auto pace_size = sizeof(g_pace.have_last) + sizeof(std::uint64_t) + sizeof(g_pace_until) + sizeof(g_pace_thread);
++    if (s.loading() && !s.transient() && (s.version() == 10 || s.version() == 11) &&
++        !s.tag_at(pace_size, "eehw") && s.tag_at(0, "eehw"))
++        s.toca_checkpoint = true;
++    if (s.version() >= 10 && !s.toca_checkpoint) {  // the picture pace's last picture and a hold that is due (an older state has neither)
+         s.pod(g_pace.have_last);
+         std::uint64_t last = g_pace.saved();
+         s.pod(last);

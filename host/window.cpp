@@ -97,6 +97,7 @@ namespace ps2::gs {
 bool backend_automatic();  // gs.cpp: PCSX2's renderer was chosen at the start because the classic one has no real graphics chip here
 }
 #ifdef PS2_GPU
+#include "../runtime/src/gs/gpu/gpu.hpp"
 #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
 #endif
 
@@ -207,6 +208,7 @@ bool g_block_input[4] = {};
 int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
 // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
 int g_scale_now = 1, g_scale_next = 1;
+int g_requested_scale = 0, g_menu_scale = 0;
 AutoScale g_auto_scale;
 bool g_auto_lowered = false;
 bool g_renderer_locked = false, g_other_renderer = false;  // PS2_GS was set before the start; PCSX2's renderer drew when the scale was last looked at
@@ -1172,7 +1174,7 @@ void window_pixels(int &w, int &h) {
     else SDL_GetWindowSizeInPixels(g_window, &w, &h);
 }
 
-// How far the menu's resolution goes: the painter's memory for more than 4x would be too large, PCSX2's renderer takes 8.
+// The alternative renderer reports its own supported range.
 int max_scale() {
     const ps2::gs::Backend *b = ps2::gs::backend_on() ? ps2::gs::g_backend.load() : nullptr;
     return b ? static_cast<int>(b->max_scale) : 4;
@@ -1214,7 +1216,7 @@ void menu_paint(bool show_again = true) {
         v.look = keymap::look_name(g_look);
         v.renderer = ps2::gs::backend_on() ? "new (PCSX2)" : "classic";
         v.scale_now = g_scale_now;
-        v.scale_next = g_scale_next;
+        v.scale_next = g_menu_scale ? g_menu_scale : g_scale_next;
         v.scale_locked = false;
         v.sharp_now = g_sharp_now;
         v.sharp_next = g_sharp_next;
@@ -1325,6 +1327,12 @@ void open_menu(const char *why) {
 
 void close_menu(const char *why) {
     if (!g_menu.is_open()) return;
+    if (g_menu_scale) {
+        g_auto_scale.enabled = g_auto_lowered = false;
+        g_requested_scale = g_menu_scale;
+        g_menu_scale = 0;
+        ps2::set_video_scale(static_cast<unsigned>(g_requested_scale));
+    }
     g_menu.close();
     g_slow_watch.reset();
     for (bool &blocked : g_block_input) blocked = true;
@@ -1600,15 +1608,20 @@ void menu_command(quickmenu::Command c, int step) {
         ps2::quick_request(ps2::QuickKey::renderer);
         return;
     case Command::look: cycle_look(step); break;
-    case Command::scale:
-        g_auto_scale.enabled = g_auto_lowered = false;
-        g_scale_now = g_scale_next = (static_cast<int>(ps2::video_scale()) - 1 + step + max_scale()) % max_scale() + 1;
-        ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_next));
-        keep_scale(g_scale_next);
-        set_notice("Resolution " + std::to_string(g_scale_next) + "x" +
-                   (g_scale_locked ? " (PS2_SCALE still sets the next start)" : ""));
-        std::fprintf(stderr, "[menu] resolution switched live to %dx\n", g_scale_next);
+    case Command::scale: {
+        const int current = g_menu_scale ? g_menu_scale : static_cast<int>(ps2::video_scale());
+        if (ps2::gs::backend_on()) {
+            g_menu_scale = (current - 1 + step + max_scale()) % max_scale() + 1;
+        } else {
+            constexpr int choices[] = {1, 2, 3, 4, 6, 8};
+            int i = 0;
+            while (i < 5 && choices[i] != current) ++i;
+            g_menu_scale = choices[(i + step + 6) % 6];
+        }
+        set_notice("Resolution " + std::to_string(g_menu_scale) + "x on menu close" +
+                   (g_scale_locked || g_menu_scale > 4 ? " (this session)" : ""));
         break;
+    }
     case Command::tex_pack:
         if (!ps2::tex_pack_loaded()) {
             set_notice("This renderer found no file it can use in the texture pack");
@@ -2332,9 +2345,23 @@ void show_speed() {
         }
     }
     previous = now;
+    if (g_requested_scale && !g_menu.is_open()) {
+        int actual = cur_scale;
+#ifdef PS2_GPU
+        if (!other && ps2::gs::gpu::mode() == ps2::gs::gpu::Mode::primary)
+            actual = static_cast<int>(ps2::gs::gpu::scale());
+#endif
+        if (actual == cur_scale) {
+            if (actual == g_requested_scale) {
+                if (!g_scale_locked && actual <= 4) keep_scale(actual);
+            } else {
+                set_notice("Resolution unavailable; kept " + std::to_string(actual) + "x");
+            }
+            g_requested_scale = 0;
+        }
+    }
     if (cur_scale != g_scale_now) {
         g_scale_now = g_scale_next = cur_scale;
-        if (other == g_other_renderer && !g_auto_lowered) keep_scale(cur_scale);
         g_auto_lowered = false;
     }
     g_other_renderer = other;
@@ -2775,7 +2802,10 @@ bool open_window(bool fullscreen) {
         ps2::os::set_env("PS2_PACE", g_keys.pace);
         ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
     }
-    g_scale_now = std::clamp(std::atoi(ps2::os::env("PS2_SCALE").c_str()), 1, 4);
+    // Headless preparation has no menu. Only a window needs the other scales ready.
+    if (ps2::os::env("PS2_PREWARM_STANDARD").empty()) ps2::os::set_env("PS2_PREWARM_STANDARD", "1");
+    const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
+    g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
     g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
     g_scale_next = g_scale_now;
     ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
@@ -3004,7 +3034,8 @@ int run_window(const std::function<int()> &emulate) {
 #endif
     g_gpu_present = attach_gpu();
     g_other_renderer = ps2::gs::backend_on();
-    if (g_other_renderer) g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());  // PS2_SCALE can say more than the painter's 4
+    g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
+    g_auto_scale.enabled = g_auto_scale.enabled && !g_other_renderer && g_scale_now == 2;
     std::fprintf(stderr, "[window] %s\n", !g_gpu_present ? "presenting through SDL" : ps2::gs::backend_on() ? "presented by PCSX2's renderer" : "presenting through WebGPU");
     if (g_other_renderer && ps2::gs::backend_automatic()) {  // said once, in the title bar, for as long as the start note
         g_notice_text = "No graphics chip for the classic renderer here: PCSX2's draws. F1 = menu";
