@@ -778,6 +778,8 @@ the game's driving function to distinguish pedals from menu input.
 Sega Rally, TOCA and Tokyo Xtreme Racer also use the WRC fullscreen
 guard, controller list and port tracking described above.
 
+- [battle-gear-3](https://github.com/PipeKnight/battle-gear-3/tree/e8b79ce963c8691fb54c4043a0a1602c05d7548c/patches)
+- [bomberman-kart](https://github.com/PipeKnight/bomberman-kart/tree/33b159feb3f6f3943c933ee51be60cb8c78c2634/patches)
 - [enthusia-professional-racing](https://github.com/PipeKnight/enthusia-professional-racing/tree/489ef472243b90b42325027d3f62d9cd02421275/patches)
 - [initial-d-special-stage](https://github.com/PipeKnight/initial-d-special-stage/tree/cb82f93de015ffb99d00bc9ed95bdbb6bbe7a6db/patches)
 - [kaido-battle-2](https://github.com/PipeKnight/kaido-battle-2/tree/349330cc23a05031959fde9c7abdc790879a111e/patches)
