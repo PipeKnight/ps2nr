@@ -8,6 +8,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.qa.replay.recording import compare, read_recording
+from tools.qa.performance.runs import input_id
 
 
 def main(executable):
@@ -26,7 +27,7 @@ def replay(executable, env, ports):
         for depth in (0, 1, 2):
             state = root / f"{depth}.state"
             run = subprocess.run([executable, str(depth), inputs, state],
-                                  env=env, capture_output=True, text=True, timeout=90)
+                                  env=dict(env, PS2_QA_RUN=str(depth + 1)), capture_output=True, text=True, timeout=90)
             print(run.stdout, end="")
             if run.returncode or (depth and "4 checkpoints all equal" not in run.stderr):
                 raise RuntimeError(run.stderr)
@@ -43,6 +44,11 @@ def replay(executable, env, ports):
                         raise RuntimeError(mismatch)
             if depth and not filecmp.cmp(root / "0.state", state, shallow=False):
                 raise RuntimeError(f"machine states differ at depth {depth}")
+            if depth:
+                marker = (f"[qa] replay={input_id(inputs.read_bytes())} rtc={first.settings['rtc']} "
+                          f"pal={first.settings['pal']} ports={ports}")
+                if run.stderr.splitlines().count(marker) != 1:
+                    raise RuntimeError("replay identity differs from the original recording")
         print(f"{ports} ports: independent recordings, four checkpoints and frame 45 states match at both depths.")
 
 

@@ -1071,8 +1071,11 @@ bool replay_begin() {
     quick::Replay &r = quick::g_rep;
     char line[256];
     bool magic = false;
+    const bool qa = !os::env("PS2_QA_RUN").empty();
+    std::uint64_t input_id = 0xcbf29ce484222325ull;
     pace::Setting held{1};  // a recording without a 'pace' line was made before the picture pace existed: off
     while (std::fgets(line, sizeof line, f)) {
+        if (qa) input_id = live::fnv(input_id, line, std::strlen(line));
         unsigned long long frame = 0, begin = 0;
         unsigned buttons, a0, a1, a2, a3, l2, r2, conn, cross = 0xFF, square = 0xFF;
         char name[200];
@@ -1113,6 +1116,9 @@ bool replay_begin() {
         return false;
     }
     r.active = true;
+    if (qa) std::fprintf(stderr, "[qa] replay=%016llx rtc=%llu pal=%d ports=%d\n",
+                         static_cast<unsigned long long>(input_id), static_cast<unsigned long long>(g_options.rtc_epoch),
+                         int(g_options.pal), pad_count());
     if (held != kernel::pace_setting()) kernel::pace_setup(held, "as the recording was made");
     std::fprintf(stderr, "[replay] %s: frames %llu to %llu, %zu checkpoints\n", g_options.replay_path.c_str(), static_cast<unsigned long long>(r.began),
                  static_cast<unsigned long long>(r.end), r.checks.size());

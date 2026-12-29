@@ -4751,6 +4751,17 @@ void submit(WGPUTextureView present_view = nullptr) {
         && (!present_view || post::g_present_texture);
     post::g_presented_async = false;
     const bool post_writes = async && post::mode() == 1;
+    // Report the branch actually taken. A requested worker can be bypassed
+    // during tracing or readback. Mixed runs need review before comparison.
+    static const bool qa = std::getenv("PS2_QA_RUN") != nullptr;
+    if (qa) {
+        static int previous = -1;
+        const int submission = !async ? 0 : post_writes ? 1 : 2;
+        if (submission != previous) {
+            std::fprintf(stderr, "[qa] gpu submit=%d scale=%u\n", submission, g_scale);
+            previous = submission;
+        }
+    }
     const bool post_blit = post::g_blit_pending && post_writes && present_view;
     if (!post_blit) write_blit();  // first, as present() did before
     if (!post_writes) {

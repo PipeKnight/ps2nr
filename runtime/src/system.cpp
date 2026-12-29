@@ -54,6 +54,7 @@
 #include <mutex>
 #include <stdexcept>
 #ifndef __EMSCRIPTEN__
+#include "live_build.hpp"
 #include <condition_variable>
 #include <ctime>
 #include <deque>

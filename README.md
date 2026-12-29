@@ -18,6 +18,8 @@ two- and four-player recordings, first-write backups, field timing and VU1
 cache use. They implement the checks developed in PipeKnight's local `ps2-qa`
 workspace against this runtime's formats. `scripts/check_profiles.py` verifies
 reproducible SDK exports and can compare their files across revisions.
+For fixed-scale window replays, [run manifests and paired comparisons](docs/qa-plan.md#fixed-scale-window-replays)
+check the active rendering path, replay and warm cache before reporting timing differences.
 
 The desktop racing support comes from PipeKnight's local Tourist Trophy and R: Racing
 Evolution patch sets (MIT). It adapts the pressure and wheel paths to four controller

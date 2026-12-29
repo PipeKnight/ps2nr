@@ -40,6 +40,9 @@ __pycache__/
 *.sav
 *.state
 *.inputs
+qa-run.json
+runner.log
+frames.csv
 *.sstate
 *.dmp
 

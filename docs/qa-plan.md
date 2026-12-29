@@ -22,7 +22,7 @@ python3 -m tools.qa check-cache frames.csv runner.log --max-interpreted 0
 python3 -B -m unittest discover -s tests/synthetic -p 'test_qa*.py' -v
 ```
 
-Exit **0** means the requested check matched or the interval was measured. **1** means a checkpoint, final card or warm-cache expectation differed. **2** means the evidence is inconclusive, including different inputs or settings. A matching timeline alone cannot establish equal state contents, hardware, driver settings or performance.
+Exit **0** means the requested check matched, a manifest was recorded or the interval was measured. **1** means a checkpoint, final card or warm-cache expectation differed. **2** means the evidence is inconclusive, including different inputs or settings. A matching timeline alone cannot establish equal state contents, hardware, driver settings or performance.
 
 * `check-determinism` reads completed `ps2-inputs 1` recordings. It requires the initial two or four pads, a checkpoint every 15 fields and the end marker. Missing pressure bytes default to 255. The report names the first changed port and fields and independently identifies the first different checkpoint. Paths and controller values stay private. A missing `pace` line means the original off setting. The final partial interval after the last checkpoint has no guest digest.
 * `check-card` requires three independent files. Use a short run with an empty backup directory. If `trial.ps2` changed, `trial.backups/` must contain one separate `.ps2` copy of the initial bytes. This check compares file contents; it cannot detect writes later undone without a backup.
@@ -30,6 +30,43 @@ Exit **0** means the requested check matched or the interval was measured. **1**
 * `check-cache` requires one VIF1 activity summary. A warm pass also requires a positive `vu-live` load, no newly compiled programs and an interpreter count within budget. The first affected field and peak refer to measured intervals. The VIF total includes the unmeasured first field. A build message describes the run as a whole; it has no field ID.
 
 On Linux, build `ps2snapshottest` and run `python3 -B tests/run_ahead.py build/ci/ps2snapshottest` (adjust the build path as needed). The synthetic guest records twice with two ports, then twice with a multitap. For each configuration it replays at prediction depths one and two, checks four guest digests and compares frame 45 states byte for byte. The four-player case reads pressure packets through SIO2, releases both face buttons, disconnects and reconnects player four and verifies that the reader detects a one-byte player-three pressure change. Physical device mapping and feedback need separate tests.
+
+### Fixed-scale window replays
+
+Use the classic WebGPU renderer. Start with one completed recording containing a fixed RTC, explicit card mode and at least one checkpoint. Preserve the original inputs, state and card. Use a fresh private directory per run. Copy the recording there as `run.inputs`. For a state start, pass the same state to the runner and `manifest`. For `card file` or `card state`, run on a **disposable copy** with `--memcard trial.ps2` and pass the untouched initial image to `manifest --card`. Omit unused arguments. Prepare the caches separately before measuring.
+
+Example for a power-on recording with `card none`, a 59.94 Hz display and an already prepared cache. Set the variables to your local files and experiment labels. Run from the repository root with absolute paths for the runner, disc and settings. Keep the runner's command line and environment identical except for the run ID and the option under test.
+
+```sh
+mkdir -p "$work/a1"
+cp "$recording" "$work/a1/run.inputs"
+(
+  cd "$work/a1" || exit 1
+  PS2_QA_RUN=1 PS2_FRAME_LOG=frames.csv PS2_SCALE=1 PS2_AUTO_SCALE=0 \
+    PS2_KEYS="$settings" PS2_GS_PCSX2=0 "$exe" --window --disc "$disc" \
+    --replay run.inputs >runner.log 2>&1
+)
+python3 -B -m tools.qa manifest "$work/a1" --exe "$exe" --disc "$disc" \
+  --sdk "$sdk_zip" --profile "$profile_diff" --settings "$settings" \
+  --edition "$edition" --machine "$machine" --power "$power" --driver "$driver" \
+  --refresh-millihz 59940 --seed 0 --phase driving --cache warm --first 302 --last 900
+```
+
+Check the runner's exit status before creating the manifest. `PS2_QA_RUN` is a positive, strictly increasing experiment number. It joins the host log and frame file; omit it for the original frame format. The replay reader tags the bytes it consumed. The first field establishes the clock, so the first measured field is start + 2. End the measurement at or before the last verified checkpoint. `--phase` accepts `startup`, `menu`, `driving` or `gameplay`. The seed identifies the scenario; it does not set the game's random generator.
+
+`qa-run.json` v1 is private and created once. It stores SHA-256 digests of the supplied files, labels, launch arguments and options, plus observed conditions and evidence hashes. The operator supplies the pre-run files, driver version, edition, machine, power state, refresh and run order. The offline tool cannot certify which binary or card was launched or detect changes to those sources before hashing. Keep immutable copies and verify their provenance. The tool re-reads the three evidence files when comparing, checks their hashes and reconstructs the observed fields. It rejects missing checkpoints, mixed submission modes, inactive scale or presentation requests, display changes, incomplete frame logs and unexpected warm compilation. The GPU mode is sampled on submission: 0 synchronous, 1 worker including writes, 2 worker with writes on the drawing thread. The display dispatch count measures work submitted, not distinct pictures.
+
+For a scale test run A at 1× and B at 2×, in order **A1 B1 B2 A2 A3 B3** with IDs 1–6. Keep automatic scale off. Each side must reproduce its own timeline, guest cycles and conditions. Use one phase and one inclusive field range for all trials.
+
+```sh
+python3 -B -m tools.qa compare --change scale --window 60 \
+  --control "$work/a1" "$work/a2" "$work/a3" \
+  --candidate "$work/b1" "$work/b2" "$work/b3"
+```
+
+* `repeat` requires identical conditions. `build` requires a different executable digest and permits corresponding SDK and profile changes. `presentation` compares WebGPU with `PS2_SDL_RENDERER=1` on the same backend. A second change, including a different submission mode, invalidates the comparison.
+* Only warm runs with VU1 activity, a positive cache load, no measured interpretation, confirmed display refresh and ordinary timing instrumentation qualify. `--cache cold` archives a preparation run. Capture, trace and unrecognized `PS2_` switches exclude a run from timing. An unknown refresh (common on virtual displays) also excludes it.
+* The JSON report gives medians across runs, the median of paired candidate-minus-control differences in milliseconds and sample variances in ms². It reports median, nearest-rank p95/p99 and the worst rolling mean separately. A measured difference carries no automatic pass threshold. Keep local evidence for `check-determinism`, `check-card` and further investigation.
 
 ### SDK baseline
 
@@ -41,9 +78,9 @@ Create the output directory first. Use a fresh output filename and a checkout wi
 
 ### Remaining work
 
-1. **Record the conditions.** Give each run a versioned manifest: build and profile hashes, edition, initial state and card digests, RTC, input range, actual adapter and driver, backend, threading, presentation route, resolution, refresh, audio settings, cache state and instrumentation. Store private paths outside the shareable report.
-2. **Check the replay before timing it.** Compare the control with itself, then repeat for the candidate. Keep startup and steady driving separate. A missing checkpoint, changed input or incomplete capture makes a comparison inconclusive. Record the first difference and preserve the original evidence.
-3. **Measure one change at a time.** Require positive evidence that the option took effect. Alternate run order, repeat after warmup and report variance. Compare identical field ranges. Preserve normal-speed, tracing and capture runs as separate records.
+1. Automate collection of the pre-launch hashes and host conditions. Extend the fixed-scale checks to additional backends and cached workloads with no VU1 activity once those have independent coverage evidence.
+2. Compare raw picture hashes, chip audio, sample counts, card operations and presentation sequence numbers separately. Verify real scenes before drawing performance conclusions.
+3. Join picture and field records to explain timing changes. Record the first difference and preserve the original evidence.
 
 | Candidate tools | Work to carry forward | Required check |
 |---|---|---|

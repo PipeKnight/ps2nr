@@ -9,9 +9,15 @@ from ..common import number, require
 HEADER = "frame wall_ms cpu_ms wait_window_ms wait_sound_ms shapes interpreted audio_ms".split()
 
 
-def read_frames(lines):
+def read_frames(lines, run=None):
     lines = iter(lines)
     header = next(lines, "").split()
+    if header[:3] == ["#", "ps2nr-qa", "1"]:
+        require(len(header) == 4 and number(header[3]) > 0, "invalid frame run ID")
+        require(run is None or number(header[3]) == run, "frame run ID mismatch")
+        header = next(lines, "").split()
+    else:
+        require(run is None, "missing frame run ID")
     require(header in (HEADER, HEADER + ["card_ms"]), "unsupported frame header")
     rows = []
     for line in lines:

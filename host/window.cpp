@@ -1994,6 +1994,10 @@ bool timed_poll_event(SDL_Event &e) {
     return got;
 }
 
+// The display is sampled on the window thread when a QA replay starts.
+// Ignore startup events that merely confirm the current drawable size.
+int qa_width = 0, qa_height = 0, qa_screen = -1;
+
 struct EventTimer {
     Uint32 type;
     ps2::hitch::Clock::time_point t0 = ps2::hitch::on() ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
@@ -2013,6 +2017,16 @@ void poll() {
     while (timed_poll_event(e)) {
         window_stage("handling a window event");
         const EventTimer event_timer{e.type};
+        if (qa_width && e.type == SDL_WINDOWEVENT) {
+            if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED) {
+                int w = 0, h = 0;
+                SDL_GetWindowSizeInPixels(g_window, &w, &h);
+                if (w != qa_width || h != qa_height || SDL_GetWindowDisplayIndex(g_window) != qa_screen)
+                    std::fprintf(stderr, "[qa] display changed\n");
+            } else if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST || e.window.event == SDL_WINDOWEVENT_MINIMIZED) {
+                std::fprintf(stderr, "[qa] focus lost\n");
+            }
+        }
         if (ra::event(e, g_menu.is_open() || wheel::step >= 0)) continue;
         if (wheel_force::event(e, g_window, g_menu.is_open())) continue;
         if (e.type == SDL_QUIT) {
@@ -2444,6 +2458,13 @@ WaitLog &waits() {  // made on first use, not when the program loads, so switche
     return log;
 }
 
+// A numeric run ID joins a private frame log to the corresponding runner log.
+// Leave ordinary PS2_FRAME_LOG files byte-compatible with existing readers.
+static unsigned long long qa_run() {
+    static const auto id = std::strtoull(ps2::os::env("PS2_QA_RUN").c_str(), nullptr, 10);
+    return id;
+}
+
 // PS2_FRAME_LOG=<file>: one line per emulated frame, to find what happens when a scene suddenly gets slow (docs/speed.md, the arena).
 // Columns: frame number, milliseconds since the previous frame, CPU milliseconds all the threads used meanwhile, milliseconds the emulation
 // thread waited for the window thread and for the sound, shapes drawn, vector programs run by the slow interpreter, sound queued (ms).
@@ -2455,6 +2476,7 @@ struct FrameLog {
         const std::string path = ps2::os::env("PS2_FRAME_LOG");
         if (!path.empty()) {
             file = ps2::os::open(path, "w");
+            if (file && qa_run()) std::fprintf(file, "# ps2nr-qa 1 %llu\n", qa_run());
             if (file) std::fprintf(file, "frame wall_ms cpu_ms wait_window_ms wait_sound_ms shapes interpreted audio_ms\n");
         }
     }
@@ -3038,6 +3060,16 @@ int run_window(const std::function<int()> &emulate) {
     }
     if (!g_gpu_present && !create_renderer()) return 1;
     const bool threads = !ps2::g_options.run_ahead && !std::getenv("PS2_ONE_THREAD") && !std::getenv("PS2_TIME") && ps2::g_options.frames_dir.empty();
+    if (qa_run()) {
+        SDL_GetWindowSizeInPixels(g_window, &qa_width, &qa_height);
+        SDL_DisplayMode display{};
+        qa_screen = SDL_GetWindowDisplayIndex(g_window);
+        const int hz = qa_screen >= 0 && SDL_GetCurrentDisplayMode(qa_screen, &display) == 0 ? display.refresh_rate : 0;
+        std::fprintf(stderr, "[qa] v1 run=%llu size=%dx%d hz=%d threads=%d vu=%d audio=%d pace=%s auto=%d hitch=%d\n",
+                     qa_run(), qa_width, qa_height, hz, int(threads), int(threads && !std::getenv("PS2_NO_VU_THREAD")),
+                     int(g_audio != 0), no_limit() ? "free" : g_audio && audio_paced() ? "audio" : "clock",
+                     int(g_auto_scale.enabled), int(ps2::hitch::on()));
+    }
     if (!threads) {
         ps2::g_options.on_vblank = []() { ra::tick(); on_vblank(); };
         if (ps2::g_options.run_ahead) ps2::g_options.before_latch = poll;

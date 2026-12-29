@@ -1640,7 +1640,7 @@
      char title[192];
      const double queued = queued_ms();
      char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
-@@ -2446,28 +2666,30 @@
+@@ -2453,29 +2673,31 @@
 
  // PS2_FRAME_LOG=<file>: one line per emulated frame, to find what happens when a scene suddenly gets slow (docs/speed.md, the arena).
  // Columns: frame number, milliseconds since the previous frame, CPU milliseconds all the threads used meanwhile, milliseconds the emulation
@@ -1656,6 +1656,7 @@
          const std::string path = ps2::os::env("PS2_FRAME_LOG");
          if (!path.empty()) {
              file = ps2::os::open(path, "w");
+             if (file && qa_run()) std::fprintf(file, "# ps2nr-qa 1 %llu\n", qa_run());
 -            if (file) std::fprintf(file, "frame wall_ms cpu_ms wait_window_ms wait_sound_ms shapes interpreted audio_ms\n");
 +            if (file) std::fprintf(file, "frame wall_ms cpu_ms wait_window_ms wait_sound_ms shapes interpreted audio_ms card_ms\n");
          }
