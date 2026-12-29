@@ -227,6 +227,10 @@ repositories. The original patches and author credits remain in each game.
   until the first pictures. The worker stops before device shutdown.
   The Fast and the Furious caches DXC results and tries Vulkan before
   falling back to FXC, unless the player explicitly selects a backend.
+  Its [alarm patch](https://github.com/PipeKnight/the-fast-and-the-furious/blob/beeebd7e2437b05455839f6ae5c1a3c85e090aaf/patches/alarm-cancel.patch)
+  by PipeKnight (MIT), based on João Alano's fix in gt4-staticrecomp
+  (`3254ddb`), removes cancelled IOP alarms immediately. The profile adapts
+  the CMake target to ps2nr and keeps the test of 10,000 cancellations.
 * Rumble Racing also uses the community controller database, alarm
   cancellation, VU0 sums with sticky overflow and VU1 preparation above.
   R: Racing adds setup progress and adapts PipeKnight's SDL recovery
