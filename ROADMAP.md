@@ -8,6 +8,8 @@ The first three milestones establish a reproducible baseline, share code between
 
 **Jump to:** [Baseline](#2-establish-what-exists) · [Reuse policy](#3-reuse-policy) · [Architecture](#4-architecture-four-layers-and-a-narrow-family-boundary) · [Milestones](#5-implementation-sequence-and-acceptance-tests) · [Verification](#7-verification-rollback-and-eventual-adoption)
 
+**Existing work:** [Feature audit of all 22 game repositories](docs/game-feature-audit.md) · [Index of the 564 distinct game patches](docs/game-patch-index.md). Check the source, profile gaps and regression cases before implementing a shared feature.
+
 ## 1. What to carry forward from Re-Amped
 
 [RC Revenge Pro: Re-Amped](https://github.com/BTTFForever/rc-revenge-pro-re-amped/tree/cff67efaceaac4d7ae3f2217f05feeef17edd392) by BTTFForever is a useful reference for the player experience. A player can bind throttle to a trigger, pause without confirming a menu item, see the correct button prompt and return to driving. If the GPU falls behind, the game can reduce quality temporarily without overwriting the player's preference. These are useful end-to-end tests for ps2nr.
@@ -112,7 +114,7 @@ The declaration requests a provider. It cannot certify that a camera, RPM value 
 1. Start with common pad-slot selection, device guessing, startup hints and clock helpers. Compare each exported file and preserve exceptions. Extract reusable behavior from `quickmenu.cpp` before attempting `window.cpp`, `sio2.cpp` or `gpu.cpp`.
 2. Introduce the schema and capability report. Run the old and new profile paths side by side in tests. Require a reviewed reason for every output difference. Preserve existing keys, CLI and environment overrides, save paths, state compatibility, controller databases and achievement IDs.
 3. Pilot WRC 3 and WRC 4. Extract shared camera math and verified road handling. Keep Escape mappings, shader choices and their expected results explicit. Test pause, resume, menu navigation, road seams, headlights, depth and HUD anchors.
-4. Use Enthusia's `--driving` probe as an independent test of the context interface. Add Bomberman Kart as a non-racing control for four ports, multitap and reconnect. Use Auto Modellista to test a separate graphics menu, its 1×–4× limit and existing shortcut assignments.
+4. Use Enthusia's `--driving` probe as an independent test of the context interface. Use Bomberman Kart’s battle modes as a control for four ports, multitap and reconnect. Use Auto Modellista to test a separate graphics menu, its 1×–4× limit and existing shortcut assignments.
 5. Investigate Rally Evolved, TOCA 2/3, TXR Zero/3, Drift/Drift 2/Kaido and the Tourist Trophy/Gran Turismo family separately. Shared branding is only a hypothesis. Require matching structures and behavior across editions before sharing hooks.
 
 **Exit:** All 22 SDKs export reproducibly. The pilots preserve expected pad packets, images, PCM, cycles, cards and menu behavior. Unknown editions and missing providers fail safely. A family fix has one implementation and distinct per-game tests.
