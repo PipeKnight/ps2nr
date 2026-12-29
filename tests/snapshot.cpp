@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 void test_snapshot_gs();
 void test_snapshot_iop();
@@ -84,28 +85,55 @@ void benchmark(unsigned pages) {
     snapshot::discard();
 }
 
-// A small stand-in for a translated unit. Poll the controller once per
-// refresh, queue the colour, then draw the previous poll's colour to VRAM.
-bool pressed() {
+std::vector<unsigned> exchange(unsigned port, std::vector<unsigned> command) {
     namespace pad = iop::sio2;
     pad::write(0x1F808268, 0xC);
-    pad::write(0x1F808200, (9u << 8) | (9u << 18));
-    for (unsigned byte : {1, 0x42, 0, 0, 0, 0, 0, 0, 0}) pad::write(0x1F808260, byte);
-    unsigned buttons = 0;
-    for (int i = 0; i < 9; ++i) {
-        const unsigned byte = pad::read(0x1F808264);
-        if (i == 3) buttons = byte;
-    }
-    return !(buttons & 1);
+    const unsigned size = static_cast<unsigned>(command.size());
+    pad::write(0x1F808200, port | (size << 8) | (size << 18));
+    for (unsigned byte : command) pad::write(0x1F808260, byte);
+    for (auto &byte : command) byte = pad::read(0x1F808264);
+    return command;
 }
 
+void check_multitap(unsigned frame) {
+    for (unsigned slot : {1u, 2u, 3u, 0u}) {
+        const auto select = exchange(2, {0x21, 0x21, slot, 0, 0, 0, 0});
+        check(select[5] == slot && select[6] == 0x5A, "multitap slot select");
+        if (!slot) break;  // leave player one selected for the next game poll
+        if (frame == 1) {
+            exchange(0, {1, 0x43, 0, 1, 0, 0, 0, 0, 0});
+            exchange(0, {1, 0x44, 0, 1, 3, 0, 0, 0, 0});
+            exchange(0, {1, 0x4F, 0, 255, 255, 3, 0, 0, 0});
+            exchange(0, {1, 0x43, 0, 0, 0, 0, 0, 0, 0});
+        }
+        std::vector<unsigned> poll(21);
+        poll[0] = 1;
+        poll[1] = 0x42;
+        const auto reply = exchange(0, poll);
+        if (slot == 3 && frame == 30) {
+            check(reply[1] == 0xFF, "player four disconnect");
+            continue;
+        }
+        check(reply[1] == 0x79 && reply[7] == 80 + slot, "independent pressure pads and sticks");
+        if (slot == 2) {
+            const bool down = frame >= 10 && frame < 20;
+            check(reply[4] == (down ? 0x3F : 0xFF), "player three simultaneous buttons");
+            check(reply[15] == (down ? (frame < 15 ? 32 : 255) : 0) &&
+                  reply[16] == (down ? 191 : 0), "player three Cross and Square pressure");
+        }
+    }
+}
+
+// A small stand-in for a translated unit. Poll the controller once per
+// refresh, queue the colour, then draw the previous poll's colour to VRAM.
 void game(Cpu &c, std::uint32_t, std::uint32_t) {
     for (;;) {
         auto &last = c.r[8].w[0];
         if (frame_count() != last) {
             last = frame_count();
             gs::write_pixel(gs::PSMCT32, 0, 1, 0, 0, g_ram[0x300000]);
-            g_ram[0x300000] = pressed() ? 255 : 0;
+            const auto reply = exchange(0, {1, 0x42, 0, 0, 0, 0, 0, 0, 0});
+            g_ram[0x300000] = (reply[3] & 1) ? 0 : 255;
             c.r[9].w[0] = c.r[9].w[0] * 33 + g_ram[0x300000];
         }
         c.budget = -1;
@@ -132,6 +160,16 @@ int playback(int depth, const char *inputs, const char *state) {
         g_options.before_latch = [&] {
             check(!snapshot::speculating() && ++polls == frame_count(), "extra input poll");
             set_pad_buttons(polls >= 10 && polls < 15 ? 1 : 0);
+            if (pad_count() == 4) {
+                for (int slot = 1; slot < 4; ++slot) {
+                    set_pad_connected(slot, slot != 3 || polls != 30);
+                    set_pad_axis(2, 80 + slot, slot);
+                }
+                const bool down = polls >= 10 && polls < 20;
+                set_pad_buttons(down ? 0xC000 : 0, 2);
+                set_pad_pressure(14, down ? (polls < 15 ? 32 : 255) : 0, 2);
+                set_pad_pressure(15, down ? 191 : 0, 2);
+            }
         };
         g_options.record_path = inputs;
         record_begin_run();
@@ -142,6 +180,7 @@ int playback(int depth, const char *inputs, const char *state) {
     unsigned first = 0, calls = 0;
     g_options.on_vblank = [&] {
         check(!snapshot::speculating() && ++calls == frame_count(), "extra host vblank");
+        if (pad_count() == 4) check_multitap(calls);
         std::vector<std::uint32_t> pixels;
         std::uint32_t w, h;
         check(display_frame(pixels, w, h) && w == 8 && h == 8, "presentation");
@@ -159,6 +198,7 @@ int playback(int depth, const char *inputs, const char *state) {
 int main(int argc, char **argv) {
     check(argc == 1 || argc == 4, "usage: ps2snapshottest [depth inputs state]");
     g_options.run_ahead = argc == 1 ? 1 : std::atoi(argv[1]);
+    iop::sio2::read_switches();
     init_graphics();
     boot(entry, {});
     if (argc == 4) return playback(g_options.run_ahead, argv[2], argv[3]);

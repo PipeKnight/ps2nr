@@ -29,6 +29,8 @@ Exit **0** means the requested check matched or the interval was measured. **1**
 * `benchmark` validates the complete whitespace-separated `PS2_FRAME_LOG`, including the optional `card_ms` column. It reports nearest-rank p95/p99, median, slowest consecutive window and separate means over the requested inclusive interval. Device verification remains `untested`.
 * `check-cache` requires one VIF1 activity summary. A warm pass also requires a positive `vu-live` load, no newly compiled programs and an interpreter count within budget. The first affected field and peak refer to measured intervals. The VIF total includes the unmeasured first field. A build message describes the run as a whole; it has no field ID.
 
+On Linux, build `ps2snapshottest` and run `python3 -B tests/run_ahead.py build/ci/ps2snapshottest` (adjust the build path as needed). The synthetic guest records twice with two ports, then twice with a multitap. For each configuration it replays at prediction depths one and two, checks four guest digests and compares frame 45 states byte for byte. The four-player case reads pressure packets through SIO2, releases both face buttons, disconnects and reconnects player four and verifies that the reader detects a one-byte player-three pressure change. Physical device mapping and feedback need separate tests.
+
 ### SDK baseline
 
 ```sh

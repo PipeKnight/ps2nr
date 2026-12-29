@@ -6,22 +6,44 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.qa.replay.recording import compare, read_recording
+
 
 def main(executable):
-    env = dict(os.environ, PS2_GS="cpu", PS2_GS_PCSX2="0")
+    env = dict(os.environ, PS2_GS="cpu", PS2_GS_PCSX2="0", PS2_MULTITAP="0")
     subprocess.run([executable], env=env, check=True, timeout=90)
+    for ports in (2, 4):
+        replay(executable, dict(env, PS2_MULTITAP=str(int(ports == 4))), ports)
+
+
+def replay(executable, env, ports):
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
+        control = root / "control.inputs"
+        subprocess.run([executable, "0", control, root / "control.state"], env=env, check=True, timeout=90)
+        inputs = root / "pad.inputs"
         for depth in (0, 1, 2):
             state = root / f"{depth}.state"
-            run = subprocess.run([executable, str(depth), root / "pad.inputs", state],
-                                 env=env, capture_output=True, text=True, timeout=90)
+            run = subprocess.run([executable, str(depth), inputs, state],
+                                  env=env, capture_output=True, text=True, timeout=90)
             print(run.stdout, end="")
             if run.returncode or (depth and "4 checkpoints all equal" not in run.stderr):
                 raise RuntimeError(run.stderr)
+            if not depth:
+                with control.open() as a, inputs.open() as b:
+                    first, second = read_recording(a), read_recording(b)
+                result = compare(first, second)
+                if result["status"] != "match" or len({p for _, p in first.pads}) != ports:
+                    raise RuntimeError(result)
+                if ports == 4:
+                    lines = inputs.read_text().replace(" 32 191\n", " 33 191\n").splitlines()
+                    mismatch = compare(first, read_recording(lines))
+                    if mismatch["first_pad"] != dict(frame=10, port="p3", fields=["cross"]):
+                        raise RuntimeError(mismatch)
             if depth and not filecmp.cmp(root / "0.state", state, shallow=False):
                 raise RuntimeError(f"machine states differ at depth {depth}")
-        print("Four replay checkpoints and the frame 45 machine state match at both depths.")
+        print(f"{ports} ports: independent recordings, four checkpoints and frame 45 states match at both depths.")
 
 
 if __name__ == "__main__":
