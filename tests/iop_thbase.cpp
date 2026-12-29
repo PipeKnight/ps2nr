@@ -4,6 +4,7 @@
 // 45 ReferThreadRunStatus, 46 GetThreadStackFreeSize, 47 GetThreadmanIdList, and SuspendThread/ResumeThread (29, 31) with their
 // real behaviour. Build: ninja ps2thbasetest, run build/.../ps2thbasetest (prints "thbase: 0 failed").
 #include "iop/kernel.hpp"
+#include "ps2/state.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -26,7 +27,7 @@ void check_eq(std::int64_t got, std::int64_t want, const char *message) {
 }
 
 // Import tables inside the loaded image: thbase at 0x000, thsemap at 0x100. Code: 0x1C0 spins (b .), 0x1E0 is the module start (jr ra).
-const std::vector<unsigned> kThbase{6, 7, 10, 22, 24, 25, 29, 30, 31, 32, 42, 44, 45, 46, 47};
+const std::vector<unsigned> kThbase{6, 7, 10, 22, 24, 25, 29, 30, 31, 32, 35, 36, 37, 38, 42, 44, 45, 46, 47};
 const std::vector<unsigned> kThsemap{4, 6, 8};
 
 std::vector<std::uint8_t> module() {
@@ -48,6 +49,14 @@ std::vector<std::uint8_t> module() {
     };
     table(0x000, "thbase", kThbase);
     table(0x100, "thsemap", kThsemap);
+    // Two distinct handlers increment the word at a0 and return zero (one shot).
+    for (unsigned offset : {0x280, 0x2A0}) {
+        put(offset, 0x8C880000u);       // lw t0,0(a0); nop
+        put(offset + 8, 0x25080001u);   // addiu t0,t0,1
+        put(offset + 12, 0xAC880000u);  // sw t0,0(a0)
+        put(offset + 16, 0x03E00008u);  // jr ra
+        put(offset + 20, 0x00001021u);  // move v0,zero
+    }
     put(0x2C0, 0x1000FFFFu);  // 0x1C0 in the image: beq zero, zero, .   (the delay slot is a nop)
     put(0x2E0, 0x03E00008u);  // 0x1E0: jr ra; nop
     return elf;
@@ -71,6 +80,70 @@ std::uint32_t stub_address(const std::vector<unsigned> &list, unsigned index, st
 }
 int status(int id) { return kernel::thread(id)->status; }
 void run() { iop::run(65536); }
+
+void test_alarms() {
+    const auto handler = g_base + 0x180, other = g_base + 0x1A0;
+    const auto delay = g_scratch + 0x200, a = delay + 8, b = delay + 12;
+    iop::set_ram32(delay, 1000);
+    for (auto addr : {delay + 4, a, b}) iop::set_ram32(addr, 0);
+    const auto saved_size = [] {
+        ps2::state::Writer saved;
+        kernel::libs_state(saved);
+        return saved.out.size();
+    };
+    const auto before = saved_size();
+    th(35, delay, handler, a);
+    th(36, delay, handler, a);
+    th(35, delay, handler, b);
+    th(36, delay, other, a);
+    check_eq(th(37, handler, a), 0, "CancelAlarm succeeds");
+    check_eq(th(37, handler, a), 0, "repeated cancellation is harmless");
+    run();
+    check_eq(iop::ram32(a), 1, "same argument, different handler survives");
+    check_eq(iop::ram32(b), 1, "same handler, different argument survives");
+    th(35, delay, handler, a);
+    check_eq(th(38, handler, a), 0, "iCancelAlarm succeeds");
+    th(36, delay, handler, a);
+    run();
+    check_eq(iop::ram32(a), 2, "rearming before the old deadline fires exactly once");
+    for (int i = 0; i < 10000; ++i) {
+        th(35 + (i & 1), delay, handler, b);
+        th(37 + (i & 1), handler, b);
+        if (i % 100 == 99) run();
+    }
+    check_eq(iop::ram32(b), 1, "cancelled handlers never run");
+    const auto after = saved_size();
+    std::printf("IOP libraries after 10000 cancellations: %zu -> %zu bytes\n", before, after);
+    check_eq(after, before, "cancelled alarms leave no entries in ioplibs");
+
+    // Older builds stored both alarms, with the cancelled one's active flag
+    // cleared. Write that record at the POD boundary in the synthetic state.
+    struct LegacyWriter : ps2::state::Writer {
+        std::uint32_t handler = 0, argument = 0;
+        unsigned changed = 0;
+        void bytes(void *data, std::size_t size) override {
+            Writer::bytes(data, size);
+            const std::uint32_t match[] = {handler, argument};
+            if (size == 12 && std::memcmp(data, match, sizeof match) == 0) {
+                out[out.size() - size + sizeof match] = 0;
+                ++changed;
+            }
+        }
+    } legacy;
+    legacy.handler = handler;
+    legacy.argument = b;
+    th(35, delay, handler, a);
+    const auto one_alarm = saved_size();
+    th(35, delay, handler, b);
+    kernel::libs_state(legacy);
+    check_eq(legacy.changed, 1, "fixture contains one legacy inactive alarm");
+    ps2::state::Reader restore(legacy.out.data(), legacy.out.size());
+    kernel::libs_state(restore);
+    check_eq(saved_size(), one_alarm, "loading drops only the inactive alarm");
+    run();
+    check_eq(iop::ram32(a), 3, "active alarm survives loading");
+    check_eq(iop::ram32(b), 1, "inactive alarm stays cancelled after loading");
+}
 
 // ids written by GetThreadmanIdList
 std::vector<int> id_list(int type, std::uint32_t *count = nullptr) {
@@ -102,6 +175,7 @@ int main() {
 
     // 42 GetThreadCurrentPriority: no thread running means the idle thread (127)
     check_eq(th(42), 127, "GetThreadCurrentPriority with no thread running");
+    test_alarms();
 
     // 44 ReferSystemStatus
     for (unsigned i = 0; i < 0x50; i += 4) iop::set_ram32(g_scratch + i, 0xEEEEEEEEu);

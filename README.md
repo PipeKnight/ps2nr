@@ -174,6 +174,13 @@ an audio driver. The fallback clock uses the host's deadline wait and
 PAL or fractional NTSC field period. Configure with `-DPS2_REQUIRE_SDL2=ON`
 to build `ps2startsdltest` and `ps2frameclocktest` without game code.
 
+IOP alarm cancellation follows João Alano's finding in
+`moesuito/gt4-staticrecomp` (3254ddb) and PipeKnight's MIT
+[Initial D regression case](https://github.com/PipeKnight/initial-d-special-stage/blob/7733ea518cd1a46ff6d786cdcefe0e766a37b871/patches/alarm-cancel.patch).
+The shared runtime also drops inactive entries when reading older saves.
+`ps2thbasetest` exercises both cancellation calls, duplicate alarms, rearming
+and the size of the saved IOP library section.
+
 The [Auto Modellista 1.0.0 startup changes](https://github.com/PipeKnight/auto-modellista/tree/f5b7586e1efdff8149e8b1ea570eb02559d2ede1)
 use ps2nr's multiline notices and hardware-only probe. The five-second
 F1 hint waits for the twelve-second software-rendering warning to clear.

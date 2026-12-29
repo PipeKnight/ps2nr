@@ -714,8 +714,12 @@ void install_thbase() {
     def("thbase", 35, "SetAlarm", set_alarm);
     def("thbase", 36, "iSetAlarm", set_alarm);
     auto cancel_alarm = [](Cpu &c) {
-        for (auto &[k, a] : g_alarms)
-            if (a.handler == arg(c, 0) && a.arg == arg(c, 1)) a.active = false;
+        // A pending job carries a unique key. fire_alarm ignores a missing key,
+        // even if the guest has already rearmed the same handler and argument.
+        const auto handler = arg(c, 0), argument = arg(c, 1);
+        std::erase_if(g_alarms, [=](const auto &entry) {
+            return entry.second.handler == handler && entry.second.arg == argument;
+        });
         c.r[2] = 0;
     };
     def("thbase", 37, "CancelAlarm", cancel_alarm);
@@ -1759,6 +1763,10 @@ void libs_state(ps2::state::Stream &s) {
     s.vec(g_vblank_start_waiters);
     s.vec(g_vblank_end_waiters);
     s.map(g_alarms);
+    // Older disk states kept cancelled alarms forever. Read their original
+    // layout in full before discarding them; transient snapshots stay local.
+    if (s.loading() && !s.transient())
+        std::erase_if(g_alarms, [](const auto &entry) { return !entry.second.active; });
     s.map(g_hard_timers);
     // The times the hardware timers were started at are not part of a state (the layout stays as it is), and they count from the
     // IOP's clock, which a load sets back. A load into a program that has run on leaves the old ones behind: the counter would
