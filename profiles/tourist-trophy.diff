@@ -1219,19 +1219,6 @@
      if (g_options.save_state_frame && g_frames == g_options.save_state_frame) g_state_request = g_file_state_request = true;
      if (quick::vblank_tick()) g_state_request = true;  // F5, F8 or F9 was pressed: served at the same safe point
      schedule(hw::kEventVblank, now() + frame_cycles(g_frames), vblank);
-@@ -775,6 +797,12 @@
-     iop::state(s);
-     sif::state(s);
-     s.tag("end");
-+    if (s.loading()) {
-+        // SIO2 restored saved buttons and sticks. Even unchanged host input
-+        // must reach all ports on the next latch. Replays supply their own.
-+        std::lock_guard<std::mutex> lock(g_pad_lock);
-+        g_pad_dirty = (1u << kPads) - 1u;
-+    }
-     if (s.loading() && !s.transient()) invalidate_window_instances();
- }
-
 @@ -1407,6 +1435,10 @@
          step(c);
      }

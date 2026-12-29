@@ -822,6 +822,13 @@ bool load_state(const std::uint8_t *data, std::size_t size) {
         // The state's memory may come from a build with other patches (a cave's data words, a table): put the patches that hold
         // every frame back now, before the first frame runs, not at its end.
         apply_patches(false);
+        {
+            // The state holds the pads as they were when it was saved. Only changes reach the game, so a button that was held then
+            // and is not now would stay down until the next change. Give it the host's pads at the next frame.
+            std::lock_guard<std::mutex> hold(g_pad_lock);
+            pad_init();
+            g_pad_dirty = (1u << kPads) - 1;
+        }
         // The memory was set from the state before the patches went back, and the program's units were looked at then (machine_state):
         // a state from a build with other code patches had other words at the units' sample points, and those units stayed off.
         check_program_units();

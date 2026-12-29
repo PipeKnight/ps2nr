@@ -196,6 +196,12 @@ retains the saved rate before the first mode switch and scales the remaining
 time to the next V-blank. `ps2stateratetest` checks the restored rate and
 deadline. Run-ahead rollback keeps the exact in-process timing.
 
+The shared loader also uses PipeKnight's MIT
+[WRC 3 pad refresh](https://github.com/PipeKnight/ps2nr/blob/12de47d4b3db227b66566616b9ac628f04951cfb/profiles/wrc-3.diff#L5621-L5634).
+It sends the current buttons, sticks and pressure on the first input poll after a
+disk load. Replays supply their recorded inputs. Bomberman Kart keeps its
+120-field allowance for detecting saved players at startup.
+
 The [Auto Modellista 1.0.0 startup changes](https://github.com/PipeKnight/auto-modellista/tree/f5b7586e1efdff8149e8b1ea570eb02559d2ede1)
 use ps2nr's multiline notices and hardware-only probe. The five-second
 F1 hint waits for the twelve-second software-rendering warning to clear.
@@ -252,7 +258,8 @@ The IOP thread tests and `TH_SELF` start checks adapt PipeKnight's MIT
 The runtime keeps the snapshot's argument copying and wait-list cleanup.
 The Tourist Trophy profile adapts PipeKnight's MIT
 [menu-hold and resume-input patches](https://github.com/PipeKnight/tourist-trophy/tree/95a38f44a0962db23276abb5c60ed80097e8c699/patches)
-to the current controller menu and refreshes all host pad slots after a load.
+to the current controller menu and uses the common disk-load refresh so that
+temporary run-ahead restores leave the input latch alone.
 Battle Gear 3 and Rumble Racing use PipeKnight's MIT
 [VU0 shared exit patch](https://github.com/PipeKnight/battle-gear-3/blob/84b43be5e4bf677e71e9b386605089e5dab7b0aa/patches/vu0-fixed-jumps.patch).
 The profiles give the generator a distinct cache version and run the shared

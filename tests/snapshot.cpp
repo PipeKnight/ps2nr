@@ -5,6 +5,7 @@
 #include "iop/sio2.hpp"
 #include "ps2/generated.hpp"
 #include "ps2/snapshot.hpp"
+#include "ps2/state.hpp"
 #include "ps2/system.hpp"
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 
 void test_snapshot_gs();
 void test_snapshot_iop();
+namespace ps2 { void machine_state(state::Stream &); }
 
 namespace {
 using namespace ps2;
@@ -95,21 +97,74 @@ std::vector<unsigned> exchange(unsigned port, std::vector<unsigned> command) {
     return command;
 }
 
+void pressure_mode(unsigned port) {
+    exchange(port, {1, 0x43, 0, 1, 0, 0, 0, 0, 0});
+    exchange(port, {1, 0x44, 0, 1, 3, 0, 0, 0, 0});
+    exchange(port, {1, 0x4F, 0, 255, 255, 3, 0, 0, 0});
+    exchange(port, {1, 0x43, 0, 0, 0, 0, 0, 0, 0});
+}
+
+std::vector<unsigned> read_pad(unsigned port) {
+    std::vector<unsigned> poll(21);
+    poll[0] = 1;
+    poll[1] = 0x42;
+    return exchange(port, poll);
+}
+
+int disk_pads() {
+    const unsigned count = pad_count();
+    const auto select = [count](unsigned slot) {
+        if (count == 2) return slot;
+        const auto reply = exchange(2, {0x21, 0x21, slot, 0, 0, 0, 0});
+        check(reply[5] == slot && reply[6] == 0x5A, "disk load multitap slot select");
+        return 0u;
+    };
+    for (unsigned p = 0; p < count; ++p) {
+        set_pad_connected(p, true);
+        set_pad_buttons(p % 2 ? 0 : 0xC000, p);
+        set_pad_axis(2, 20 + p, p);
+    }
+    latch_pads_now();
+    for (unsigned p = 0; p < count; ++p) pressure_mode(select(p));
+    state::Writer disk;
+    machine_state(disk);
+    // The host released both buttons on some pads and pressed them on others.
+    // Consume every host change before loading: no event will arrive afterward.
+    for (unsigned p = 0; p < count; ++p) {
+        set_pad_buttons(p % 2 ? 0xC000 : 0, p);
+        set_pad_axis(2, 80 + p, p);
+        set_pad_pressure(14, 32 + p, p);
+        set_pad_pressure(15, 255, p);
+    }
+    latch_pads_now();
+    check(load_state(disk.out.data(), disk.out.size()), "pad state load");
+    latch_pads_now();
+    unsigned failed = 0;
+    for (unsigned p = 0; p < count; ++p) {
+        const auto reply = read_pad(select(p));
+        if (reply[1] != 0x79 || reply[4] != (p % 2 ? 0x3F : 0xFF) || reply[7] != 80 + p ||
+            reply[15] != (p % 2 ? 32 + p : 0) || reply[16] != (p % 2 ? 255 : 0)) ++failed;
+    }
+    std::printf("disk load: %u ports, %u stale pad packets\n", count, failed);
+    // A speculative restore must leave a clean latch clean, even when SIO2
+    // holds a different packet (as it can during replay).
+    iop::sio2::set_axis(0, 2, 111);
+    check(snapshot::save(), "pad snapshot");
+    iop::sio2::set_axis(0, 2, 112);
+    snapshot::restore();
+    latch_pads_now();
+    check(read_pad(select(0))[7] == 111, "prediction marked a clean pad dirty");
+    snapshot::discard();
+    return failed != 0;
+}
+
 void check_multitap(unsigned frame) {
     for (unsigned slot : {1u, 2u, 3u, 0u}) {
         const auto select = exchange(2, {0x21, 0x21, slot, 0, 0, 0, 0});
         check(select[5] == slot && select[6] == 0x5A, "multitap slot select");
         if (!slot) break;  // leave player one selected for the next game poll
-        if (frame == 1) {
-            exchange(0, {1, 0x43, 0, 1, 0, 0, 0, 0, 0});
-            exchange(0, {1, 0x44, 0, 1, 3, 0, 0, 0, 0});
-            exchange(0, {1, 0x4F, 0, 255, 255, 3, 0, 0, 0});
-            exchange(0, {1, 0x43, 0, 0, 0, 0, 0, 0, 0});
-        }
-        std::vector<unsigned> poll(21);
-        poll[0] = 1;
-        poll[1] = 0x42;
-        const auto reply = exchange(0, poll);
+        if (frame == 1) pressure_mode(0);
+        const auto reply = read_pad(0);
         if (slot == 3 && frame == 30) {
             check(reply[1] == 0xFF, "player four disconnect");
             continue;
@@ -196,11 +251,13 @@ int playback(int depth, const char *inputs, const char *state) {
 } // namespace
 
 int main(int argc, char **argv) {
-    check(argc == 1 || argc == 4, "usage: ps2snapshottest [depth inputs state]");
-    g_options.run_ahead = argc == 1 ? 1 : std::atoi(argv[1]);
+    const bool pads = argc == 2 && !std::strcmp(argv[1], "disk-pads");
+    check(argc == 1 || argc == 4 || pads, "usage: ps2snapshottest [disk-pads | depth inputs state]");
+    g_options.run_ahead = argc == 4 ? std::atoi(argv[1]) : 1;
     iop::sio2::read_switches();
     init_graphics();
     boot(entry, {});
+    if (pads) return disk_pads();
     if (argc == 4) return playback(g_options.run_ahead, argv[2], argv[3]);
     memory_test();
     for (unsigned n : {8, 64, 256, 1024}) benchmark(n);

@@ -19,6 +19,7 @@ def main(executable):
 
 
 def replay(executable, env, ports):
+    subprocess.run([executable, "disk-pads"], env=env, check=True, timeout=90)
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         control = root / "control.inputs"

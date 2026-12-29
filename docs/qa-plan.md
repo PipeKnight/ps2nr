@@ -31,6 +31,8 @@ Exit **0** means the requested check matched, a manifest was recorded or the int
 
 On Linux, build `ps2snapshottest` and run `python3 -B tests/run_ahead.py build/ci/ps2snapshottest` (adjust the build path as needed). The synthetic guest records twice with two ports, then twice with a multitap. For each configuration it replays at prediction depths one and two, checks four guest digests and compares frame 45 states byte for byte. The four-player case reads pressure packets through SIO2, releases both face buttons, disconnects and reconnects player four and verifies that the reader detects a one-byte player-three pressure change. Physical device mapping and feedback need separate tests.
 
+The same script runs `ps2snapshottest disk-pads` with `PS2_MULTITAP=0` and `1`. It saves a disk-format state in memory, consumes the changed host input, reloads the old state and polls every slot through SIO2 without sending another host event. Expect zero stale packets. A separate transient restore must retain the guest stick position until another input event arrives.
+
 ### Fixed-scale window replays
 
 Use the classic WebGPU renderer. Start with one completed recording containing a fixed RTC, explicit card mode and at least one checkpoint. Preserve the original inputs, state and card. Use a fresh private directory per run. Copy the recording there as `run.inputs`. For a state start, pass the same state to the runner and `manifest`. For `card file` or `card state`, run on a **disposable copy** with `--memcard trial.ps2` and pass the untouched initial image to `manifest --card`. Omit unused arguments. Prepare the caches separately before measuring.
