@@ -14,7 +14,7 @@
      target_link_libraries(ps2game PUBLIC ps2runtime)
      target_compile_options(ps2game PRIVATE -Wno-unused-label -Wno-unused-variable)
 
-@@ -1232,3 +1237,30 @@
+@@ -1232,6 +1237,33 @@
          target_link_libraries(ps2quickmenuinputtest PRIVATE ps2runtime SDL2::SDL2)
      endif()
  endif()
@@ -45,6 +45,9 @@
 +        endif()
 +    endforeach()
 +endif()
+
+ # Standalone host tests. Use -DPS2_REQUIRE_SDL2=ON to test SDL without a game.
+ if(NOT EMSCRIPTEN)
 --- /dev/null
 +++ b/ally/LICENSE
 @@ -0,0 +1,21 @@

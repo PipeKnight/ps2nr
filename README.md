@@ -166,6 +166,14 @@ read and explicit fences on renderer and save-state changes. Its
 [driving keys, startup hint and wait diagnostics](https://github.com/PipeKnight/rumble-racing/tree/c038d42069111b4dce844200371cad0d288ea141/patches)
 retain right-stick acceleration and braking, left-stick control in the air
 and gamepad mappings. Wait times include both deferred depth views.
+
+The shared host adapts PipeKnight's MIT [Battle Gear 3 patches](https://github.com/PipeKnight/battle-gear-3/tree/d1ca7e5ca21008a1d7cb78accc81037d7b1b486d/patches)
+`sound-driver.patch` and `silent-clock.patch` (Samir Nuri and exoteric33
+credits in [LICENSE](LICENSE)). Video and controllers can start without
+an audio driver. The fallback clock uses the host's deadline wait and
+PAL or fractional NTSC field period. Configure with `-DPS2_REQUIRE_SDL2=ON`
+to build `ps2startsdltest` and `ps2frameclocktest` without game code.
+
 The [Auto Modellista 1.0.0 startup changes](https://github.com/PipeKnight/auto-modellista/tree/f5b7586e1efdff8149e8b1ea570eb02559d2ede1)
 use ps2nr's multiline notices and hardware-only probe. The five-second
 F1 hint waits for the twelve-second software-rendering warning to clear.
