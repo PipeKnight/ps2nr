@@ -1,16 +1,15 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -387,6 +387,9 @@
-     add_executable(ps2pacecopytest EXCLUDE_FROM_ALL tests/pace_copy.cpp)
-     target_include_directories(ps2pacecopytest PRIVATE runtime/include)
-     # the lines of the picture each video mode shows (480p must not be cut like a TV picture): ninja ps2displaylinestest
-+    # the speed of the game without a sound device (no game data): cmake --build build --target ps2frameclocktest
-+    add_executable(ps2frameclocktest EXCLUDE_FROM_ALL tests/frame_clock.cpp)
-+    target_include_directories(ps2frameclocktest PRIVATE host)
-     add_executable(ps2displaylinestest EXCLUDE_FROM_ALL tests/display_lines.cpp)
-     target_include_directories(ps2displaylinestest PRIVATE runtime/src)
-     target_link_libraries(ps2displaylinestest PRIVATE ps2runtime)
-@@ -452,6 +455,9 @@
+@@ -430,7 +430,7 @@
+         list(APPEND PS2_HW_SOURCES "${PS2_HW_WGSL}" "${PS2_HW_SYNC_WGSL}" "${PS2_CACHE_WGSL}")
+     endif()
+     if(NOT PS2_PREBUILT)
+-        target_sources(ps2runtime PRIVATE runtime/src/gs/gpu/gpu.cpp runtime/src/gs/gpu/pcsx2tex.cpp runtime/src/gs/gpu/tiles.cpp runtime/src/gs/gpu/d3d11_probe.cpp "${PS2_GS_WGSL}" "${PS2_BLIT_WGSL}" ${PS2_HW_SOURCES})
++        target_sources(ps2runtime PRIVATE runtime/src/gs/gpu/gpu.cpp runtime/src/gs/gpu/dxc_cache.cpp runtime/src/gs/gpu/pcsx2tex.cpp runtime/src/gs/gpu/tiles.cpp runtime/src/gs/gpu/d3d11_probe.cpp "${PS2_GS_WGSL}" "${PS2_BLIT_WGSL}" ${PS2_HW_SOURCES})
+     endif()
+     target_compile_definitions(ps2runtime ${PS2_API} PS2_GPU)
+     if(EMSCRIPTEN)
+@@ -458,6 +458,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -20,7 +19,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -573,6 +579,9 @@
+@@ -579,6 +582,9 @@
      # no game needed: ninja ps2drawsetuptest
      add_executable(ps2drawsetuptest EXCLUDE_FROM_ALL tests/draw_setup.cpp)
      target_include_directories(ps2drawsetuptest PRIVATE runtime/include runtime/src)
@@ -30,46 +29,29 @@
      # triangle strips set up in one go (gpu::draw_strip) against one gpu::draw per triangle: records, batches, lists and GS state bit for
      # bit; gpu.cpp is compiled into the test, so no graphics chip and no game needed: ninja ps2drawstriptest
      if(EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
-@@ -1074,6 +1083,8 @@
+@@ -1079,6 +1085,14 @@
+     target_link_libraries(ps2vifdefertest PRIVATE ps2runtime)
      if(WIN32)
          target_link_libraries(ps2vifdefertest PRIVATE synchronization)
-     endif()
++    endif()
 +    # when uploads have become too slow for the usual way, no game data and no card: ninja ps2uploadtest
 +    add_executable(ps2uploadtest EXCLUDE_FROM_ALL tests/slow_uploads.cpp)
++    # finished shaders kept on disk, no game and no card; on Windows also through Microsoft's compiler, with its folder as argument: ninja ps2shaderstoretest
++    add_executable(ps2shaderstoretest EXCLUDE_FROM_ALL tests/shader_store.cpp)
++    if(WIN32)
++        target_sources(ps2shaderstoretest PRIVATE runtime/src/gs/gpu/dxc_cache.cpp)
++        target_include_directories(ps2shaderstoretest PRIVATE runtime/include)
+     endif()
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
-     target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1202,8 +1213,13 @@
+@@ -1208,6 +1222,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
 +        target_compile_definitions(ps2padtest PRIVATE TT_PAD_TEST)
          target_include_directories(ps2padtest PRIVATE runtime/src)
          target_link_libraries(ps2padtest PRIVATE ps2runtime SDL2::SDL2)
-+        # the start without a usable sound driver (no game data, no display): cmake --build build --target ps2startsdltest
-+        add_executable(ps2startsdltest EXCLUDE_FROM_ALL tests/start_sdl.cpp)
-+        target_include_directories(ps2startsdltest PRIVATE host)
-+        target_link_libraries(ps2startsdltest PRIVATE SDL2::SDL2)
-         # the keys.ini widescreen line, no game and no window needed: ninja -C build/native-<game> ps2keymapwidescreentest
-         add_executable(ps2keymapwidescreentest EXCLUDE_FROM_ALL tests/keymap_widescreen.cpp host/keymap.cpp)
-         target_include_directories(ps2keymapwidescreentest PRIVATE runtime/src host)
---- /dev/null
-+++ b/host/frame_clock.hpp
-@@ -0,0 +1,14 @@
-+#pragma once
-+#include <cstdint>
-+
-+// The game's clock when no sound device sets the pace. `last` is when the previous picture was due. True: wait until `last`, which is now the
-+// time this picture is due. False: more than two pictures late (a load, a hold), so count again from now rather than rush to catch up.
-+// A picture can be ready before the previous one was due (the wait ended early); it then waits longer and no wait is ever left out.
-+inline bool next_picture_due(std::uint64_t &last, std::uint64_t now, std::uint64_t period) {
-+    if (last && now < last + 2 * period) {
-+        last += period;
-+        return true;
-+    }
-+    last = now;
-+    return false;
-+}
+         # the start without a usable sound driver (no game data, no display): cmake --build build --target ps2startsdltest
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
 @@ -25,11 +25,11 @@
@@ -474,16 +456,18 @@
  #include "iop/sio2.hpp"
  #include "keymap.hpp"
  #include "quickmenu.hpp"
-@@ -20,6 +21,8 @@
+@@ -20,6 +21,10 @@
  #include <SDL.h>
  #include "ps2/os.hpp"
  #include "wheel.hpp"
 +#include "start_hint.hpp"
 +#include "pad_ports.hpp"
++#include "../runtime/src/gs/gpu/rest_programs.hpp"
++#include <chrono>
 
  #include <algorithm>
  #include <cmath>
-@@ -38,9 +41,12 @@
+@@ -38,9 +43,12 @@
 
  // One pass of the window's input code, then the frame boundary the emulation would reach: the host's pad state only goes on to the
  // console's ports when the emulation takes it over once per frame (latch_pads in runtime/src/system.cpp, since 2026-10-25).
@@ -496,7 +480,7 @@
  }
 
  void check(bool ok, const char *format, ...) {
-@@ -101,7 +107,7 @@
+@@ -101,7 +109,7 @@
      v.low = low;
      v.high = high;
      ++v.rumbles;
@@ -505,7 +489,7 @@
  }
 
  void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
-@@ -276,6 +282,371 @@
+@@ -276,6 +284,432 @@
      return g_failed ? 1 : 0;
  }
 
@@ -813,6 +797,67 @@
 +    check(shown(1000, false, 0, 0).first == 0, "PS2_START_HINT=0 leaves it out");
 +}
 +
++// the graphics programs of the other resolutions, built beside the game (without a graphics card here)
++void test_rest_programs() {
++    using ps2::gs::gpu::RestPrograms;
++    const auto until = [](const std::function<bool()> &is) {
++        for (int i = 0; i < 2000 && !is(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
++        return is();
++    };
++    // `step`: how many programs the thread may still finish; a build has three
++    auto &step = *new std::atomic<int>(0);
++    auto &begun = *new std::atomic<int>(0);
++    auto &kept = *new std::vector<std::pair<unsigned, bool>>;
++    auto &count = *new std::atomic<int>(0);
++    const auto build = [&](unsigned scale, const std::atomic<bool> &stop) {
++        begun.store(static_cast<int>(scale));
++        for (int i = 0; i < 3; ++i) {
++            if (stop.load()) return false;
++            while (step.load() <= 0 && !stop.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
++            if (stop.load()) return false;
++            --step;
++        }
++        return scale != 4;  // 4x cannot be built here
++    };
++    const auto keep = [&](unsigned scale, bool built) { kept.push_back({scale, built}), ++count; };
++    RestPrograms &idle = *new RestPrograms;
++    check(!idle.start(build, keep) && idle.hold(2), "nothing planned: no thread, and a switch does not wait");
++    idle.release(2);
++    RestPrograms &rest = *new RestPrograms;
++    rest.plan({1, 3, 4});
++    check(rest.hold(2), "before the first picture a switch does not wait either");
++    rest.release(2);
++    check(rest.start(build, keep) && !rest.start(build, keep), "one thread, once");
++    check(until([&] { return begun.load() == 1; }) && !count.load(), "it begins with the first planned one");
++    check(!rest.hold(3), "a switch to another one while it builds");
++    rest.wait();
++    check(!count.load(), "leaves the unfinished one");
++    std::this_thread::sleep_for(std::chrono::milliseconds(20));
++    begun.store(0);
++    rest.release(3);
++    check(until([&] { return begun.load() == 1; }), "and it is built again after the switch");
++    check(!rest.hold(1), "a switch to the one that is being built");
++    step.store(3);
++    rest.wait();
++    check(count.load() == 1 && kept[0] == std::pair<unsigned, bool>{1, true}, "waits until it is complete");
++    begun.store(0);
++    std::this_thread::sleep_for(std::chrono::milliseconds(20));
++    check(!begun.load(), "nothing new is begun during the switch");
++    rest.release(1);
++    step.store(6);
++    check(until([&] { return count.load() == 2; }) && kept[1] == std::pair<unsigned, bool>{4, false}, "then the rest, without 3x, which the player chose; one that fails is not tried again");
++    check(rest.hold(3), "at the end a switch never waits");
++    rest.release(3);
++    rest.finish();
++    RestPrograms closing;
++    begun.store(0);
++    step.store(0);
++    closing.plan({2, 4});
++    check(closing.start(build, keep) && until([&] { return begun.load() == 2; }), "closing during compilation");
++    closing.finish();
++    check(count.load() == 2, "no programs installed after cancellation");
++}
++
 +// the driving layout, and that it replaces the old default keys only where nobody has changed them
 +void test_key_layout() {
 +    using namespace keymap;
@@ -877,7 +922,7 @@
  int main() {
      std::setvbuf(stdout, nullptr, _IONBF, 0);
      SDL_SetMainReady();
-@@ -299,6 +670,34 @@
+@@ -299,6 +733,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
 
@@ -912,7 +957,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -455,8 +854,10 @@
+@@ -455,8 +917,10 @@
          check(buttons(poll_state(0)) == (1u << 14), "plugged in again while running: A -> cross works");
          unplug(0);
          pump();
@@ -924,7 +969,7 @@
          plug(0);
          pump();
          axis(0, SDL_CONTROLLER_AXIS_LEFTX, -32768);
-@@ -513,7 +914,7 @@
+@@ -513,7 +977,7 @@
              return bits;
          };
          const auto key = [](SDL_Scancode k, bool down) {  // SDL has no virtual keyboard: its table of held keys is written
@@ -933,7 +978,7 @@
              pump();
          };
          const auto keys_page = [&](int down) {  // Guide, up over Quit to Change keys, and `down` lines into the page
-@@ -522,11 +923,11 @@
+@@ -522,11 +986,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
 
@@ -948,7 +993,7 @@
 
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -543,15 +944,15 @@
+@@ -543,15 +1007,15 @@
 
          keys_page(0);
          press({kRight, kGuide});
@@ -968,7 +1013,7 @@
 
          // two controllers of the same model
          unplug(0);
-@@ -704,6 +1105,17 @@
+@@ -704,6 +1168,18 @@
 
      unplug(0);
      pump();
@@ -982,32 +1027,11 @@
 +    }
 +    test_ports();
 +    test_start_hint();
++    test_rest_programs();
 +    test_key_layout();
      std::printf("pad test: %d checks, %d failed\n", g_checks, g_failed);
      SDL_Quit();
      return g_failed ? 1 : 0;
---- /dev/null
-+++ b/host/start_sdl.hpp
-@@ -0,0 +1,19 @@
-+#pragma once
-+#include <SDL.h>
-+#include <cstdio>
-+
-+// SDL's picture, sound and controllers, in the order of a single SDL_Init. Only a missing picture is an error. Without a usable sound driver
-+// (no sound system, or an SDL_AUDIODRIVER this SDL does not know) a single SDL_Init fails as a whole; here the game starts without sound.
-+inline bool start_sdl() {
-+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-+        std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
-+        return false;
-+    }
-+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) std::fprintf(stderr, "[audio] no sound driver, going on without sound: %s\n", SDL_GetError());
-+    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) {
-+        std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
-+        SDL_Quit();
-+        return false;
-+    }
-+    return true;
-+}
 --- a/host/stretch.cpp
 +++ b/host/stretch.cpp
 @@ -59,6 +59,7 @@
@@ -1163,7 +1187,16 @@
 
  #ifdef _WIN32
  #define NOMINMAX
-@@ -46,6 +48,8 @@
+@@ -14,8 +16,6 @@
+ #include <SDL.h>
+ #include "ra_ui.hpp"
+ #include <SDL_syswm.h>
+-#include "frame_clock.hpp"
+-#include "start_sdl.hpp"
+ // On Linux that brings in X11's headers, which define these everyday words as macros. Nothing below uses X11's meaning of them, and
+ // our own names must stay free (PadBindKind::None). tests/linux_names.py checks it on every system.
+ #undef None
+@@ -48,6 +48,8 @@
  #undef CurrentTime
  #undef CursorShape
  #undef InputFocus
@@ -1172,7 +1205,7 @@
  #ifdef __APPLE__
  #include <SDL_metal.h>
  #include <mach/mach.h>
-@@ -67,6 +71,7 @@
+@@ -69,6 +71,7 @@
 
  #include <algorithm>
  #include <atomic>
@@ -1180,7 +1213,7 @@
  #include <chrono>
  #include <cmath>
  #include <filesystem>
-@@ -79,10 +84,13 @@
+@@ -81,10 +84,13 @@
  #include <vector>
 
  #include "keymap.hpp"
@@ -1194,7 +1227,7 @@
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
  #include "ps2/hitch.hpp"
-@@ -100,6 +108,15 @@
+@@ -102,6 +108,15 @@
  #include "../runtime/src/gs/gpu/gpu.hpp"
  #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
  #endif
@@ -1210,7 +1243,7 @@
 
  namespace {
 
-@@ -205,6 +222,7 @@
+@@ -207,6 +222,7 @@
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
  bool g_block_input[4] = {};
@@ -1218,7 +1251,7 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
-@@ -419,6 +437,7 @@
+@@ -421,6 +437,7 @@
          }
          if (other_port > 0) {
              std::swap(g_pads[0], g_pads[other_port]);
@@ -1226,7 +1259,7 @@
              std::fprintf(stderr, "[pad] %s switched to port 1 (swapped with port %d)\n", dev.name.c_str(), other_port + 1);
          } else {
              if (g_pads[0]) {
-@@ -432,6 +451,7 @@
+@@ -434,6 +451,7 @@
                  std::fprintf(stderr, "[pad] cannot open controller %d: %s\n", dev.device_index, SDL_GetError());
          }
      }
@@ -1234,7 +1267,7 @@
      g_keys.controller_port1_guid = dev.guid;
      g_keys.controller_port1_name = dev.name;
      if (persist) {
-@@ -481,24 +501,33 @@
+@@ -483,24 +501,33 @@
      bind_port1_controller(next, true);
  }
 
@@ -1280,7 +1313,7 @@
  }
 
  void close_pad(SDL_JoystickID id) {
-@@ -508,7 +537,87 @@
+@@ -510,7 +537,87 @@
          std::fprintf(stderr, "[pad] %s unplugged from port %d\n", or_unknown(SDL_GameControllerName(pad)), port + 1);
          SDL_GameControllerClose(pad);
          pad = nullptr;
@@ -1369,7 +1402,7 @@
  }
 
  // --- PS2_PAD_SCRIPT: virtual controllers, to test without hardware ---
-@@ -516,6 +625,8 @@
+@@ -518,6 +625,8 @@
  // PS2_PAD_SCRIPT=<file> plugs in virtual game controllers (SDL's virtual joysticks, which go through the same game controller
  // code as a real pad) and plays a sequence on them, one step per line, at a video frame of the game:
  //   <frame> plug <n>                          plugs in virtual controller n (0 to 3)
@@ -1378,7 +1411,7 @@
  //   <frame> unplug <n>                        pulls it out again
  //   <frame> button <n> <name> <frames>        holds a button: a b x y back guide start leftstick rightstick leftshoulder
  //                                             rightshoulder dpup dpdown dpleft dpright
-@@ -553,7 +664,7 @@
+@@ -555,7 +664,7 @@
          std::fprintf(stderr, "[pad] frame %llu virtual controller %d rumbles: low %u high %u\n", static_cast<unsigned long long>(ps2::frames_run()), n, low, high);
      v.low = low;
      v.high = high;
@@ -1387,7 +1420,7 @@
  }
 
  Sint16 raw_axis(int control, int value) {
-@@ -584,7 +695,10 @@
+@@ -586,7 +695,10 @@
          step.pad = pad;
          const std::string w = what;
          bool ok = fields >= 3 && pad >= 0 && pad < 4;
@@ -1399,7 +1432,7 @@
          else if (ok && w == "button" && std::sscanf(line, "%*u %*s %*d %*s %llu", &frames) == 1) {
              step.kind = Step::kButton;
              step.control = SDL_GameControllerGetButtonFromString(name);
-@@ -607,7 +721,7 @@
+@@ -609,7 +721,7 @@
      std::fprintf(stderr, "[pad] playing %zu steps from %s on virtual controllers\n", g_script.size(), path.c_str());
  }
 
@@ -1408,7 +1441,7 @@
      VirtualPad &v = g_virtual[n];
      if (on == (v.joystick != nullptr)) return;
      if (!on) {
-@@ -632,6 +746,14 @@
+@@ -634,6 +746,14 @@
      desc.name = kNames[n];
      desc.userdata = reinterpret_cast<void *>(static_cast<std::intptr_t>(n));
      desc.Rumble = virtual_rumble;
@@ -1423,7 +1456,7 @@
      const int device = SDL_JoystickAttachVirtualEx(&desc);
      v.joystick = device >= 0 ? SDL_JoystickOpen(device) : nullptr;
      if (!v.joystick) {
-@@ -667,7 +789,7 @@
+@@ -669,7 +789,7 @@
      for (; g_next_step < g_script.size() && g_script[g_next_step].frame <= now; ++g_next_step) {
          const Step &s = g_script[g_next_step];
          if (s.kind == Step::kPlug || s.kind == Step::kUnplug) {
@@ -1432,7 +1465,7 @@
              continue;
          }
          SDL_Joystick *j = g_virtual[s.pad].joystick;
-@@ -719,6 +841,13 @@
+@@ -721,6 +841,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -1446,7 +1479,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -915,7 +1044,11 @@
+@@ -917,7 +1044,11 @@
  void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
      if (ra::editing()) return;
      static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
@@ -1458,7 +1491,7 @@
      // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
      const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
      const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
-@@ -1007,18 +1140,22 @@
+@@ -1009,18 +1140,22 @@
      static std::uint16_t shifted[4] = {};
      static Uint32 select_since[4] = {}, select_tap_until[4] = {};
      static bool select_combo[4] = {};
@@ -1486,7 +1519,7 @@
      if (!use_pad) {
          shifted[port] = 0;
          select_since[port] = select_tap_until[port] = 0;
-@@ -1083,10 +1220,12 @@
+@@ -1085,10 +1220,12 @@
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
@@ -1501,7 +1534,7 @@
          pressed = 0;
          lx = ly = rx = ry = 0x80;
          l2 = r2 = 0xFF;
-@@ -1694,6 +1833,13 @@
+@@ -1696,6 +1833,13 @@
          std::fprintf(stderr, "[menu] input mode: %s\n", keymap::input_mode_name(g_keys.input_mode));
          break;
      }
@@ -1515,7 +1548,7 @@
      case Command::controller_device:
          cycle_controller_port1(step);
          g_key_note = g_controllers.empty() ? "No controllers detected." : ("Controller: " + g_keys.controller_port1_name);
-@@ -1940,6 +2086,12 @@
+@@ -1942,6 +2086,12 @@
  }
 
  void show_notice() {
@@ -1528,7 +1561,7 @@
      ps2::QuickNotice n;
      if (ps2::quick_notice(n)) {
          if (n.kind == 5) {  // the choice stays for the next start
-@@ -1960,7 +2112,6 @@
+@@ -1962,7 +2112,6 @@
              }
          }
          if (n.kind == 2) g_slow_watch.reset();
@@ -1536,7 +1569,7 @@
          if (g_beep_on && n.kind > 0 && n.kind < 5) g_beep_request = n.kind;
          refresh_title();
      } else if (!g_notice_text.empty() && static_cast<Sint32>(SDL_GetTicks() - g_notice_until) >= 0) {
-@@ -1975,6 +2126,40 @@
+@@ -1977,6 +2126,40 @@
          g_note_text = std::move(g_slow_text);
          g_slow_text.clear();
          g_note_until = SDL_GetTicks() + 10000;
@@ -1577,7 +1610,7 @@
          menu_paint(false);
      }
  }
-@@ -2023,6 +2208,8 @@
+@@ -2025,6 +2208,8 @@
              sound_device_event(e.adevice);
              continue;
          }
@@ -1586,7 +1619,7 @@
          if (wheel::event(e, g_window)) continue;
          if (menu_event(e)) continue;
          if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
-@@ -2044,6 +2231,8 @@
+@@ -2046,6 +2231,8 @@
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
              menu_paint();  // the panel for the new size
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
@@ -1595,7 +1628,7 @@
              if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                  g_focus_gained_ticks = SDL_GetTicks();
                  reload_keys_if_changed();
-@@ -2068,9 +2257,7 @@
+@@ -2070,9 +2257,7 @@
              match_port1_controller();
              if (g_menu.is_open() && g_menu.on_keys_page()) menu_paint();
          }
@@ -1606,7 +1639,7 @@
      }
      if (g_menu.is_open() && g_menu.capturing()) {
          bool timed_out = false;
-@@ -2098,6 +2285,12 @@
+@@ -2100,6 +2285,12 @@
  }
 
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -1619,7 +1652,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2221,7 +2414,23 @@
+@@ -2223,7 +2414,23 @@
          SDL_PauseAudioDevice(g_audio, 0);
      }
      if (no_limit()) return;
@@ -1644,7 +1677,7 @@
      if (g_audio && !audio_paced() && !stuck) {
          g_pipe->frame(audio_seconds());
          const double started = audio_seconds();
-@@ -2238,38 +2447,30 @@
+@@ -2240,27 +2447,24 @@
          }
          // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
          const double hold = audio_seconds();
@@ -1678,19 +1711,7 @@
          return;
      }
      const std::uint64_t frequency = SDL_GetPerformanceFrequency();
-     const std::uint64_t period = ps2::g_options.pal ? frequency / 50 : frequency * 1001 / 60000;  // NTSC fields are 59.94 a second (system.cpp, frame_cycles)
-     const std::uint64_t now = SDL_GetPerformanceCounter();
--    if (g_last && now - g_last < period) {
--        SDL_Delay(static_cast<Uint32>((period - (now - g_last)) * 1000 / frequency));
--        g_last += period;
--    } else {
--        g_last = now;
--    }
-+    if (next_picture_due(g_last, now, period)) wait_until(g_last);
- }
-
- double process_cpu_seconds() {
-@@ -2389,8 +2590,24 @@
+@@ -2386,8 +2590,24 @@
                           target_hz, size.c_str(), tenths / 10, tenths % 10);
          }
      }
@@ -1716,7 +1737,7 @@
      char title[192];
      const double queued = queued_ms();
      char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
-@@ -2449,28 +2666,30 @@
+@@ -2446,28 +2666,30 @@
 
  // PS2_FRAME_LOG=<file>: one line per emulated frame, to find what happens when a scene suddenly gets slow (docs/speed.md, the arena).
  // Columns: frame number, milliseconds since the previous frame, CPU milliseconds all the threads used meanwhile, milliseconds the emulation
@@ -1753,7 +1774,7 @@
          last_prims = prims;
          last_interpreted = interpreted;
          if (ps2::frames_run() % 60 == 0) std::fflush(file);
-@@ -2646,6 +2865,8 @@
+@@ -2643,6 +2865,8 @@
  // The sound device asks for its next block (its own thread): the pipe hands over the game's sound, stretched when the game is slow,
  // and the tone for F5, F8 and F9 is mixed on top, and the player's volume comes last.
  // Only the device thread writes these counters. Read them after closing SDL.
@@ -1762,7 +1783,7 @@
  static std::uint64_t shutdown_frames = 0;
  static bool shutdown_fade = false;
  void audio_callback(void *, Uint8 *stream, int length) {
-@@ -2655,6 +2876,7 @@
+@@ -2652,6 +2876,7 @@
          ps2::crash::enter_thread(ps2::crash::Thread::Sound);
      }
      ps2::crash::test_poll(ps2::crash::Thread::Sound);
@@ -1770,7 +1791,7 @@
      // A final card write or graphics teardown can outlive the last sample.
      // Drain queued audio first, then use the existing click-free fade. Never
      // enter this path for a slow or stalled race that can still produce sound.
-@@ -2709,6 +2931,11 @@
+@@ -2706,6 +2931,11 @@
          std::fprintf(stderr, "[audio] the device got %.2f s of sound in %.2f s; the queue ran dry %llu times (about %.2f s of silence in between), %llu samples dropped\n",
                       static_cast<double>(s.pushed) / 48000.0, wall, static_cast<unsigned long long>(s.dry), static_cast<double>(s.silence) / 48000.0,
                       static_cast<unsigned long long>(s.dropped));
@@ -1782,19 +1803,47 @@
          if (g_pipe->stretch())
              std::fprintf(stderr, "[audio] stretching: %.2f s of game sound played as %.2f s, %.2f s of that stretched (slowest tempo x%.2f; %.2f s at the limit of x%.1f, where it runs dry like without stretching)\n",
                           s.consumed / 48000.0, static_cast<double>(s.played) / 48000.0, static_cast<double>(s.stretched) / 48000.0, 1.0 / s.slowest,
-@@ -2749,10 +2976,7 @@
-     g_beep_on = no_beep.empty() || no_beep == "0";
-     g_pad_log = !pad_log.empty() && pad_log != "0";
-     if (!script.empty()) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
--    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
--        std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
--        return false;
--    }
-+    if (!start_sdl()) return false;
-     // button layouts for pads SDL does not know by itself: a gamecontrollerdb.txt next to ps2run (SDL_GAMECONTROLLERCONFIG_FILE
-     // and SDL_GAMECONTROLLERCONFIG work too)
-     if (char *base = SDL_GetBasePath()) {
-@@ -2906,10 +3130,26 @@
+@@ -2728,17 +2958,29 @@
+ // (exit code CFFFFFFF, no crash line in the log). So the work runs on a helper thread (with the emulation's big stack)
+ // while this thread lets SDL take the window's messages. SDL_PumpEvents only queues the events: a close request waits in the queue for
+ // run_window, which handles it as usual.
+-void while_window_answers(const std::function<void()> &work) {
++void graphics_wait(const std::function<void()> &work, const char *message) {
+     std::atomic<bool> finished{false};
+     ps2::host::BigStackThread helper([&] {
+         work();
+         finished.store(true);
+     });
++    const auto start = SDL_GetTicks();
++    const std::string title = SDL_GetWindowTitle(g_window);
++    bool shown = false;
+     while (!finished.load()) {
++        if (message && !shown && SDL_GetTicks() - start > 400) {
++            SDL_SetWindowTitle(g_window, (std::string(message) + "   |   " + title).c_str());
++            shown = true;
++        }
+         SDL_PumpEvents();
+         std::this_thread::sleep_for(std::chrono::milliseconds(20));
+     }
+     helper.join();
++    if (shown) SDL_SetWindowTitle(g_window, title.c_str());
++}
++
++void while_window_answers(const std::function<void()> &work) {
++    graphics_wait(work, nullptr);
+ }
+
+ bool open_window(bool fullscreen) {
+@@ -2796,8 +3038,6 @@
+         ps2::os::set_env("PS2_PACE", g_keys.pace);
+         ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
+     }
+-    // Headless preparation has no menu. Only a window needs the other scales ready.
+-    if (ps2::os::env("PS2_PREWARM_STANDARD").empty()) ps2::os::set_env("PS2_PREWARM_STANDARD", "1");
+     const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
+     g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
+     g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
+@@ -2900,10 +3140,26 @@
      }
      // Also without a device: one can come later (plugged in, chosen in the menu). Until then the pipe drops what it cannot hold.
      if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
@@ -1821,7 +1870,7 @@
      SDL_ShowCursor(SDL_DISABLE);  // no pointer over the game (the title bar and the window's edge still show it)
      g_notice_text = kStartNotice;
      std::fprintf(stderr, "[menu] the quick menu: F1%s on the keyboard, hold Select then press Start (or Guide) on a controller\n",
-@@ -3020,6 +3260,17 @@
+@@ -3014,6 +3270,17 @@
  }  // namespace
  #endif
 
@@ -1839,7 +1888,26 @@
  int run_window(const std::function<int()> &emulate) {
  #ifdef _WIN32
      // The graphics start compiles the shaders: about 4 s with DXC on the test laptop (7 s without an answer from the window), 37 s with FXC
-@@ -3056,7 +3307,7 @@
+@@ -3021,8 +3288,8 @@
+     // (while_window_answers). The live resolution switch, the same kind of work, gets the same through while_busy (system.hpp). wgpu's
+     // device, queue and pipelines may be made on any thread; the surface is made and set up below (attach_gpu), on this thread as before.
+     // Only on Windows: the other systems keep their path as it was.
+-    while_window_answers([] { ps2::init_graphics(); });
+-    ps2::g_options.while_busy = while_window_answers;
++    graphics_wait([] { ps2::init_graphics(); }, "Preparing the graphics card");
++    ps2::g_options.while_busy = [](const std::function<void()> &work) { graphics_wait(work, "Preparing the new resolution"); };
+ #else
+     ps2::init_graphics();
+ #endif
+@@ -3045,12 +3312,15 @@
+         // Windows marks the window "not responding" and ends the program when it is clicked (ee_live.cpp, while_pumping).
+         ps2::g_options.keep_alive = [] { poll(); };
+         const int result = emulate();
++#ifdef PS2_GPU
++        ps2::gs::gpu::finish_preparation();
++#endif
+         ps2::gs::close_backend();  // before its window and the libraries under it go, as in the branch with threads below
+         finish_audio();
  #ifdef __APPLE__
          destroy_metal_view();
  #endif
@@ -1848,7 +1916,7 @@
      }
      ps2::g_options.on_vblank = [] {
          ra::tick();
-@@ -3064,6 +3315,8 @@
+@@ -3058,6 +3328,8 @@
          ps2::post_present();
          const auto t1 = WaitLog::Clock::now();
          pace();
@@ -1857,7 +1925,7 @@
          hold_for_menu();
          if (ps2::hitch::on()) {  // PS2_HITCH_LOG=<ms>: a frame of the emulation thread that took long, and what it waited for (docs/hitches.md)
              static auto last = WaitLog::Clock::now();
-@@ -3084,6 +3337,7 @@
+@@ -3078,6 +3350,7 @@
              waits().emulation_frame();
          }
      };
@@ -1865,15 +1933,18 @@
      ps2::start_render_thread();
      if (!std::getenv("PS2_NO_VU_THREAD")) {
          ps2::start_vu_thread();
-@@ -3128,6 +3382,7 @@
+@@ -3122,6 +3395,10 @@
          if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
      }
      emulation.join();
 +    ps2::picture_skip::report();
++#ifdef PS2_GPU
++    ps2::gs::gpu::finish_preparation();
++#endif
      ps2::gs::close_backend();
      ps2::flush_memory_card();
      finish_audio();
-@@ -3137,6 +3392,7 @@
+@@ -3131,6 +3408,7 @@
      wheel_force::stop();
      wheel::close();
      if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
@@ -2341,7 +2412,28 @@
  #include "ps2/os.hpp"
  #include "ps2/system.hpp"
  #include "ps2/video.hpp"
-@@ -93,6 +96,7 @@
+@@ -44,6 +47,20 @@
+
+ #include "texel_bounds.hpp"
+ #include "trusted.hpp"
++#include "rest_programs.hpp"
++#include "dxc_cache.hpp"
++#if defined(__APPLE__)
++#include <pthread.h>
++#elif defined(__linux__)
++#include <sys/resource.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++#elif defined(_WIN32)
++extern "C" {
++void *__stdcall GetCurrentThread(void);
++int __stdcall SetThreadPriority(void *, int);
++}
++#endif
+ #include "xxh3.hpp"
+ #include "hwcache.hpp"
+ #include "hwstat.hpp"
+@@ -93,6 +110,7 @@
  WGPUAdapter g_adapter = nullptr;
  #ifdef _WIN32
  bool g_prime_startup_uploads = false;
@@ -2349,7 +2441,7 @@
  #endif
  WGPUSurface g_surface = nullptr;
  WGPUTextureFormat g_surface_format = WGPUTextureFormat_Undefined;
-@@ -138,6 +142,13 @@
+@@ -138,6 +156,13 @@
  bool g_scale_edges = true;  // PS2_SCALE_EDGES=0: upscaled 2D pieces drawn as triangles may read past their texels (EDGE_CLAMP in gs.wgsl)
 
  std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1u) * g_field_words; }
@@ -2363,7 +2455,7 @@
 
  bool g_timestamps = false;
  std::uint32_t g_vendor_id = 0;  // PCI vendor id of the chosen adapter (0x8086 Intel), 0 when unknown
-@@ -610,6 +621,7 @@
+@@ -610,6 +635,7 @@
  struct Batch {
      Shapes &prims = g_shapes;
      std::vector<std::uint32_t> setups;
@@ -2371,7 +2463,7 @@
      std::vector<std::uint32_t> mips;  // kMipWords per setup, the same index as `setups` (make_mip)
      bool any_mip = false;             // a setup of the batch has mipmap words that are not zero: the table goes to the chip
      std::uint32_t setup_serial = 0;  // the cache serial of the setup that is the last one of `setups`; 0: none (see draw)
-@@ -1067,6 +1079,11 @@
+@@ -1067,6 +1093,11 @@
  };
 
  WGPUBuffer g_cache = nullptr;
@@ -2383,7 +2475,7 @@
  std::vector<std::uint32_t> g_cache_copy;
  std::deque<CacheEntry> g_cache_ring;
  std::unordered_multimap<std::uint64_t, CacheEntry *> g_cache_index;
-@@ -1138,8 +1155,13 @@
+@@ -1138,8 +1169,13 @@
      to[words - 1] = 0;
      to[words - 2] = 0;
      std::memcpy(to, bytes, n);
@@ -2399,7 +2491,7 @@
      g_cache_ring.push_back({key, offset, words, n, g_serial, ++g_cache_uids});
      g_cache_uid = g_cache_uids;
      g_cache_index.emplace(key, &g_cache_ring.back());
-@@ -3376,7 +3398,9 @@
+@@ -3376,7 +3412,9 @@
                       setups, g_tex_dump_enabled, g_tex_overrides_enabled, g_tex_pack.size(), b.route);
      }
      const auto ensure_setup_taps = [&] {
@@ -2410,7 +2502,7 @@
              g_setup_taps.assign(setups, 0.0);
              for (std::uint32_t q = 0; q < prims; ++q) {
                  const std::uint32_t *rec = b.prims.data() + q * kPrimWords;
-@@ -3502,6 +3526,9 @@
+@@ -3502,6 +3540,9 @@
      const bool big = prims > kDecodePrims, cache = g_dec_on && !hw::enabled();
      if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
      ++g_dec_batch;
@@ -2420,7 +2512,7 @@
      static const int kKey[] = {12, 13, 14, 15, 16, 17, 20, 22};
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
-@@ -3517,8 +3544,9 @@
+@@ -3517,8 +3558,9 @@
              for (int k : kKey) same = same && a[k] == c[k];
              return same;
          };
@@ -2431,7 +2523,7 @@
              const std::uint32_t *o = b.setups.data() + d.setup * kSetupWords;
              if (!same_key(o, w)) continue;
              // Full decodes (cached or full-height pictures) cover every row; partial picture decodes
-@@ -3847,6 +3875,7 @@
+@@ -3847,6 +3889,7 @@
      exact_reset();
      b.prims.clear();
      b.setups.clear();
@@ -2439,7 +2531,17 @@
      b.mips.clear();
      b.any_mip = false;
      b.has_self_tex = false;
-@@ -4335,6 +4364,177 @@
+@@ -4311,7 +4354,9 @@
+     emit_all();
+ }
+
++std::atomic<unsigned> preparation_errors{0};
+ void on_error(WGPUDevice const *, WGPUErrorType type, WGPUStringView message, void *, void *) {
++    ++preparation_errors;
+     std::fprintf(stderr, "[gpu] error %d: %.*s\n", static_cast<int>(type), static_cast<int>(message.length == WGPU_STRLEN ? std::strlen(message.data) : message.length), message.data);
+ }
+
+@@ -4335,6 +4380,177 @@
      else g_query_pending = false;
  }
 
@@ -2617,7 +2719,7 @@
  namespace post {
  // The calls submit() makes after recording, in the same order (upload_data, the parameter records, finish, submit, the timestamps' map,
  // the poll; then present()'s present and releases).
-@@ -4342,13 +4542,30 @@
+@@ -4342,13 +4558,30 @@
      const auto from = std::chrono::steady_clock::now();
      if (j.blit) wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, j.blit_words, sizeof j.blit_words);
      j.blit = false;
@@ -2649,7 +2751,7 @@
      wgpuCommandBufferRelease(cmd);
      wgpuCommandEncoderRelease(j.enc);
      if (j.measure) {
-@@ -4678,14 +4895,14 @@
+@@ -4678,14 +4911,14 @@
          for (std::uint32_t i = 0; t && i < n; ++i) {
              while (info < g_command_info.size() && g_command_info[info].index < i) ++info;
              std::fprintf(g_profile_out, "%llu %u %s %llu %u %u", static_cast<unsigned long long>(frame_count()), i, kEntryPoints[g_commands[i].pipeline],
@@ -2666,7 +2768,7 @@
                           post::g_blit[1], post::g_blit[4], post::g_blit[7]);  // window size, picture size, blend of two fields, look
          wgpuBufferUnmap(g_profile_read);
      }
-@@ -4726,6 +4943,7 @@
+@@ -4726,6 +4959,7 @@
          return;
      }
      post::drain();  // the last hand-over is submitted (and its picture presented) before anything of this one reaches the queue
@@ -2674,7 +2776,7 @@
      finish_tiles(true);  // the helper's lists go into the arena before it is measured, copied or uploaded
      place_shapes();
      if (g_bench.capturing) bench_capture();
-@@ -4764,7 +4982,7 @@
+@@ -4764,7 +4998,7 @@
              std::uint64_t t[2];
              std::memcpy(t, mapped, sizeof t);
              if (t[1] > t[0]) {
@@ -2683,7 +2785,7 @@
                  ++g_measured;
              }
          }
-@@ -4933,7 +5151,16 @@
+@@ -4933,7 +5167,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
 
@@ -2700,7 +2802,7 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -5901,9 +6128,19 @@
+@@ -5901,9 +6144,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
 
@@ -2722,7 +2824,20 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -5961,6 +6198,7 @@
+@@ -5913,9 +6166,10 @@
+     extras.backends = backends;
+     // Direct3D 12 turns the WGSL into HLSL and compiles that: with Microsoft's DXC (dxcompiler.dll + dxil.dll) or, without it, with the
+     // old FXC that comes with Windows. A non-empty dxc_dll is the full path of dxcompiler.dll (dxil.dll sits beside it).
+-    if (!dxc_dll.empty()) {
++    const std::string compiler = dxc_dll.empty() ? dxc_dll : through_dxc_cache(dxc_dll);  // or our own program, which keeps the finished shaders
++    if (!compiler.empty()) {
+         extras.dx12ShaderCompiler = WGPUDx12Compiler_Dxc;
+-        extras.dxcPath = WGPUStringView{dxc_dll.data(), dxc_dll.size()};
++        extras.dxcPath = WGPUStringView{compiler.data(), compiler.size()};
+     } else {
+         extras.dx12ShaderCompiler = WGPUDx12Compiler_Fxc;
+     }
+@@ -5961,6 +6215,7 @@
      g_vendor_id = 0;
  #ifdef _WIN32
      g_prime_startup_uploads = false;
@@ -2730,7 +2845,7 @@
  #endif
      WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
      if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
-@@ -5969,6 +6207,7 @@
+@@ -5969,6 +6224,7 @@
          g_prime_startup_uploads = (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12) &&
                                    info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
                                    os::env("PS2_GPU_PRIME_UPLOAD") != "0";
@@ -2738,7 +2853,7 @@
  #endif
          g_gl = info.backendType == WGPUBackendType_OpenGL || info.backendType == WGPUBackendType_OpenGLES;
          g_vendor_id = info.vendorID;
-@@ -5980,12 +6219,15 @@
+@@ -5980,12 +6236,15 @@
                                                                               : "other";
          const bool software = info.adapterType == WGPUAdapterType_CPU;
  #ifdef _WIN32
@@ -2756,7 +2871,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6011,10 +6253,22 @@
+@@ -6011,10 +6270,22 @@
      limits.maxBufferSize = supported.maxBufferSize;
      WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
      dd.requiredLimits = &limits;
@@ -2780,7 +2895,90 @@
      dd.requiredFeatures = features;
      dd.uncapturedErrorCallbackInfo.callback = on_error;
      bool device_done = false;
-@@ -6319,10 +6573,11 @@
+@@ -6107,7 +6378,7 @@
+     }
+ };
+
+-static bool compile_pipelines(ScaleSet &set, unsigned scale, bool fail);
++static bool compile_pipelines(ScaleSet &set, unsigned scale, bool fail, const std::atomic<bool> *stop = nullptr);
+
+ static unsigned painter_scale(unsigned value) {
+     if (value == 6 || value == 8) return value;
+@@ -6149,6 +6420,45 @@
+     return ok;
+ }
+
++static void step_back() {
++#if defined(_WIN32)
++    SetThreadPriority(GetCurrentThread(), -1);  // THREAD_PRIORITY_BELOW_NORMAL
++#elif defined(__APPLE__)
++    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
++#elif defined(__linux__)
++    setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 10);
++#endif
++}
++
++// A side build owns only its new programs. No VRAM, active handles or flags
++// change until the window asks for the scale and prepare_scale commits it.
++static RestPrograms background;
++void finish_preparation() { background.finish(); }
++void prepare_rest(bool wait) {
++#ifndef __EMSCRIPTEN__
++    if (g_mode == Mode::off || !g_device) return;
++    static ScaleSet pending;
++    struct Finish { ~Finish() { finish_preparation(); } };
++    static Finish finish;  // stop before pending and scale_cache are destroyed
++    const bool started = background.start([](unsigned scale, const std::atomic<bool> &stop) {
++        static bool first = true;
++        if (first) step_back();
++        first = false;
++        ScaleSet made;
++        const auto errors = preparation_errors.load();
++        if (!compile_pipelines(made, scale, false, &stop) || errors != preparation_errors.load()) return false;
++        exchange_programs(made, pending);
++        return true;
++    }, [](unsigned scale, bool built) {
++        if (built) exchange_programs(pending, scale_cache[scale]);
++        std::fprintf(stderr, built ? "[gpu] prepared %ux programs in the background\n" :
++                                     "[gpu] %ux programs could not be prepared\n", scale);
++    });
++    if (started) std::fprintf(stderr, "[gpu] the other resolutions are prepared in the background\n");
++    if (wait) background.drain();
++#endif
++}
++
+ static void prewarm_scales() {
+ #ifndef __EMSCRIPTEN__
+     if (hw::enabled() || hwcache::g_on || g_bench.configured || !os::env("PS2_GS_SHADER").empty() ||
+@@ -6159,8 +6469,13 @@
+     const bool regular = !automatic && g_scale <= 4 && os::env("PS2_NO_VU_THREAD") != "1" &&
+                          standard == "1" && ultra != "0";
+     const bool high = !automatic && (ultra == "1" || (ultra.empty() && g_scale >= 6));
+-    const bool native = (automatic && g_scale == 2 && os::env("PS2_GPU_PRIME_NATIVE") != "0") ||
+-                        (high && g_scale >= 6);
++    const bool native = automatic && g_scale == 2 && os::env("PS2_GPU_PRIME_NATIVE") != "0";
++    if (!automatic && !g_gl && standard.empty() && ultra != "0" && os::env("PS2_NO_VU_THREAD") != "1") {
++        std::vector<unsigned> rest;
++        for (unsigned scale : {1u, 2u, 3u, 4u})
++            if (scale != g_scale && scale_fits(scale)) rest.push_back(scale);
++        background.plan(std::move(rest));
++    }
+     for (unsigned scale : {1u, 2u, 3u, 4u, 6u, 8u}) {
+         if (!(scale == 1 && native) && !(scale <= 4 ? regular : high)) continue;
+         if (scale == g_scale || scale_invalid[scale] || !scale_fits(scale)) continue;
+@@ -6182,6 +6497,11 @@
+         std::fprintf(stderr, "[scale] %ux exceeds the device or renderer limits\n", scale);
+         return false;
+     }
++    struct Resume {
++        unsigned scale;
++        ~Resume() { background.release(scale); }
++    } resume{scale};
++    if (!background.hold(scale)) background.wait();
+     ScaleSet set;
+     const auto fail = os::env("PS2_TEST_SCALE_FAIL");
+     const std::string prefix = boot ? (scale == 1 ? "native:" : "boot:") : "live:";
+@@ -6319,10 +6639,11 @@
  #endif
      }
  #endif
@@ -2794,7 +2992,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6330,7 +6585,7 @@
+@@ -6330,7 +6651,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -2803,7 +3001,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -6356,6 +6611,12 @@
+@@ -6356,6 +6677,12 @@
          ScaleSet stale;
          exchange_programs(stale, entry);
      }
@@ -2816,7 +3014,69 @@
 
      if (const std::string spec = os::env("PS2_GPU_PROFILE"); !spec.empty()) {
          char path[512] = {};
-@@ -6996,6 +7257,7 @@
+@@ -6475,7 +6802,7 @@
+     return true;
+ }
+
+-static bool compile_pipelines(ScaleSet &set, unsigned wanted, bool fail) {
++static bool compile_pipelines(ScaleSet &set, unsigned wanted, bool fail, const std::atomic<bool> *stop) {
+     // PS2_GS_SHADER=<file>: use this WGSL text instead of the built-in one (shader experiments without a rebuild)
+     std::string shader_text;
+     if (const std::string path = os::env("PS2_GS_SHADER"); !path.empty()) {
+@@ -6530,18 +6857,20 @@
+     const bool has_edges = shader_text.empty() || shader_text.find("override EDGE_CLAMP") != std::string::npos;
+     const bool has_strips = shader_text.empty() || shader_text.find("override STRIPS") != std::string::npos;
+     const bool has_split = shader_text.empty() || shader_text.find("override SPLIT") != std::string::npos;
+-    g_shader_lod_steps = shader_text.empty() || shader_text.find("const T_LOD") != std::string::npos;
+-    if (g_split && !has_split) {  // a shader from a file without SPLIT: whole tiles
+-        std::fprintf(stderr, "[gpu] the shader has no SPLIT, so every tile is drawn by one workgroup\n");
+-        g_split = false;
+-    }
+-    if (g_split) std::fprintf(stderr, "[gpu] split tiles: a workgroup per two rows, lists per tile (%s)\n", g_split_why);
+-    g_upload_blocks = os::env("PS2_GPU_UPLOAD_BLOCKS") != "0" && (shader_text.empty() || shader_text.find("PS2_GPU_UPLOAD_BLOCKS") != std::string::npos);
+-    g_self_tex_shader = shader_text.empty();
+-    if (g_upload_blocks) std::fprintf(stderr, "[gpu] uploads in 8 x 8 squares (PS2_GPU_UPLOAD_BLOCKS=0 turns it off)\n");
+-    if (g_strips && !has_strips) {  // a shader from a file that cannot read lists per strip: back to lists per tile (no list is built yet)
+-        std::fprintf(stderr, "[gpu] the shader has no STRIPS, so the tile lists are kept per tile\n");
+-        g_strips = false;
++    if (!stop) {
++        g_shader_lod_steps = shader_text.empty() || shader_text.find("const T_LOD") != std::string::npos;
++        if (g_split && !has_split) {  // a shader from a file without SPLIT: whole tiles
++            std::fprintf(stderr, "[gpu] the shader has no SPLIT, so every tile is drawn by one workgroup\n");
++            g_split = false;
++        }
++        if (g_split) std::fprintf(stderr, "[gpu] split tiles: a workgroup per two rows, lists per tile (%s)\n", g_split_why);
++        g_upload_blocks = os::env("PS2_GPU_UPLOAD_BLOCKS") != "0" && (shader_text.empty() || shader_text.find("PS2_GPU_UPLOAD_BLOCKS") != std::string::npos);
++        g_self_tex_shader = shader_text.empty();
++        if (g_upload_blocks) std::fprintf(stderr, "[gpu] uploads in 8 x 8 squares (PS2_GPU_UPLOAD_BLOCKS=0 turns it off)\n");
++        if (g_strips && !has_strips) {  // a shader from a file that cannot read lists per strip: back to lists per tile (no list is built yet)
++            std::fprintf(stderr, "[gpu] the shader has no STRIPS, so the tile lists are kept per tile\n");
++            g_strips = false;
++        }
+     }
+     const int scale = static_cast<int>(wanted), tile = g_tile;
+     const std::uint32_t sharp = g_sharp_2d;
+@@ -6574,6 +6903,7 @@
+         set(has_strips, "ROWS", strips ? 2.0 : static_cast<double>(tile));
+         cd.compute.constantCount = count;
+         cd.compute.constants = constants;
++        if (stop && stop->load()) return WGPUComputePipeline{};
+         return wgpuDeviceCreateComputePipeline(g_device, &cd);
+     };
+     // Keep creation on this thread so the error scopes include the mip
+@@ -6591,8 +6921,9 @@
+         return true;
+     }();
+     wgpuShaderModuleRelease(module);
+-    if (good) std::fprintf(stderr, "[gpu] %d shaders compiled in %.0f ms\n", kPipelines,
+-                           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count());
++    if (good) std::fprintf(stderr, "[gpu] %d shaders compiled in %.0f ms at %dx\n", kPipelines,
++                           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count(), scale);
++    if (const auto [kept, compiled] = dxc_cache_count(); kept + compiled) std::fprintf(stderr, "[gpu] Direct3D 12 shaders so far: %u from the disk, %u from the compiler\n", kept, compiled);
+     return good;
+ }
+
+@@ -6996,6 +7327,7 @@
              setup_index = static_cast<std::uint32_t>(setups);
              new_setup = true;
              b.setups.insert(b.setups.end(), setup, setup + kSetupWords);
@@ -2824,7 +3084,7 @@
              b.mips.insert(b.mips.end(), cache.mip, cache.mip + kMipWords);
              if (cache.mip[0]) {
                  b.any_mip = true;
-@@ -7087,6 +7349,7 @@
+@@ -7087,6 +7419,7 @@
      }
      if (g_exact.pending_valid || g_exact.state == 1) [[unlikely]] exact_follow(rec, setup);  // it does nothing else (most shapes: a call saved)
      if (g_live && b.route == 1) [[unlikely]] hw::live_shape(cache.look, setup, rec, fresh_batch);  // the card's checks start now
@@ -2832,7 +3092,7 @@
      b.minx = std::min(b.minx, minx);
      b.miny = std::min(b.miny, miny);
      b.maxx = std::max(b.maxx, maxx);
-@@ -7101,7 +7364,13 @@
+@@ -7101,7 +7434,13 @@
  // out of the per-triangle loop and writes triangle records directly into g_batch.prims. Falls back to
  // per-triangle draw() whenever mipmaps, the centred 1:1 copies of an upscaled picture, a smooth texture above 1x that may lie on pages
  // the GS drew (kUpscaledSource; asked once per strip, for all its pages), fb/z texture overlap, a shared fb/z page, or live/trace modes are active so output is bit-for-bit identical (tests/draw_strip.cpp).
@@ -2847,7 +3107,7 @@
      if (verts < 3 || !draw_mask) return;
      const auto fallback = [&](int start) {
          for (int i = start; i <= verts - 3; ++i)
-@@ -7212,15 +7481,27 @@
+@@ -7212,15 +7551,27 @@
      std::uint32_t zpage_w, zpage_h, zcells = ~0u;
      page_size(b.zpsm, zpage_w, zpage_h);
      const int zpage_x = std::countr_zero(zpage_w), zpage_y = std::countr_zero(zpage_h);
@@ -2882,7 +3142,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -7549,6 +7830,7 @@
+@@ -7549,6 +7900,7 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -2890,7 +3150,7 @@
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      wt::Scope s(wt::kWait);
-@@ -7725,6 +8007,15 @@
+@@ -7725,6 +8077,15 @@
      if (clut.size() >= kClutEntries) wgpuQueueWriteBuffer(g_queue, g_clut, static_cast<std::uint64_t>(g_clut_slot) * kClutEntries * 4, clut.data(), kClutEntries * 4);
      if (g_live) hw::pal_state(from == to && to == 1 && vram.size() == words ? vram.data() : nullptr, vram.size());
      if (g_live) hw::live_state_loaded();  // memory is the truth: the card's pictures are dropped, nothing is written back
@@ -2906,7 +3166,7 @@
      wait_idle();
  }
 
-@@ -7739,6 +8030,15 @@
+@@ -7739,6 +8100,15 @@
      std::fprintf(stderr, "[gpu] %llu submits, dispatches:", static_cast<unsigned long long>(g_submits));
      for (int i = 0; i < kPipelines; ++i) std::fprintf(stderr, " %s %llu", kEntryPoints[i], static_cast<unsigned long long>(g_dispatches[i]));
      std::fprintf(stderr, "\n");
@@ -2922,7 +3182,15 @@
      std::fprintf(stderr, "[gpu] mipmaps: %llu setups (%llu shapes) read levels above 0, %llu setups (%llu shapes) only pick the filter per pixel\n",
                   static_cast<unsigned long long>(g_mip_setups), static_cast<unsigned long long>(g_mip_shapes), static_cast<unsigned long long>(g_filter_setups),
                   static_cast<unsigned long long>(g_filter_shapes));
-@@ -8502,15 +8802,6 @@
+@@ -8340,6 +8710,7 @@
+         g_hitch_now = HitchWork{};
+     }
+     log.picture();
++    if (static unsigned pictures = 0; pictures < 3 && ++pictures == 3) prepare_rest();
+     return true;
+ }
+
+@@ -8502,15 +8873,6 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
@@ -2938,7 +3206,7 @@
  #ifdef __EMSCRIPTEN__
      wgpuInstanceProcessEvents(g_instance);
  #else
-@@ -8537,13 +8828,26 @@
+@@ -8537,13 +8899,26 @@
              }
              if (c.busy && (!oldest || c.order < oldest->order)) oldest = &c;
          }
@@ -2967,7 +3235,7 @@
      // A ready buffer guarantees a slot for this picture. Let the GPU start it
      // while the CPU reads the previous picture, without mapping any buffer twice.
      const auto draw_picture = [&]() {
-@@ -8552,6 +8856,12 @@
+@@ -8552,6 +8927,12 @@
          push_display(src, 0, param);
          submit();
      };
@@ -2980,6 +3248,15 @@
      const bool overlap = newest && g_scale >= 3 && post::enabled();
      if (overlap) draw_picture();
      if (newest) {
+@@ -8649,6 +9030,8 @@
+
+ void suspend() {
+     if (g_mode == Mode::off) return;
++    background.hold(0);
++    background.wait();
+     detach_surface();
+     finish_downloads();
+     wait_idle();
 --- /dev/null
 +++ b/runtime/src/gs/gpu/slow_uploads.hpp
 @@ -0,0 +1,35 @@
@@ -4050,53 +4327,6 @@
      return failed ? 1 : 0;
  }
 --- /dev/null
-+++ b/tests/frame_clock.cpp
-@@ -0,0 +1,44 @@
-+// The clock used without a sound device keeps the game's speed (no game data, nothing waits: the time is simulated).
-+#include "frame_clock.hpp"
-+#include <cstdio>
-+#include <cstdlib>
-+
-+static int g_failed = 0;
-+static void expect(bool good, const char *what, double value) {
-+    std::printf("%s %s (%.3f)\n", good ? "ok  " : "FAIL", what, value);
-+    g_failed += !good;
-+}
-+
-+// Pictures a second over 6,000 pictures that take `work` ns, when a wait ends up to `early` ns too soon or up to `late` ns too late.
-+static double rate(std::uint64_t work, std::uint64_t early, std::uint64_t late) {
-+    const std::uint64_t period = 1000000000 / 60, start = 5000000000;
-+    std::uint64_t now = start, last = 0, seed = 1;
-+    for (int i = 0; i < 6000; ++i) {
-+        now += work;
-+        if (next_picture_due(last, now, period)) {
-+            seed = seed * 6364136223846793005u + 1442695040888963407u;
-+            const std::uint64_t wake = last - early + (seed >> 33) % (early + late + 1);
-+            if (now < wake) now = wake;
-+        }
-+    }
-+    return 6000e9 / static_cast<double>(now - start);
-+}
-+
-+int main() {
-+    const auto near = [](double a, double b) { return a > b - 0.03 && a < b + 0.03; };
-+    double r = rate(300000, 0, 0);
-+    expect(near(r, 60), "short pictures, exact waits", r);
-+    r = rate(300000, 999999, 0);
-+    expect(near(r, 60), "short pictures, waits that end up to 1 ms early", r);
-+    r = rate(300000, 0, 3000000);
-+    expect(near(r, 60), "short pictures, waits that end up to 3 ms late", r);
-+    r = rate(12000000, 999999, 3000000);
-+    expect(near(r, 60), "long pictures, both", r);
-+    r = rate(25000000, 0, 0);
-+    expect(near(r, 40), "a computer that is too slow is not held back", r);
-+
-+    std::uint64_t last = 1000;
-+    expect(!next_picture_due(last, 1000 + 2 * 500, 500) && last == 2000, "two pictures late: counts again from now", static_cast<double>(last));
-+    expect(next_picture_due(last, 1900, 500) && last == 2500, "ready before the last one was due: still waits", static_cast<double>(last));
-+    return g_failed != 0;
-+}
---- /dev/null
 +++ b/tests/slow_uploads.cpp
 @@ -0,0 +1,50 @@
 +// When does the runtime leave the usual way of uploading? Speeds as measured: 1.2 GB/s in normal play, 2.3 MB/s with the fault.
@@ -4148,42 +4378,6 @@
 +    check("ten hiccups of 20 ms in a row", until(1e5, 10, [](long) { return 0.02; }), 0);
 +    if (!g_failures) std::puts("slow uploads: all checks passed");
 +    return g_failures != 0;
-+}
---- /dev/null
-+++ b/tests/start_sdl.cpp
-@@ -0,0 +1,33 @@
-+// The program starts without a usable sound driver, and still refuses to start without a picture (no game data, no display needed).
-+#define SDL_MAIN_HANDLED
-+#include "start_sdl.hpp"
-+#include <cstdio>
-+
-+static int g_failed = 0;
-+static void expect(bool good, const char *what) {
-+    std::printf("%s %s\n", good ? "ok  " : "FAIL", what);
-+    g_failed += !good;
-+}
-+
-+int main() {
-+    SDL_SetMainReady();
-+    SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
-+    SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
-+    expect(start_sdl() && SDL_WasInit(SDL_INIT_VIDEO) && SDL_WasInit(SDL_INIT_AUDIO) && SDL_WasInit(SDL_INIT_GAMECONTROLLER), "picture, sound and controllers start");
-+    SDL_Quit();
-+
-+    SDL_setenv("SDL_AUDIODRIVER", "no-such-driver", 1);
-+    expect(start_sdl(), "an unknown sound driver does not stop the start");
-+    expect(SDL_WasInit(SDL_INIT_VIDEO) && SDL_WasInit(SDL_INIT_GAMECONTROLLER) && !SDL_WasInit(SDL_INIT_AUDIO), "picture and controllers work without it");
-+    SDL_AudioSpec want{}, have{};
-+    want.freq = 48000, want.format = AUDIO_S16SYS, want.channels = 2, want.samples = 1024;
-+    want.callback = [](void *, Uint8 *, int) {};
-+    expect(SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0) == 0, "then no sound device opens, which the window already handles");
-+    SDL_Quit();
-+
-+    SDL_setenv("SDL_VIDEODRIVER", "no-such-driver", 1);
-+    SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
-+    expect(!start_sdl(), "an unknown picture driver is still an error");
-+    SDL_Quit();
-+    return g_failed != 0;
 +}
 --- a/tests/test_vu_round.cpp
 +++ b/tests/test_vu_round.cpp
@@ -4381,6 +4575,16 @@
  void image_begin(const State &s);
  void image_data(const std::uint8_t *data, std::size_t bytes);
  void local_copy(const State &s);
+@@ -75,6 +83,9 @@
+ bool suspended();
+ bool resume(std::uint32_t scale);
+ bool present(const DisplaySource &src);
++// Start after the third picture. Join before leaving the window.
++void prepare_rest(bool wait = false);
++void finish_preparation();
+ std::uint32_t scale();
+ void set_scale(std::uint32_t s);
+ double busy_ms();
 --- a/runtime/src/gs/gs.hpp
 +++ b/runtime/src/gs/gs.hpp
 @@ -68,6 +68,25 @@
@@ -5002,3 +5206,649 @@
 +};
 +
 +}  // namespace start_hint
+--- /dev/null
++++ b/runtime/src/gs/gpu/dxc_cache.cpp
+@@ -0,0 +1,221 @@
++#include "dxc_cache.hpp"
++
++#ifndef _WIN32
++namespace ps2::gs::gpu {
++std::string through_dxc_cache(const std::string &dxc_dll) { return dxc_dll; }
++DxcCacheCount dxc_cache_count() { return {}; }
++}  // namespace ps2::gs::gpu
++#else
++
++#include "ps2/os.hpp"
++#include "shader_store.hpp"
++
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <unknwn.h>
++
++#include <cstdio>
++#include <memory>
++
++namespace {
++
++using ps2::gs::gpu::ShaderStore;
++
++// The part of dxcapi.h (DirectXShaderCompiler) that wgpu 29 calls, written down again: the header is not in every Windows toolchain.
++constexpr GUID kCompilerClass = {0x73e22d93, 0xe6ce, 0x47f3, {0xb5, 0xbf, 0xf0, 0x66, 0x4f, 0x39, 0xc1, 0xb0}};
++constexpr GUID kCompiler3 = {0x228B4687, 0x5A6A, 0x4730, {0x90, 0x0C, 0x97, 0x02, 0xB2, 0x20, 0x3F, 0x54}};
++constexpr GUID kResult = {0x58346CDA, 0xDDE7, 0x4497, {0x94, 0x61, 0x6F, 0x87, 0xAF, 0x5E, 0x06, 0x59}};
++constexpr GUID kOperationResult = {0xCEDB484A, 0xD4E9, 0x445A, {0xB9, 0x91, 0xCA, 0x21, 0xCA, 0x15, 0x7D, 0xC2}};
++constexpr GUID kBlob = {0x8BA5FB08, 0x5195, 0x40e2, {0xAC, 0x58, 0x0D, 0x98, 0x9C, 0x3A, 0x01, 0x02}};
++constexpr GUID kBlobEncoding = {0x7241d424, 0x2646, 0x4191, {0x97, 0xc0, 0x98, 0xe9, 0x6e, 0x42, 0xfc, 0x68}};
++constexpr GUID kBlobUtf8 = {0x3DA636C9, 0xBA71, 0x4024, {0xA3, 0x01, 0x30, 0xCB, 0xF1, 0x25, 0x30, 0x5B}};
++constexpr GUID kUnknown = {0, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
++constexpr UINT32 kObject = 1, kErrors = 2;  // DXC_OUT_KIND
++
++struct Buffer {
++    const void *text;
++    SIZE_T size;
++    UINT encoding;
++};
++struct Blob : IUnknown {
++    virtual void *STDMETHODCALLTYPE GetBufferPointer() = 0;
++    virtual SIZE_T STDMETHODCALLTYPE GetBufferSize() = 0;
++};
++struct BlobUtf8 : Blob {
++    virtual HRESULT STDMETHODCALLTYPE GetEncoding(BOOL *known, UINT32 *page) = 0;
++    virtual const char *STDMETHODCALLTYPE GetStringPointer() = 0;
++    virtual SIZE_T STDMETHODCALLTYPE GetStringLength() = 0;
++};
++struct Result : IUnknown {
++    virtual HRESULT STDMETHODCALLTYPE GetStatus(HRESULT *status) = 0;
++    virtual HRESULT STDMETHODCALLTYPE GetResult(Blob **out) = 0;
++    virtual HRESULT STDMETHODCALLTYPE GetErrorBuffer(Blob **out) = 0;
++    virtual BOOL STDMETHODCALLTYPE HasOutput(UINT32 kind) = 0;
++    virtual HRESULT STDMETHODCALLTYPE GetOutput(UINT32 kind, REFIID iid, void **out, IUnknown **name) = 0;
++    virtual UINT32 STDMETHODCALLTYPE GetNumOutputs() = 0;
++    virtual UINT32 STDMETHODCALLTYPE GetOutputByIndex(UINT32 index) = 0;
++    virtual UINT32 STDMETHODCALLTYPE PrimaryOutput() = 0;
++};
++struct Compiler3 : IUnknown {
++    virtual HRESULT STDMETHODCALLTYPE Compile(const Buffer *source, const wchar_t **arguments, UINT32 count, IUnknown *includes, REFIID iid, void **out) = 0;
++    virtual HRESULT STDMETHODCALLTYPE Disassemble(const Buffer *object, REFIID iid, void **out) = 0;
++};
++
++template <class Base>
++struct Counted : Base {
++    std::atomic<ULONG> uses{1};
++    virtual bool is(REFIID iid) = 0;
++    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override {
++        if (!out) return E_POINTER;
++        *out = nullptr;
++        if (!IsEqualGUID(iid, kUnknown) && !is(iid)) return E_NOINTERFACE;
++        *out = this;
++        ++uses;
++        return S_OK;
++    }
++    ULONG STDMETHODCALLTYPE AddRef() override { return ++uses; }
++    ULONG STDMETHODCALLTYPE Release() override {
++        const ULONG left = --uses;
++        if (!left) destroy();
++        return left;
++    }
++    virtual void destroy() = 0;  // no virtual destructor: it would sit in the table of functions, whose order is fixed
++};
++
++struct KeptBlob final : Counted<BlobUtf8> {
++    std::string data;
++    bool text;
++    KeptBlob(std::string d, bool t) : data(std::move(d)), text(t) {}
++    bool is(REFIID iid) override { return IsEqualGUID(iid, kBlob) || (text && (IsEqualGUID(iid, kBlobEncoding) || IsEqualGUID(iid, kBlobUtf8))); }
++    void destroy() override { delete this; }
++    void *STDMETHODCALLTYPE GetBufferPointer() override { return data.data(); }
++    SIZE_T STDMETHODCALLTYPE GetBufferSize() override { return data.size() + (text ? 1 : 0); }
++    HRESULT STDMETHODCALLTYPE GetEncoding(BOOL *known, UINT32 *page) override {
++        *known = text;
++        *page = text ? CP_UTF8 : 0;
++        return S_OK;
++    }
++    const char *STDMETHODCALLTYPE GetStringPointer() override { return data.c_str(); }
++    SIZE_T STDMETHODCALLTYPE GetStringLength() override { return data.size(); }
++};
++
++struct KeptResult final : Counted<Result> {
++    KeptBlob *object, *errors = new KeptBlob({}, true);
++    explicit KeptResult(std::string shader) : object(new KeptBlob(std::move(shader), false)) {}
++    bool is(REFIID iid) override { return IsEqualGUID(iid, kResult) || IsEqualGUID(iid, kOperationResult); }
++    void destroy() override {
++        object->Release();
++        errors->Release();
++        delete this;
++    }
++    HRESULT STDMETHODCALLTYPE GetStatus(HRESULT *status) override { return *status = S_OK, S_OK; }
++    HRESULT STDMETHODCALLTYPE GetResult(Blob **out) override { return object->AddRef(), *out = object, S_OK; }
++    HRESULT STDMETHODCALLTYPE GetErrorBuffer(Blob **out) override { return errors->AddRef(), *out = errors, S_OK; }
++    BOOL STDMETHODCALLTYPE HasOutput(UINT32 kind) override { return kind == kObject || kind == kErrors; }
++    HRESULT STDMETHODCALLTYPE GetOutput(UINT32 kind, REFIID iid, void **out, IUnknown **name) override {
++        if (name) *name = nullptr;
++        if (!HasOutput(kind)) return E_INVALIDARG;
++        return (kind == kObject ? object : errors)->QueryInterface(iid, out);
++    }
++    UINT32 STDMETHODCALLTYPE GetNumOutputs() override { return 2; }
++    UINT32 STDMETHODCALLTYPE GetOutputByIndex(UINT32 index) override { return index == 0 ? kObject : index == 1 ? kErrors : 0; }
++    UINT32 STDMETHODCALLTYPE PrimaryOutput() override { return kObject; }
++};
++
++using Create = HRESULT(STDMETHODCALLTYPE *)(REFCLSID, REFIID, void **);
++Create g_create = nullptr;        // Microsoft's own
++ShaderStore *g_store = nullptr;   // never destroyed: threads may still compile when the program ends
++std::string g_compiler;           // which compiler this is: size and date of its two files
++std::atomic<unsigned> g_kept{0}, g_compiled{0};
++
++struct KeepingCompiler final : Counted<Compiler3> {
++    Compiler3 *real;
++    explicit KeepingCompiler(Compiler3 *r) : real(r) {}
++    bool is(REFIID iid) override { return IsEqualGUID(iid, kCompiler3); }
++    void destroy() override {
++        real->Release();
++        delete this;
++    }
++    // Anything else the compiler can do (its version) it is asked for itself.
++    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override {
++        return out && (IsEqualGUID(iid, kUnknown) || is(iid)) ? Counted::QueryInterface(iid, out) : real->QueryInterface(iid, out);
++    }
++    HRESULT STDMETHODCALLTYPE Compile(const Buffer *source, const wchar_t **arguments, UINT32 count, IUnknown *includes, REFIID iid, void **out) override {
++        if (!source || !source->text || !out || includes || !IsEqualGUID(iid, kResult)) return real->Compile(source, arguments, count, includes, iid, out);
++        std::vector<std::string_view> parts = {g_compiler, {reinterpret_cast<const char *>(&source->encoding), sizeof source->encoding}, {static_cast<const char *>(source->text), source->size}};
++        for (UINT32 i = 0; i < count; ++i) parts.push_back({reinterpret_cast<const char *>(arguments[i]), wcslen(arguments[i]) * sizeof(wchar_t)});
++        const ShaderStore::Key key = ShaderStore::key(parts);
++        if (std::string shader; g_store->load(key, shader)) {
++            ++g_kept;
++            *out = static_cast<Result *>(new KeptResult(std::move(shader)));
++            return S_OK;
++        }
++        ++g_compiled;
++        const HRESULT done = real->Compile(source, arguments, count, includes, iid, out);
++        if (FAILED(done) || !*out) return done;
++        // Only a result without any message is kept: with one, the caller has to see it.
++        auto *result = static_cast<Result *>(*out);
++        HRESULT status = E_FAIL;
++        BlobUtf8 *errors = nullptr;
++        Blob *object = nullptr;
++        if (SUCCEEDED(result->GetStatus(&status)) && SUCCEEDED(status) && SUCCEEDED(result->GetOutput(kErrors, kBlobUtf8, reinterpret_cast<void **>(&errors), nullptr)) && errors &&
++            !errors->GetStringLength() && SUCCEEDED(result->GetOutput(kObject, kBlob, reinterpret_cast<void **>(&object), nullptr)) && object)
++            g_store->save(key, {static_cast<const char *>(object->GetBufferPointer()), object->GetBufferSize()});
++        if (errors) errors->Release();
++        if (object) object->Release();
++        return done;
++    }
++    HRESULT STDMETHODCALLTYPE Disassemble(const Buffer *object, REFIID iid, void **out) override { return real->Disassemble(object, iid, out); }
++};
++
++}  // namespace
++
++// What wgpu finds when it takes this program for dxcompiler.dll.
++extern "C" __declspec(dllexport) HRESULT STDMETHODCALLTYPE DxcCreateInstance(REFCLSID type, REFIID iid, void **out) {
++    if (!g_create) return E_FAIL;
++    const HRESULT made = g_create(type, iid, out);
++    if (SUCCEEDED(made) && *out && IsEqualGUID(type, kCompilerClass) && IsEqualGUID(iid, kCompiler3)) *out = static_cast<Compiler3 *>(new KeepingCompiler(static_cast<Compiler3 *>(*out)));
++    return made;
++}
++
++namespace ps2::gs::gpu {
++
++std::string through_dxc_cache(const std::string &dxc_dll) {
++    const std::string want = os::env("PS2_SHADER_CACHE");
++    if (dxc_dll.empty() || want == "0") return dxc_dll;
++    static const std::string way = [&]() -> std::string {
++        const std::filesystem::path dll = os::path(dxc_dll), folder = want.empty() ? dll.parent_path() / "shaders-dx12" : os::path(want);
++        std::error_code error;
++        std::filesystem::create_directories(folder, error);
++        if (!std::filesystem::is_directory(folder, error)) return dxc_dll;
++        for (const auto &file : {dll, dll.parent_path() / "dxil.dll"}) {
++            const auto size = std::filesystem::file_size(file, error);
++            if (error) return dxc_dll;
++            const auto date = std::filesystem::last_write_time(file, error).time_since_epoch().count();
++            if (error) return dxc_dll;
++            g_compiler += std::to_string(size) + " " + std::to_string(static_cast<long long>(date)) + "\n";
++        }
++        wchar_t self[1024] = {};
++        const DWORD length = GetModuleFileNameW(nullptr, self, 1024);
++        if (!length || length >= 1024) return dxc_dll;
++        // wgpu will load this program by its path. That must give the running one, not a second copy of the file.
++        const HMODULE me = LoadLibraryExW(self, nullptr, 0);
++        const bool usable = me && me == GetModuleHandleW(nullptr) && reinterpret_cast<void *>(GetProcAddress(me, "DxcCreateInstance")) == reinterpret_cast<void *>(&DxcCreateInstance);
++        if (me) FreeLibrary(me);
++        const HMODULE real = usable ? LoadLibraryExW(dll.c_str(), nullptr, 0) : nullptr;
++        const auto create = real ? reinterpret_cast<Create>(reinterpret_cast<void *>(GetProcAddress(real, "DxcCreateInstance"))) : nullptr;
++        if (!create) return dxc_dll;
++        g_store = new ShaderStore(folder);
++        g_create = create;
++        return os::utf8(std::filesystem::path(self));
++    }();
++    std::fprintf(stderr, g_create ? "[gpu] finished Direct3D 12 shaders are kept on disk (PS2_SHADER_CACHE=0 turns it off)\n" : "[gpu] Direct3D 12 shaders cannot be kept on disk here\n");
++    return way;
++}
++
++DxcCacheCount dxc_cache_count() { return {g_kept.load(), g_compiled.load()}; }
++
++}  // namespace ps2::gs::gpu
++#endif
+--- /dev/null
++++ b/runtime/src/gs/gpu/dxc_cache.hpp
+@@ -0,0 +1,16 @@
++#pragma once
++
++#include <string>
++
++namespace ps2::gs::gpu {
++
++// Direct3D 12 on Windows: keeps what Microsoft's shader compiler (DXC) makes, so that only the first start waits for it. wgpu loads the
++// compiler from a path we give it and asks it for DxcCreateInstance. Our program has a function of that name too, so it can stand in
++// between. Returns the path to give to wgpu: this program, or `dxc_dll` itself when that way is not open (then nothing is kept).
++// PS2_SHADER_CACHE=0 turns it off, any other value is the folder; otherwise "shaders-dx12" beside dxcompiler.dll.
++std::string through_dxc_cache(const std::string &dxc_dll);
++// How many shaders came from the disk and how many from the compiler, for the log.
++struct DxcCacheCount { unsigned kept, compiled; };
++DxcCacheCount dxc_cache_count();
++
++}  // namespace ps2::gs::gpu
+--- /dev/null
++++ b/runtime/src/gs/gpu/rest_programs.hpp
+@@ -0,0 +1,97 @@
++#pragma once
++
++#include <algorithm>
++#include <atomic>
++#include <condition_variable>
++#include <functional>
++#include <mutex>
++#include <thread>
++#include <vector>
++
++namespace ps2::gs::gpu {
++
++// The graphics programs of the resolutions that are not in use, built one after the other in a thread while the game already runs. A switch
++// to one of them holds the thread first: what it is building is either waited for (the wanted one) or left and built again later.
++// Never destroyed while its thread runs: gpu.cpp keeps the only one for the life of the program.
++class RestPrograms {
++public:
++    using Build = std::function<bool(unsigned scale, const std::atomic<bool> &stop)>;  // in the thread; false: not finished or not possible
++    using Keep = std::function<void(unsigned scale, bool built)>;                      // in the thread too, but never during a hold
++
++    ~RestPrograms() { finish(); }
++    // Called on the window thread before the graphics device can go away.
++    void finish() {
++        {
++            std::lock_guard<std::mutex> lock(lock_);
++            stop_.store(true);
++            plan_.clear();
++            held_ = false;
++            changed_.notify_all();
++        }
++        if (worker_.joinable()) worker_.join();
++    }
++    void plan(std::vector<unsigned> scales) {
++        std::lock_guard<std::mutex> lock(lock_);
++        plan_ = std::move(scales);
++    }
++    // Starts the thread once, if anything is planned.
++    bool start(Build build, Keep keep) {
++        std::lock_guard<std::mutex> lock(lock_);
++        if (started_ || plan_.empty()) return false;
++        started_ = true;
++        worker_ = std::thread([this, build = std::move(build), keep = std::move(keep)] { run(build, keep); });
++        return true;
++    }
++    // Nothing new is begun until release(). True: nothing is being built either, so wait() returns at once.
++    bool hold(unsigned wanted) {
++        std::lock_guard<std::mutex> lock(lock_);
++        held_ = true;
++        if (building_ && building_ != wanted) stop_.store(true);
++        return !building_;
++    }
++    void drain() {
++        std::unique_lock<std::mutex> lock(lock_);
++        changed_.wait(lock, [&] { return !started_ || (plan_.empty() && !building_); });
++    }
++    void wait() {
++        std::unique_lock<std::mutex> lock(lock_);
++        changed_.wait(lock, [&] { return !building_; });
++    }
++    // `done` is in use now, or could not be built: it is no longer planned.
++    void release(unsigned done) {
++        std::lock_guard<std::mutex> lock(lock_);
++        held_ = false;
++        stop_.store(false);
++        plan_.erase(std::remove(plan_.begin(), plan_.end(), done), plan_.end());
++        changed_.notify_all();
++    }
++
++private:
++    void run(const Build &build, const Keep &keep) {
++        std::unique_lock<std::mutex> lock(lock_);
++        for (;;) {
++            changed_.wait(lock, [&] { return !held_; });
++            if (plan_.empty()) return;
++            const unsigned scale = building_ = plan_.front();
++            lock.unlock();
++            const bool built = build(scale, stop_);
++            lock.lock();
++            if (built || !stop_.load()) {  // else it was left for a switch, and its turn comes again
++                keep(scale, built);
++                plan_.erase(std::remove(plan_.begin(), plan_.end(), scale), plan_.end());
++            }
++            building_ = 0;
++            changed_.notify_all();
++        }
++    }
++
++    std::thread worker_;
++    std::mutex lock_;
++    std::condition_variable changed_;
++    std::vector<unsigned> plan_;
++    unsigned building_ = 0;
++    bool held_ = false, started_ = false;
++    std::atomic<bool> stop_{false};
++};
++
++}  // namespace ps2::gs::gpu
+--- /dev/null
++++ b/runtime/src/gs/gpu/shader_store.hpp
+@@ -0,0 +1,128 @@
++#pragma once
++
++// Finished shaders on disk, one file for each. The name of the file is the SHA-256 of everything the result depends on (compiler, options,
++// source text). A file that is damaged, cut short or not ours is not used; the shader is compiled again and the file written anew.
++
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <cstdint>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace ps2::gs::gpu {
++
++// FIPS 180-4
++inline std::array<std::uint8_t, 32> sha256(std::string_view text) {
++    static constexpr std::uint32_t k[64] = {
++        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
++        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
++        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
++        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
++    std::uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
++    const auto turn = [](std::uint32_t v, int n) { return v >> n | v << (32 - n); };
++    const auto block = [&](const std::uint8_t *p) {
++        std::uint32_t w[64], v[8];
++        for (int i = 0; i < 16; ++i) w[i] = std::uint32_t(p[i * 4]) << 24 | std::uint32_t(p[i * 4 + 1]) << 16 | std::uint32_t(p[i * 4 + 2]) << 8 | p[i * 4 + 3];
++        for (int i = 16; i < 64; ++i)
++            w[i] = w[i - 16] + (turn(w[i - 15], 7) ^ turn(w[i - 15], 18) ^ w[i - 15] >> 3) + w[i - 7] + (turn(w[i - 2], 17) ^ turn(w[i - 2], 19) ^ w[i - 2] >> 10);
++        std::memcpy(v, h, sizeof v);
++        for (int i = 0; i < 64; ++i) {
++            const std::uint32_t a = v[7] + (turn(v[4], 6) ^ turn(v[4], 11) ^ turn(v[4], 25)) + ((v[4] & v[5]) ^ (~v[4] & v[6])) + k[i] + w[i];
++            const std::uint32_t b = (turn(v[0], 2) ^ turn(v[0], 13) ^ turn(v[0], 22)) + ((v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]));
++            for (int j = 7; j > 0; --j) v[j] = v[j - 1];
++            v[4] += a;
++            v[0] = a + b;
++        }
++        for (int i = 0; i < 8; ++i) h[i] += v[i];
++    };
++    const auto *data = reinterpret_cast<const std::uint8_t *>(text.data());
++    std::size_t left = text.size();
++    for (; left >= 64; left -= 64, data += 64) block(data);
++    std::uint8_t end[128] = {};
++    if (left) std::memcpy(end, data, left);
++    end[left] = 0x80;
++    const std::size_t size = left < 56 ? 64 : 128;
++    const std::uint64_t bits = std::uint64_t(text.size()) * 8;
++    for (int i = 0; i < 8; ++i) end[size - 1 - i] = static_cast<std::uint8_t>(bits >> (8 * i));
++    block(end);
++    if (size == 128) block(end + 64);
++    std::array<std::uint8_t, 32> out;
++    for (int i = 0; i < 32; ++i) out[i] = static_cast<std::uint8_t>(h[i / 4] >> (24 - 8 * (i % 4)));
++    return out;
++}
++
++class ShaderStore {
++public:
++    using Key = std::array<std::uint8_t, 32>;
++
++    explicit ShaderStore(std::filesystem::path folder) : folder_(std::move(folder)) {}
++
++    // Each part goes in with its length, so that moving text from one part to the next makes another key.
++    static Key key(const std::vector<std::string_view> &parts) {
++        std::string all;
++        for (const std::string_view part : parts) {
++            const std::uint64_t size = part.size();
++            all.append(reinterpret_cast<const char *>(&size), sizeof size).append(part);
++        }
++        return sha256(all);
++    }
++    std::filesystem::path file(const Key &key) const {
++        std::string name;
++        for (const std::uint8_t b : key) name += "0123456789abcdef"[b >> 4], name += "0123456789abcdef"[b & 15];
++        return folder_ / (name + ".shader");
++    }
++    bool load(const Key &key, std::string &shader) const {
++        std::error_code error;
++        const std::filesystem::path from = file(key);
++        const auto size = std::filesystem::file_size(from, error);
++        if (error || size <= sizeof(Head) || size > kMost) return false;
++        std::ifstream in(from, std::ios::binary);
++        Head head;
++        if (!in.read(reinterpret_cast<char *>(&head), sizeof head) || std::memcmp(head.magic, kMagic, sizeof head.magic) != 0 || head.key != key || head.size != size - sizeof head) return false;
++        std::string data(static_cast<std::size_t>(head.size), '\0');
++        if (!in.read(data.data(), static_cast<std::streamsize>(data.size())) || sha256(data) != head.sum) return false;
++        shader = std::move(data);
++        return true;
++    }
++    // Written under another name first: a program that ends in the middle, or a second one beside it, leaves no half file under the real one.
++    bool save(const Key &key, std::string_view shader) const {
++        if (shader.empty() || shader.size() > kMost - sizeof(Head)) return false;
++        static std::atomic<unsigned> count{0};
++        std::error_code error;
++        std::filesystem::path to = file(key), part = to;
++        part += "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "." + std::to_string(count++) + ".part";
++        Head head;
++        std::memcpy(head.magic, kMagic, sizeof head.magic);
++        head.key = key;
++        head.sum = sha256(shader);
++        head.size = shader.size();
++        {
++            std::ofstream out(part, std::ios::binary | std::ios::trunc);
++            out.write(reinterpret_cast<const char *>(&head), sizeof head).write(shader.data(), static_cast<std::streamsize>(shader.size()));
++            out.close();
++            if (!out) error = std::make_error_code(std::errc::io_error);
++        }
++        if (!error) std::filesystem::rename(part, to, error);
++        if (!error) return true;
++        std::error_code ignored;
++        std::filesystem::remove(part, ignored);
++        return false;
++    }
++
++private:
++    static constexpr char kMagic[8] = {'P', 'S', '2', 'S', 'H', 'D', 'R', '1'};
++    static constexpr std::uint64_t kMost = 64u << 20;
++    struct Head {
++        char magic[8];
++        Key key, sum;
++        std::uint64_t size;
++    };
++    std::filesystem::path folder_;
++};
++
++}  // namespace ps2::gs::gpu
+--- a/tests/scale_transition.cpp
++++ b/tests/scale_transition.cpp
+@@ -17,6 +17,7 @@
+     const unsigned expected_start = test == "fallback" || fault.starts_with("boot:") ? 1u :
+                                     start == "8" ? 8u : start == "6" ? 6u : 2u;
+     if (initial != expected_start) return 1;
++    if (test == "background") gpu::prepare_rest(true);
+     std::mt19937 rnd(586);
+     std::vector<std::uint32_t> vram(kMemorySize / 4 * initial * initial), clut(512), raw(kMemorySize / 4);
+     for (auto &v : clut) v = rnd();
+@@ -93,5 +94,6 @@
+         }
+     }
+     gpu::wait_idle();
++    gpu::finish_preparation();
+     std::printf("PASS scale transitions, VRAM, CLUT, old depth ticket, SDL ring, fault=%s\n", fault.c_str());
+ }
+--- /dev/null
++++ b/tests/shader_store.cpp
+@@ -0,0 +1,152 @@
++// Finished shaders on disk (runtime/src/gs/gpu/shader_store.hpp), and on Windows the way through Microsoft's compiler (dxc_cache.cpp):
++// cmake --build build --target ps2shaderstoretest, then ps2shaderstoretest [folder with dxcompiler.dll and dxil.dll, Windows only]
++#include "../runtime/src/gs/gpu/shader_store.hpp"
++#ifdef _WIN32
++#include "../runtime/src/gs/gpu/dxc_cache.hpp"
++#include "ps2/os.hpp"
++#include <windows.h>
++#include <unknwn.h>
++#endif
++
++#include <cstdio>
++
++using ps2::gs::gpu::ShaderStore;
++namespace fs = std::filesystem;
++
++static int g_bad = 0, g_all = 0;
++static void check(bool right, const char *what) {
++    ++g_all;
++    if (!right) ++g_bad, std::printf("FAIL %s\n", what);
++}
++static std::string hex(std::string_view text) {
++    std::string out;
++    for (const auto b : ps2::gs::gpu::sha256(text)) out += "0123456789abcdef"[b >> 4], out += "0123456789abcdef"[b & 15];
++    return out;
++}
++static std::string read(const fs::path &p) {
++    std::ifstream in(p, std::ios::binary);
++    return {std::istreambuf_iterator<char>(in), {}};
++}
++static void write(const fs::path &p, const std::string &text) { std::ofstream(p, std::ios::binary | std::ios::trunc) << text; }
++
++static void test_store(const fs::path &folder) {
++    check(hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "SHA-256 of nothing");
++    check(hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 of abc");
++    check(hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", "SHA-256 over two blocks");
++    check(hex(std::string(1000000, 'a')) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0", "SHA-256 of a million a");
++    const ShaderStore store(folder);
++    const auto key = ShaderStore::key({"compiler 1", "-E main", "source"});
++    check(key != ShaderStore::key({"compiler 2", "-E main", "source"}), "another compiler, another key");
++    check(key != ShaderStore::key({"compiler 1", "-E blob", "source"}), "another option, another key");
++    check(key != ShaderStore::key({"compiler 1", "-E main", "sourcf"}), "another source, another key");
++    check(key != ShaderStore::key({"compiler 1", "-E mains", "ource"}), "text moved from one part to the next, another key");
++    std::string got, shader("DXBC\0\n\r\xff shader", 15);
++    check(!store.load(key, got), "nothing there at first");
++    check(store.save(key, shader) && store.load(key, got) && got == shader, "kept and read again");
++    const std::string whole = read(store.file(key));
++    bool refused = true;
++    for (std::size_t i = 0; i < whole.size(); ++i) {
++        std::string bad = whole;
++        bad[i] = static_cast<char>(bad[i] ^ 1);
++        write(store.file(key), bad);
++        refused = refused && !store.load(key, got);
++    }
++    check(refused, "one wrong bit in any byte of the file: not used");
++    for (const std::size_t size : {std::size_t(0), std::size_t(5), whole.size() / 2, whole.size() - 1}) {
++        write(store.file(key), whole.substr(0, size));
++        refused = refused && !store.load(key, got);
++    }
++    check(refused, "cut short: not used");
++    write(store.file(key), whole + "x");
++    check(!store.load(key, got), "too long: not used");
++    write(store.file(key), "MZ something else entirely, longer than the head of our files, so that only its contents give it away. " + std::string(200, '.'));
++    check(!store.load(key, got), "a foreign file: not used");
++    const auto other = ShaderStore::key({"other"});
++    write(store.file(other), whole);
++    check(!store.load(other, got), "the file of another shader under this name: not used");
++    check(store.save(key, shader) && store.load(key, got) && got == shader, "written anew after that");
++    check(!store.save(key, ""), "an empty shader is not kept");
++    check(!ShaderStore(folder / "missing").save(key, shader), "a folder that is not there: no error, just not kept");
++    int parts = 0;
++    for (const auto &f : fs::directory_iterator(folder)) parts += f.path().extension() == ".part";
++    check(!parts, "no half files left behind");
++}
++
++#ifdef _WIN32
++// The calls of wgpu 29 (wgpu-hal, dx12/shader_compilation.rs), by their place in the tables of functions.
++template <class R, class... A>
++static R call(void *object, int place, A... a) {
++    return reinterpret_cast<R(STDMETHODCALLTYPE *)(void *, A...)>((*reinterpret_cast<void ***>(object))[place])(object, a...);
++}
++static const GUID kClass = {0x73e22d93, 0xe6ce, 0x47f3, {0xb5, 0xbf, 0xf0, 0x66, 0x4f, 0x39, 0xc1, 0xb0}}, kCompiler3 = {0x228B4687, 0x5A6A, 0x4730, {0x90, 0x0C, 0x97, 0x02, 0xB2, 0x20, 0x3F, 0x54}},
++                  kVersion = {0xb04f5b50, 0x2059, 0x4f12, {0xa8, 0xff, 0xa1, 0xe0, 0xcd, 0xe1, 0xcc, 0x7e}}, kResult = {0x58346CDA, 0xDDE7, 0x4497, {0x94, 0x61, 0x6F, 0x87, 0xAF, 0x5E, 0x06, 0x59}},
++                  kBlob = {0x8BA5FB08, 0x5195, 0x40e2, {0xAC, 0x58, 0x0D, 0x98, 0x9C, 0x3A, 0x01, 0x02}}, kUtf8 = {0x3DA636C9, 0xBA71, 0x4024, {0xA3, 0x01, 0x30, 0xCB, 0xF1, 0x25, 0x30, 0x5B}};
++struct Buffer { const void *text; SIZE_T size; UINT encoding; };
++
++static std::string compile(void *compiler, const std::string &source, const wchar_t *entry, std::string *message = nullptr) {
++    const wchar_t *arguments[] = {L"-E", entry, L"-T", L"cs_6_0", L"-HV", L"2018", L"-no-warnings", L"-Ges"};
++    const Buffer buffer{source.data(), source.size(), CP_UTF8};
++    void *result = nullptr, *errors = nullptr, *object = nullptr;
++    std::string shader;
++    if (FAILED((call<HRESULT, const Buffer *, const wchar_t **, UINT32, void *, const GUID *, void **>(compiler, 3, &buffer, arguments, 8, nullptr, &kResult, &result))) || !result) return "no result";
++    call<HRESULT, UINT32, const GUID *, void **, void **>(result, 7, 2, &kUtf8, &errors, nullptr);
++    if (errors && message) message->assign(call<const char *>(errors, 6), call<SIZE_T>(errors, 7));
++    call<HRESULT, UINT32, const GUID *, void **, void **>(result, 7, 1, &kBlob, &object, nullptr);
++    call<ULONG>(result, 2);  // wgpu lets go of the result before it uses the shader
++    if (object) shader.assign(static_cast<const char *>(call<void *>(object, 3)), call<SIZE_T>(object, 4)), call<ULONG>(object, 2);
++    if (errors) call<ULONG>(errors, 2);
++    return shader;
++}
++
++static void test_dxc(const fs::path &dll, const fs::path &folder) {
++    using namespace ps2::gs::gpu;
++    _wputenv_s(L"PS2_SHADER_CACHE", folder.c_str());
++    const std::string way = through_dxc_cache(ps2::os::utf8(dll));
++    check(way != ps2::os::utf8(dll), "this program stands in for dxcompiler.dll");
++    const HMODULE module = LoadLibraryExW(ps2::os::path(way).c_str(), nullptr, 0);  // as libloading does it
++    const auto create = module ? reinterpret_cast<HRESULT(STDMETHODCALLTYPE *)(const GUID *, const GUID *, void **)>(reinterpret_cast<void *>(GetProcAddress(module, "DxcCreateInstance"))) : nullptr;
++    void *compiler = nullptr, *version = nullptr;
++    check(create && SUCCEEDED(create(&kClass, &kCompiler3, &compiler)) && compiler, "a compiler comes out of it");
++    if (!compiler) return;
++    UINT32 major = 0, minor = 0;
++    check(SUCCEEDED((call<HRESULT, const GUID *, void **>(compiler, 0, &kVersion, &version))) && version && SUCCEEDED((call<HRESULT, UINT32 *, UINT32 *>(version, 3, &major, &minor))) && major, "it tells its version");
++    std::printf("DXC %u.%u\n", major, minor);
++    if (version) call<ULONG>(version, 2);
++    std::string source = "RWStructuredBuffer<uint> o : register(u0);\n";
++    for (const char *name : {"a", "b"}) source += std::string("[numthreads(8,8,1)] void ") + name + "(uint3 i : SV_DispatchThreadID) { uint x = i.x; [loop] for (uint n = 0; n < i.y; ++n) x = x * 31 + n; o[i.x] = x + " + (name[0] == 'a' ? "1" : "2") + "; }\n";
++    const std::string first = compile(compiler, source, L"a");
++    check(first.size() > 100 && first.compare(0, 4, "DXBC") == 0 && dxc_cache_count().compiled == 1, "the first time it compiles");
++    check(compile(compiler, source, L"a") == first && dxc_cache_count().kept == 1 && dxc_cache_count().compiled == 1, "the second time the same shader comes from the disk");
++    const std::string second = compile(compiler, source, L"b");
++    check(second != first && dxc_cache_count().compiled == 2, "another entry point is another shader");
++    check(compile(compiler, source + "\n", L"a").size() > 100 && dxc_cache_count().compiled == 3, "a changed source is compiled");
++    for (const auto &f : fs::directory_iterator(folder)) {
++        std::string bad = read(f.path());
++        bad[bad.size() / 2] = static_cast<char>(bad[bad.size() / 2] ^ 4);
++        write(f.path(), bad);
++    }
++    check(compile(compiler, source, L"a") == first && dxc_cache_count().compiled == 4, "a damaged file is compiled again");
++    check(compile(compiler, source, L"a") == first && dxc_cache_count().compiled == 4 && dxc_cache_count().kept == 2, "and is right again after that");
++    std::string message;
++    compile(compiler, "nonsense", L"a", &message);
++    check(!message.empty(), "the message of a wrong shader arrives");
++    message.clear();
++    compile(compiler, "nonsense", L"a", &message);
++    check(!message.empty() && dxc_cache_count().kept == 2, "also the second time: it is not kept");
++    call<ULONG>(compiler, 2);
++}
++#endif
++
++int main(int argc, char **argv) {
++    const fs::path folder = fs::temp_directory_path() / ("ps2shaderstoretest-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
++    fs::create_directories(folder / "dxc");
++    test_store(folder);
++#ifdef _WIN32
++    if (argc > 1) test_dxc(ps2::os::path(argv[1]) / "dxcompiler.dll", folder / "dxc");
++#endif
++    (void)argc, (void)argv;
++    std::error_code ignored;
++    fs::remove_all(folder, ignored);
++    std::printf("shader store test: %d checks, %d failed\n", g_all, g_bad);
++    return g_bad != 0;
++}

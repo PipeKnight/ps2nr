@@ -93,6 +93,10 @@ jobs:
       - name: Tests without a disc
         run: |
           build/ci/ps2thbasetest
+          ninja -j 4 -C build/ci ps2frameclocktest
+          build/ci/ps2frameclocktest
+          "$CXX_BIN" -std=c++20 -Ihost $(sdl2-config --cflags) tests/start_sdl.cpp $(sdl2-config --libs) -o build/ci/ps2startsdltest
+          build/ci/ps2startsdltest
           build/ci/ps2sifcmdtest
           build/ci/ps2sifbindtest
           build/ci/ps2vifreadbacktest

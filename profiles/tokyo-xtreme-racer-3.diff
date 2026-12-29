@@ -8,7 +8,7 @@
  #include "ps2/system.hpp"
 
  #ifdef _WIN32
-@@ -79,10 +80,14 @@
+@@ -81,10 +82,14 @@
  #include <vector>
 
  #include "keymap.hpp"
@@ -23,7 +23,7 @@
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
  #include "ps2/hitch.hpp"
-@@ -100,6 +105,15 @@
+@@ -102,6 +107,15 @@
  #include "../runtime/src/gs/gpu/gpu.hpp"
  #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
  #endif
@@ -39,7 +39,7 @@
 
  namespace {
 
-@@ -419,6 +433,7 @@
+@@ -421,6 +435,7 @@
          }
          if (other_port > 0) {
              std::swap(g_pads[0], g_pads[other_port]);
@@ -47,7 +47,7 @@
              std::fprintf(stderr, "[pad] %s switched to port 1 (swapped with port %d)\n", dev.name.c_str(), other_port + 1);
          } else {
              if (g_pads[0]) {
-@@ -432,6 +447,7 @@
+@@ -434,6 +449,7 @@
                  std::fprintf(stderr, "[pad] cannot open controller %d: %s\n", dev.device_index, SDL_GetError());
          }
      }
@@ -55,7 +55,7 @@
      g_keys.controller_port1_guid = dev.guid;
      g_keys.controller_port1_name = dev.name;
      if (persist) {
-@@ -481,24 +497,33 @@
+@@ -483,24 +499,33 @@
      bind_port1_controller(next, true);
  }
 
@@ -101,7 +101,7 @@
  }
 
  void close_pad(SDL_JoystickID id) {
-@@ -508,7 +533,87 @@
+@@ -510,7 +535,87 @@
          std::fprintf(stderr, "[pad] %s unplugged from port %d\n", or_unknown(SDL_GameControllerName(pad)), port + 1);
          SDL_GameControllerClose(pad);
          pad = nullptr;
@@ -190,7 +190,7 @@
  }
 
  // --- PS2_PAD_SCRIPT: virtual controllers, to test without hardware ---
-@@ -516,6 +621,8 @@
+@@ -518,6 +623,8 @@
  // PS2_PAD_SCRIPT=<file> plugs in virtual game controllers (SDL's virtual joysticks, which go through the same game controller
  // code as a real pad) and plays a sequence on them, one step per line, at a video frame of the game:
  //   <frame> plug <n>                          plugs in virtual controller n (0 to 3)
@@ -199,7 +199,7 @@
  //   <frame> unplug <n>                        pulls it out again
  //   <frame> button <n> <name> <frames>        holds a button: a b x y back guide start leftstick rightstick leftshoulder
  //                                             rightshoulder dpup dpdown dpleft dpright
-@@ -553,7 +660,7 @@
+@@ -555,7 +662,7 @@
          std::fprintf(stderr, "[pad] frame %llu virtual controller %d rumbles: low %u high %u\n", static_cast<unsigned long long>(ps2::frames_run()), n, low, high);
      v.low = low;
      v.high = high;
@@ -208,7 +208,7 @@
  }
 
  Sint16 raw_axis(int control, int value) {
-@@ -584,7 +691,10 @@
+@@ -586,7 +693,10 @@
          step.pad = pad;
          const std::string w = what;
          bool ok = fields >= 3 && pad >= 0 && pad < 4;
@@ -220,7 +220,7 @@
          else if (ok && w == "button" && std::sscanf(line, "%*u %*s %*d %*s %llu", &frames) == 1) {
              step.kind = Step::kButton;
              step.control = SDL_GameControllerGetButtonFromString(name);
-@@ -607,7 +717,7 @@
+@@ -609,7 +719,7 @@
      std::fprintf(stderr, "[pad] playing %zu steps from %s on virtual controllers\n", g_script.size(), path.c_str());
  }
 
@@ -229,7 +229,7 @@
      VirtualPad &v = g_virtual[n];
      if (on == (v.joystick != nullptr)) return;
      if (!on) {
-@@ -632,6 +742,14 @@
+@@ -634,6 +744,14 @@
      desc.name = kNames[n];
      desc.userdata = reinterpret_cast<void *>(static_cast<std::intptr_t>(n));
      desc.Rumble = virtual_rumble;
@@ -244,7 +244,7 @@
      const int device = SDL_JoystickAttachVirtualEx(&desc);
      v.joystick = device >= 0 ? SDL_JoystickOpen(device) : nullptr;
      if (!v.joystick) {
-@@ -667,7 +785,7 @@
+@@ -669,7 +787,7 @@
      for (; g_next_step < g_script.size() && g_script[g_next_step].frame <= now; ++g_next_step) {
          const Step &s = g_script[g_next_step];
          if (s.kind == Step::kPlug || s.kind == Step::kUnplug) {
@@ -253,7 +253,7 @@
              continue;
          }
          SDL_Joystick *j = g_virtual[s.pad].joystick;
-@@ -719,6 +837,13 @@
+@@ -721,6 +839,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -267,7 +267,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -915,7 +1040,11 @@
+@@ -917,7 +1042,11 @@
  void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
      if (ra::editing()) return;
      static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
@@ -279,7 +279,7 @@
      // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
      const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
      const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
-@@ -1007,18 +1136,22 @@
+@@ -1009,18 +1138,22 @@
      static std::uint16_t shifted[4] = {};
      static Uint32 select_since[4] = {}, select_tap_until[4] = {};
      static bool select_combo[4] = {};
@@ -307,7 +307,7 @@
      if (!use_pad) {
          shifted[port] = 0;
          select_since[port] = select_tap_until[port] = 0;
-@@ -1083,6 +1216,7 @@
+@@ -1085,6 +1218,7 @@
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
@@ -315,7 +315,7 @@
      if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
      if (g_menu.is_open() || wheel::step >= 0) g_block_input[port] = true;
      if (g_block_input[port]) {
-@@ -1164,8 +1298,7 @@
+@@ -1166,8 +1300,7 @@
  // --- the quick menu ---
 
  void toggle_fullscreen() {
@@ -325,7 +325,7 @@
  }
 
  void window_pixels(int &w, int &h) {
-@@ -1228,7 +1361,7 @@
+@@ -1230,7 +1363,7 @@
          v.bilinear = g_keys.bilinear;
          v.widescreen = ps2::widescreen_wanted();
          v.widescreen_built = ps2::g_options.widescreen_built;
@@ -334,7 +334,7 @@
          if (g_menu.on_keys_page()) {
              v.input_mode = static_cast<int>(g_keys.input_mode);
              v.input_mode_name = keymap::input_mode_name(g_keys.input_mode);
-@@ -1694,6 +1827,13 @@
+@@ -1696,6 +1829,13 @@
          std::fprintf(stderr, "[menu] input mode: %s\n", keymap::input_mode_name(g_keys.input_mode));
          break;
      }
@@ -348,7 +348,7 @@
      case Command::controller_device:
          cycle_controller_port1(step);
          g_key_note = g_controllers.empty() ? "No controllers detected." : ("Controller: " + g_keys.controller_port1_name);
-@@ -1940,6 +2080,12 @@
+@@ -1942,6 +2082,12 @@
  }
 
  void show_notice() {
@@ -361,7 +361,7 @@
      ps2::QuickNotice n;
      if (ps2::quick_notice(n)) {
          if (n.kind == 5) {  // the choice stays for the next start
-@@ -1975,6 +2121,40 @@
+@@ -1977,6 +2123,40 @@
          g_note_text = std::move(g_slow_text);
          g_slow_text.clear();
          g_note_until = SDL_GetTicks() + 10000;
@@ -402,7 +402,7 @@
          menu_paint(false);
      }
  }
-@@ -2023,6 +2203,8 @@
+@@ -2025,6 +2205,8 @@
              sound_device_event(e.adevice);
              continue;
          }
@@ -411,7 +411,7 @@
          if (wheel::event(e, g_window)) continue;
          if (menu_event(e)) continue;
          if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
-@@ -2036,6 +2218,8 @@
+@@ -2038,6 +2220,8 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
@@ -420,7 +420,7 @@
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2068,9 +2252,7 @@
+@@ -2070,9 +2254,7 @@
              match_port1_controller();
              if (g_menu.is_open() && g_menu.on_keys_page()) menu_paint();
          }
@@ -431,7 +431,7 @@
      }
      if (g_menu.is_open() && g_menu.capturing()) {
          bool timed_out = false;
-@@ -2097,7 +2279,18 @@
+@@ -2099,7 +2281,18 @@
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
  }
 
@@ -450,7 +450,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2109,11 +2302,28 @@
+@@ -2111,11 +2304,28 @@
          g_tex_w = w;
          g_tex_h = h;
      }
@@ -479,7 +479,7 @@
  }
 
  void present() {
-@@ -2122,7 +2332,14 @@
+@@ -2124,7 +2334,14 @@
          return;
      }
      std::uint32_t w = 0, h = 0;
@@ -495,7 +495,7 @@
  }
 
  double audio_seconds() { return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency()); }
-@@ -2389,8 +2606,24 @@
+@@ -2386,8 +2603,24 @@
                           target_hz, size.c_str(), tenths / 10, tenths % 10);
          }
      }
@@ -521,7 +521,7 @@
      char title[192];
      const double queued = queued_ms();
      char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
-@@ -2814,7 +3047,8 @@
+@@ -2808,7 +3041,8 @@
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
@@ -531,7 +531,7 @@
  #ifdef __APPLE__
      if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
  #endif
-@@ -2837,9 +3071,11 @@
+@@ -2831,9 +3065,11 @@
          }
      }
      g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
@@ -543,7 +543,7 @@
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
                       fullscreen ? "desktop fullscreen" : "windowed");
      }
-@@ -2910,6 +3146,8 @@
+@@ -2904,6 +3140,8 @@
      for (int i = 0; i < SDL_NumJoysticks(); ++i)
          if (SDL_IsGameController(i)) open_pad(i);
      match_port1_controller();
@@ -2622,7 +2622,7 @@
 
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -452,6 +452,9 @@
+@@ -458,6 +458,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -2632,7 +2632,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1201,7 +1204,10 @@
+@@ -1207,7 +1210,10 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -2642,7 +2642,7 @@
 +        target_compile_definitions(ps2padtest PRIVATE TT_PAD_TEST)
          target_include_directories(ps2padtest PRIVATE runtime/src)
          target_link_libraries(ps2padtest PRIVATE ps2runtime SDL2::SDL2)
-         # the keys.ini widescreen line, no game and no window needed: ninja -C build/native-<game> ps2keymapwidescreentest
+         # the start without a usable sound driver (no game data, no display): cmake --build build --target ps2startsdltest
 --- a/runtime/src/gs/gpu/gpu.hpp
 +++ b/runtime/src/gs/gpu/gpu.hpp
 @@ -2,6 +2,7 @@
@@ -3038,3 +3038,266 @@
 
  // The key a program is built and found under, worked out from its code: VU0 keeps program_key (the address counts), VU1 has program_key_moved
  // (the same code at any address is one program). A recording of the old kind (VU1, its name holds a key that counted the address) is a
+--- a/scripts/fetch_dxc.sh
++++ b/scripts/fetch_dxc.sh
+@@ -8,10 +8,9 @@
+ file=${2:-dxc_2026_09_29.zip}
+ sha256=${3:-ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1}
+ here=$(cd "$(dirname "$0")/.." && pwd)
+-target="$here/third_party/dxc"
+-mkdir -p "$target"
+ # fetch_download retries, and uses a file saved by hand in downloads/ (scripts/fetch_lib.sh, docs/fetch-retry.md).
+ . "$here/scripts/fetch_lib.sh"
++fetch_begin dxc
+ fetch_download dxc "$target" dxc.zip "https://github.com/microsoft/DirectXShaderCompiler/releases/download/$version/$file" "$sha256" || exit 1
+ got=$(fetch_sha256 "$target/dxc.zip")
+ if [ "$got" != "$sha256" ]; then rm -f "$target/dxc.zip"; echo "dxc: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
+@@ -27,4 +26,5 @@
+ done
+ cp "$target/unpacked/"LICEN[CS]E*.txt "$target/"
+ rm -rf "$target/unpacked" "$target/dxc.zip"
+-echo "DXC $version in $target"
++fetch_finish
++echo "DXC $version in $final"
+--- a/scripts/fetch_lib.sh
++++ b/scripts/fetch_lib.sh
+@@ -4,6 +4,64 @@
+ #     (HTTP 504) for some players.
+ #  2. A file that the player saved by hand into <repo>/downloads/ (under the exact name from the URL) is used instead of
+ #     downloading, when its SHA-256 is the expected one.
++
++# Everything is loaded and unpacked in a folder of its own, third_party/.<name>-new-<number>, and gets its real name only when it
++# is complete. setup.sh asks for one file in the real folder: a setup that was closed while unpacking left half a library there,
++# and every later setup took it for finished.
++fetch_begin() { # <name>: sets $final and $target
++  final="$here/third_party/$1"
++  # Only discard a staging directory whose owner has gone away.
++  for fd_stage in "$here/third_party/.$1-new-"*; do
++    [ -d "$fd_stage" ] && [ ! -L "$fd_stage" ] || continue
++    fd_pid=${fd_stage##*-}
++    case "$fd_pid" in ''|*[!0-9]*) continue ;; esac
++    if [ "$fd_pid" = "$$" ] || ! kill -0 "$fd_pid" 2>/dev/null; then
++      rm -rf "$fd_stage" 2>/dev/null || true
++    fi
++  done
++  target="$here/third_party/.$1-new-$$"
++  mkdir -p "$here/third_party"
++  mkdir "$target"
++}
++fetch_finish() (
++  # A second setup may have finished the same download in the meantime.
++  # Use a rename, never mv into an existing directory. The lock is released
++  # by the operating system even if setup is interrupted.
++  cd "$here/third_party" || exit 1
++  for candidate in python3 python "py -3"; do
++    if $candidate -I -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1; then
++      $candidate -I - "${target##*/}" "${final##*/}" <<'PY'
++import os, shutil, sys, time
++from pathlib import Path
++stage, dest = map(Path, sys.argv[1:])
++with open("." + dest.name + ".install.lock", "a+b") as lock:
++    if os.name == "nt":
++        import msvcrt
++        lock.seek(0)
++        msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
++    else:
++        import fcntl
++        fcntl.flock(lock, fcntl.LOCK_EX)
++    if dest.is_symlink() or getattr(dest, "is_junction", lambda: False)():
++        raise SystemExit("Refusing to replace a linked library folder: " + dest.name)
++    # A virus scanner can hold new files for a moment.
++    for attempt in range(10):
++        try:
++            if dest.exists():
++                shutil.rmtree(dest)
++            stage.rename(dest)
++            break
++        except PermissionError:
++            if attempt == 9:
++                raise
++            time.sleep(1)
++PY
++      exit $?
++    fi
++  done
++  echo "Python 3 is needed to install $final" >&2
++  exit 1
++)
+
+ # SHA-256 of a file: sha256sum on Linux, Git Bash and BusyBox, shasum on macOS, Python as the last resort.
+ # The hash runs inside the file's folder with the plain file name: Git Bash does not turn a path that holds an apostrophe
+@@ -16,6 +74,13 @@
+   else (cd "$fs_dir" && python -I -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "$fs_name"); fi
+ }
+
++# Keeps a complete download for the next version. That it cannot be kept is no fault.
++fetch_keep() {
++  [ "${PS2_KEEP_DOWNLOADS:-}" = 1 ] && [ "$(fetch_sha256 "$fd_dir/$fd_out")" = "$fd_sha" ] || return 0
++  { mkdir -p "$here/../downloads" && cp "$fd_dir/$fd_out" "$here/../downloads/$fd_name.part-$$" &&
++    mv -f "$here/../downloads/$fd_name.part-$$" "$here/../downloads/$fd_name"; } 2> /dev/null || true
++}
++
+ # fetch_download <label> <folder> <file name to write there> <url> <expected sha256>
+ # Returns 0 when <folder>/<file name> exists afterwards, 1 (after a message that says what to do by hand) when not.
+ # curl runs inside <folder> with a plain file name: curl from Git for Windows reads its command line in the ANSI code page
+@@ -24,6 +89,14 @@
+   fd_label=$1; fd_dir=$2; fd_out=$3; fd_url=$4; fd_sha=$5
+   fd_name=${fd_url##*/}
+   fd_hand="$here/downloads/$fd_name"
++  # A launcher that keeps the sources of each version in a folder of its own asks for the downloads to stay beside them.
++  if [ "${PS2_KEEP_DOWNLOADS:-}" = 1 ] && [ ! -f "$fd_hand" ]; then
++    fd_kept="$here/../downloads/$fd_name"
++    if [ -f "$fd_kept" ] && [ "$(fetch_sha256 "$fd_kept")" = "$fd_sha" ] && cp "$fd_kept" "$fd_dir/$fd_out"; then
++      echo "$fd_label: already downloaded"
++      return 0
++    fi
++  fi
+   if [ -f "$fd_hand" ]; then
+     if [ "$(fetch_sha256 "$fd_hand")" = "$fd_sha" ] && cp "$fd_hand" "$fd_dir/$fd_out"; then
+       echo "$fd_label: using the file you saved by hand: $fd_hand"
+@@ -37,7 +110,7 @@
+     fd_flags="$fd_flags --retry-all-errors"
+   fi
+   # shellcheck disable=SC2086
+-  if (cd "$fd_dir" && curl -fL $fd_flags -o "$fd_out" "$fd_url"); then return 0; fi
++  if (cd "$fd_dir" && curl -fL $fd_flags -o "$fd_out" "$fd_url"); then fetch_keep; return 0; fi
+   rm -f "$fd_dir/$fd_out"
+   fd_show="$here/downloads"
+   if command -v cygpath > /dev/null; then fd_show=$(cygpath -w "$fd_show"); fi
+--- a/scripts/fetch_sdl2.sh
++++ b/scripts/fetch_sdl2.sh
+@@ -9,13 +9,12 @@
+ [ -n "$sha256" ] || [ "$version" != "$pinned" ] || sha256=f15cff5fca62ec9381a016ef1d42a95c638cd72d2f226ba5781c76fe43dbd1ac
+ [ -n "$sha256" ] || { echo "SDL2: no SHA-256 known for $version: pass it as the second argument" >&2; exit 1; }
+ here=$(cd "$(dirname "$0")/.." && pwd)
+-target="$here/third_party/sdl2"
+-mkdir -p "$target"
+ url="https://github.com/libsdl-org/SDL/releases/download/release-$version/SDL2-devel-$version-mingw.zip"
+ # curl from Git for Windows and tar.exe read their command line in the ANSI code page and cannot open a folder with letters
+ # outside it (Chinese on a Western Windows), so both run inside the folder with a plain file name. MinGit has no unzip.
+ # fetch_download retries, and uses a file saved by hand in downloads/ (scripts/fetch_lib.sh, docs/fetch-retry.md).
+ . "$here/scripts/fetch_lib.sh"
++fetch_begin sdl2
+ fetch_download SDL2 "$target" sdl2.zip "$url" "$sha256" || exit 1
+ got=$(fetch_sha256 "$target/sdl2.zip")
+ if [ "$got" != "$sha256" ]; then rm -f "$target/sdl2.zip"; echo "SDL2: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
+@@ -23,4 +22,5 @@
+ if command -v unzip > /dev/null; then unzip -o -q "$target/sdl2.zip" -d "$target"; else (cd "$target" && tar -xmf sdl2.zip); fi
+ cp -R "$target/SDL2-$version/x86_64-w64-mingw32/." "$target"
+ rm -rf "$target/SDL2-$version" "$target/sdl2.zip"
+-echo "SDL2 $version in $target"
++fetch_finish
++echo "SDL2 $version in $final"
+--- a/scripts/fetch_wgpu.sh
++++ b/scripts/fetch_wgpu.sh
+@@ -6,7 +6,6 @@
+ version=${1:-$pinned}
+ sha256=${2:-}
+ here=$(cd "$(dirname "$0")/.." && pwd)
+-target="$here/third_party/wgpu-native"
+ os=$(uname -s | sed "s/Darwin/macos/;s/Linux/linux/;s/MINGW.*/windows/;s/MSYS.*/windows/")
+ arch=$(uname -m | sed "s/arm64/aarch64/")
+ [ "$os" = windows ] && arch=$arch-gnu
+@@ -22,16 +21,17 @@
+   esac
+ fi
+ [ -n "$sha256" ] || { echo "wgpu-native: no SHA-256 known for $version: pass it as the second argument" >&2; exit 1; }
+-mkdir -p "$target"
+ url="https://github.com/gfx-rs/wgpu-native/releases/download/$version/wgpu-$os-$arch-release.zip"
+ # curl from Git for Windows and tar.exe read their command line in the ANSI code page and cannot open a folder with letters
+ # outside it (Chinese on a Western Windows), so both run inside the folder with a plain file name. MinGit has no unzip.
+ # fetch_download retries, and uses a file saved by hand in downloads/ (scripts/fetch_lib.sh, docs/fetch-retry.md).
+ . "$here/scripts/fetch_lib.sh"
++fetch_begin wgpu-native
+ fetch_download wgpu-native "$target" wgpu.zip "$url" "$sha256" || exit 1
+ got=$(fetch_sha256 "$target/wgpu.zip")
+ if [ "$got" != "$sha256" ]; then rm -f "$target/wgpu.zip"; echo "wgpu-native: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
+ # -m: some drives (exFAT, SD cards) cannot set a file's time, and tar then ends with an error. GNU's and BSD's tar both know it.
+ if command -v unzip > /dev/null; then unzip -o -q "$target/wgpu.zip" -d "$target"; else (cd "$target" && tar -xmf wgpu.zip); fi
+ rm "$target/wgpu.zip"
+-echo "wgpu-native $version in $target"
++fetch_finish
++echo "wgpu-native $version in $final"
+--- a/scripts/port.sh
++++ b/scripts/port.sh
+@@ -131,6 +131,9 @@
+ }
+ forget_moved_builds
+
++if [ -n "${PS2_JOBS:-}" ]; then
++  case "$PS2_JOBS" in ''|*[!0-9]*|0*) echo "PS2_JOBS=$PS2_JOBS: expected a positive number" >&2; exit 2 ;; esac
++fi
+ setup=()
+ [ "$web" = 1 ] || setup=(--native-only)
+ need_sdl=0
+@@ -138,12 +141,19 @@
+   Linux|Darwin) command -v sdl2-config > /dev/null || need_sdl=1 ;;
+   MINGW*|MSYS*) [ -f "$ROOT/third_party/sdl2/lib/libSDL2.dll.a" ] || need_sdl=1 ;;
+ esac
+-if { [ "$web" = 1 ] && [ ! -f "$EMSDK/emsdk_env.sh" ]; } || [ ! -x "$tools/eerecomp" ] || [ ! -x "$tools/vurecomp" ] || [ ! -f "$tools/build.ninja" ] || [ "$need_sdl" = 1 ]; then "$here/setup.sh" "${setup[@]}"; fi
++unfinished=
++for half in wgpu-native/wgpu.zip sdl2/sdl2.zip dxc/dxc.zip; do
++  if [ -e "$ROOT/third_party/$half" ]; then unfinished=1; break; fi
++done
++if [ ! -f "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ] || [ ! -s "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ] ||
++   [ ! -f "$ROOT/third_party/wgpu-native/include/webgpu/webgpu.h" ] || [ ! -s "$ROOT/third_party/wgpu-native/include/webgpu/webgpu.h" ] ||
++   [ ! -f "$ROOT/third_party/wgpu-native/include/webgpu/wgpu.h" ] || [ ! -s "$ROOT/third_party/wgpu-native/include/webgpu/wgpu.h" ]; then unfinished=1; fi
++if [ -n "$unfinished" ] || { [ "$web" = 1 ] && [ ! -f "$EMSDK/emsdk_env.sh" ]; } || [ ! -x "$tools/eerecomp" ] || [ ! -x "$tools/vurecomp" ] || [ ! -f "$tools/build.ninja" ] || [ "$need_sdl" = 1 ]; then "$here/setup.sh" "${setup[@]}"; fi
+ portable_tools
+ # An update can bring a newer translator (the app replaces recomp/ but keeps build/): ninja compiles the tools again when their
+ # sources changed, about a second when nothing did. Without this, games built after an update would still use the old translator.
+ if [ -f "$tools/build.ninja" ]; then
+-  ninja -C "$tools" eerecomp vurecomp > "$tools/ninja-port.log" 2>&1 || { tail -n 30 "$tools/ninja-port.log" >&2; echo "building the translator tools failed" >&2; exit 1; }
++  ninja -C "$tools" ${PS2_JOBS:+-j$PS2_JOBS} eerecomp vurecomp > "$tools/ninja-port.log" 2>&1 || { tail -n 30 "$tools/ninja-port.log" >&2; echo "building the translator tools failed" >&2; exit 1; }
+ fi
+ mkdir -p "$game/disc" "$game/vu1" "$game/vu0" "$game/shots" "$generated"
+
+@@ -163,7 +173,7 @@
+       # is there and does the same alone, about ten times slower, when it is not (a build that failed, a tools folder from before it existed)
+       if [ -f "$tools/build.ninja" ] && [ ! -x "$tools/chdunpack" ]; then
+         echo "Building the disc image unpacker"
+-        ninja -C "$tools" chdunpack > "$tools/ninja-chdunpack.log" 2>&1 || echo "the unpacker could not be built (see $tools/ninja-chdunpack.log): using the slower Python code"
++        ninja -C "$tools" ${PS2_JOBS:+-j$PS2_JOBS} chdunpack > "$tools/ninja-chdunpack.log" 2>&1 || echo "the unpacker could not be built (see $tools/ninja-chdunpack.log): using the slower Python code"
+       fi
+       if [ -x "$tools/chdunpack" ]; then
+         echo "Unpacking the .chd disc image into a normal disc image (the game keeps it): this takes a few minutes"
+@@ -287,7 +297,6 @@
+
+ ninja_jobs=
+ if [ -n "${PS2_JOBS:-}" ]; then
+-  case "$PS2_JOBS" in ''|*[!0-9]*|0*) echo "PS2_JOBS=$PS2_JOBS: expected a positive number" >&2; exit 2 ;; esac
+   ninja_jobs="-j$PS2_JOBS"
+ fi
+ . "$here/runtime.sh"
+--- a/scripts/setup.sh
++++ b/scripts/setup.sh
+@@ -282,7 +282,21 @@
+   "$EMSDK/emsdk" activate "$EMSDK_VERSION"
+ fi
+
+-if [ ! -f "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ]; then
++if [ -n "${PS2_JOBS:-}" ]; then
++  case "$PS2_JOBS" in ''|*[!0-9]*|0*) echo "PS2_JOBS=$PS2_JOBS: expected a positive number" >&2; exit 2 ;; esac
++fi
++
++# The archive goes last: where it is still there, an older setup was closed while unpacking and the folder may hold half a library.
++for half in wgpu-native/wgpu.zip sdl2/sdl2.zip dxc/dxc.zip; do
++  if [ -e "$ROOT/third_party/$half" ]; then
++    echo "== replacing ${half%%/*}, which an earlier setup did not finish"
++    rm -rf "$ROOT/third_party/${half%%/*}"
++  fi
++done
++
++if [ ! -f "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ] || [ ! -s "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ] ||
++   [ ! -f "$ROOT/third_party/wgpu-native/include/webgpu/webgpu.h" ] || [ ! -s "$ROOT/third_party/wgpu-native/include/webgpu/webgpu.h" ] ||
++   [ ! -f "$ROOT/third_party/wgpu-native/include/webgpu/wgpu.h" ] || [ ! -s "$ROOT/third_party/wgpu-native/include/webgpu/wgpu.h" ]; then
+   echo "== fetching wgpu-native for the native runner"
+   "$ROOT/scripts/fetch_wgpu.sh"
+ fi
+@@ -302,5 +316,5 @@
+ . "$ROOT/scripts/configure.sh"
+ check_configuration "$ROOT/build/tools" CMAKE_BUILD_TYPE
+ configure_folder "$ROOT/build/tools" CMAKE_BUILD_TYPE -DCMAKE_BUILD_TYPE=Release -DPS2_REQUIRE_SDL2=ON "${cxx_flags[@]}" || exit 1
+-ninja -C "$ROOT/build/tools" eerecomp vurecomp
++ninja -C "$ROOT/build/tools" ${PS2_JOBS:+-j$PS2_JOBS} eerecomp vurecomp
+ echo "== ready"

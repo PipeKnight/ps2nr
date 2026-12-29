@@ -390,6 +390,9 @@ if(NOT EMSCRIPTEN)
     add_executable(ps2pacecopytest EXCLUDE_FROM_ALL tests/pace_copy.cpp)
     target_include_directories(ps2pacecopytest PRIVATE runtime/include)
     # the lines of the picture each video mode shows (480p must not be cut like a TV picture): ninja ps2displaylinestest
+    # the speed of the game without a sound device (no game data): cmake --build build --target ps2frameclocktest
+    add_executable(ps2frameclocktest EXCLUDE_FROM_ALL tests/frame_clock.cpp)
+    target_include_directories(ps2frameclocktest PRIVATE host)
     add_executable(ps2displaylinestest EXCLUDE_FROM_ALL tests/display_lines.cpp)
     target_include_directories(ps2displaylinestest PRIVATE runtime/src)
     target_link_libraries(ps2displaylinestest PRIVATE ps2runtime)
@@ -1207,6 +1210,10 @@ if(PS2_GENERATED)
         add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
         target_include_directories(ps2padtest PRIVATE runtime/src)
         target_link_libraries(ps2padtest PRIVATE ps2runtime SDL2::SDL2)
+        # the start without a usable sound driver (no game data, no display): cmake --build build --target ps2startsdltest
+        add_executable(ps2startsdltest EXCLUDE_FROM_ALL tests/start_sdl.cpp)
+        target_include_directories(ps2startsdltest PRIVATE host)
+        target_link_libraries(ps2startsdltest PRIVATE SDL2::SDL2)
         # the keys.ini widescreen line, no game and no window needed: ninja -C build/native-<game> ps2keymapwidescreentest
         add_executable(ps2keymapwidescreentest EXCLUDE_FROM_ALL tests/keymap_widescreen.cpp host/keymap.cpp)
         target_include_directories(ps2keymapwidescreentest PRIVATE runtime/src host)

@@ -168,6 +168,60 @@ uses the WRC dispatch fallback for programs with incomplete entry lists.
 On hosts using synchronous EE compilation, a repeated miss can switch that
 entry to the interpreter when `PS2_EE_LIVE_REPEATED_INTERPRET=1`.
 
+All profiles share the SDL startup and frame clock from
+[Battle Gear 3](https://github.com/PipeKnight/battle-gear-3/tree/d1ca7e5ca21008a1d7cb78accc81037d7b1b486d/patches)
+(`sound-driver.patch` and `silent-clock.patch`, MIT). A missing sound driver
+leaves video and controllers available. The clock uses ps2nr's PAL and
+fractional NTSC field periods. Both TOCA games and Tokyo Xtreme Racer 3
+also use Rally Evolved's interrupted download recovery. The TOCA games
+validate the job count before compiling the CHD reader.
+The nine setup profiles serialize library installation with an operating
+system file lock so overlapping downloads cannot create nested folders.
+The [Kaido Racer update](https://github.com/PipeKnight/kaido-battle-2/commit/b1366f071c0c21a5401f4a2ad6601076eced36cf)
+uses the same five MIT vector patches as Initial D. Its profile applies
+the immediate operand guard to generator 34, which already implements
+the rounding, jump handling, division and cleanup changes.
+
+These profiles adapt the following MIT patches from PipeKnight's game
+repositories. The original patches and author credits remain in each game.
+
+* [Kaido Racer](https://github.com/PipeKnight/kaido-battle-2/tree/eacab9873a14b159afd66bb8ac96aa19f8ec4ef7/patches) restores the saved video rate and
+  retries a lost sound device. The window thread owns device selection
+  and joins the worker at shutdown. The sound system stays active while
+  a microphone is configured.
+* [Initial D](https://github.com/PipeKnight/initial-d-special-stage/tree/5cdeff9e3ff25a8776422cbc0d2c49376b9b705a/patches), [Racing Battle](https://github.com/PipeKnight/racing-battle-c1-grand-prix/tree/5cc24bb469190aa6ac48fb3c07f7366cadc38b81/patches),
+  [Enthusia](https://github.com/PipeKnight/enthusia-professional-racing/tree/651a90af2e8303be15af8e66076d0e2e26c6f036/patches), Kaido Racer and
+  [Battle Gear 3](https://github.com/PipeKnight/battle-gear-3/tree/d1ca7e5ca21008a1d7cb78accc81037d7b1b486d/patches) prepare VU1 programs through the live
+  compiler. Initial D and Racing Battle add the immediate operand guard to
+  ps2nr's generator, retaining its rounding, division and jump handling.
+  Their patch notes credit exoteric33 and ripsnort. Racing Battle also
+  handles common VIF commands in place, retaining ps2nr's stream diagnostics.
+  Battle Gear uses the
+  R: Racing alignment rule for VU0 sums with ps2nr's sticky overflow flags.
+* [Tourist Trophy](https://github.com/PipeKnight/tourist-trophy/tree/9b699e4acefbe6deb9cc0db178023010581a45fd/patches) uses the rewritten EE arithmetic
+  and SPU2 envelope patches from 1.0.0. Its profile keeps ps2nr's FCR31,
+  MADD and RSQRT rules. [R: Racing Evolution](https://github.com/PipeKnight/r-racing-evolution/tree/7e05d44fdba694eec2d1214482a20b0fe3e1c2e0/patches) shares the
+  envelope timing with its own mixer level. R: Racing, Kaido and Initial D
+  remove cancelled IOP alarms, following João Alano's finding.
+* [Sega Rally 2006](https://github.com/PipeKnight/sega-rally-2006/tree/dc2a3d904095cd90e714b6c81014462c83e17bb0/patches), [Tokyo Xtreme Racer Drift](https://github.com/PipeKnight/tokyo-xtreme-racer-drift/tree/c514c65f5ceb2e09f472a1f7b9b68c528bc4c728/patches),
+  [Tokyo Xtreme Racer Zero](https://github.com/PipeKnight/tokyo-xtreme-racer-zero/tree/c4cf9f422ef5a7b5fa10a84064df620b40a3ce46/patches), R: Racing, Tourist Trophy and
+  [WRC Rally Evolved](https://github.com/PipeKnight/wrc-rally-evolved/tree/e34ac733df77fa8414f0d805353137a5b030a75f/patches) switch away from slow GPU uploads.
+  [Rumble Racing](https://github.com/PipeKnight/rumble-racing/tree/ddbd502ec8e6ef859fdec7106fe041d585c60011/patches) also adapts the helper wait to the Windows
+  message loop and aligns thread data to 16 bytes.
+* [Tokyo Xtreme Racer Drift 2](https://github.com/PipeKnight/tokyo-xtreme-racer-drift-2/tree/00cdacfdec9dd2c594cabfc0deec04176f79dc6f/patches) stages library downloads
+  before installation, reuses verified archives and reports setup progress.
+  Rally Evolved uses the same installation checks and reports progress
+  for its translator, runtime and two game builds separately. Both keep
+  ps2nr's path handling, compiler configuration checks and slow upload fallback.
+  R: Racing, Sega Rally, Drift and Zero also adapt Rally Evolved's
+  `speed-52-complete-downloads.patch`. All six check for the library and
+  both wgpu headers even when the translators are already built. They
+  validate `PS2_JOBS` before building any tools.
+* Rally Evolved, [WRC 3](https://github.com/PipeKnight/wrc-3/tree/9e4b40f12f07453ed0b1462dfe1e80f5f615cb3c/patches), [WRC 4](https://github.com/PipeKnight/wrc-4/tree/0d6151ac8759ccf93935517625297de340e46bf3/patches) and
+  [The Fast and the Furious](https://github.com/PipeKnight/the-fast-and-the-furious/tree/311c3c919ef9466edfd6768491c37498f4e0d09c/patches) defer extra graphics programs
+  until the first pictures. The worker stops before device shutdown.
+  The Fast and the Furious also caches DXC results.
+
 The Wangan profile adapts
 PipeKnight's [disc type patch](https://github.com/PipeKnight/wangan-midnight/blob/c242b92b17934cf198d92e3faae83198b54d4d9f/patches/disc-type.patch)
 to both the IOP import and the EE drive service. Both report a PS2 CD for
