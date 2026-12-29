@@ -33,6 +33,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Offline replay, card, timing and VU checks
+        run: python3 -B -m unittest discover -s tests/synthetic -p 'test_qa*.py' -v
+
       - name: Install tools (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -80,38 +83,21 @@ jobs:
           echo "$RUNNER_TEMP/qa-bin" >> "$GITHUB_PATH"
           bash scripts/setup.sh --native-only
 
-      - name: Export each game SDK from this revision
+      - name: Verify two independent exports of every SDK
         if: runner.os == 'Linux'
-        run: |
-          python3 -B - <<'PY'
-          import os, subprocess, zipfile
-          from pathlib import Path
-          from scripts.export_backend import export, achievement_identity
-          rev = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          profiles = sorted(Path("profiles").glob("*.diff"))
-          assert profiles
-          out = Path(os.environ["RUNNER_TEMP"]) / "sdk.zip"
-          for profile in profiles:
-              game = profile.stem
-              print(game, export(game, rev, out), flush=True)
-              with zipfile.ZipFile(out) as z:
-                  prefix = "ps2-native-recomp-" + rev + "/"
-                  assert z.read(prefix + "PIPEKNIGHT").decode().splitlines() == [game, rev]
-                  assert z.read(prefix + "host/ra_game.hpp") == achievement_identity(game)
-                  for name in ("LICENSE", "runtime/src/ipu/NOTICE"):
-                      assert z.read(prefix + name) == Path(name).read_bytes()
-                  assert not any(n.startswith(prefix + "profiles/") for n in z.namelist())
-          out.unlink()
-          PY
+        run: python3 -B scripts/check_profiles.py --output "$RUNNER_TEMP/sdk-inventory.json"
 
       - name: Runtime and test programs
         run: |
           ROOT="$PWD"
           . scripts/cxx.sh
           cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2_REQUIRE_SDL2=ON "${cxx_flags[@]}"
-          ninja -j 4 -C build/ci ps2frameclocktest ps2startsdltest
+          ninja -j 4 -C build/ci ps2frameclocktest ps2startsdltest ps2vifdefertest
           build/ci/ps2frameclocktest
           build/ci/ps2startsdltest
+          build/ci/ps2vifdefertest
+          build/ci/ps2vifdefertest off 2>"$RUNNER_TEMP/vif-off.log"
+          grep -F '1 programs started on VU1, 0 held back' "$RUNNER_TEMP/vif-off.log"
           ninja -j 4 -C build/ci ps2runtime vujit_dump ps2thbasetest ps2sifcmdtest ps2sifbindtest ps2savetest ps2discinputtest ps2iopboundstest ps2romdirtest ps2cardfilestest chdunpack
           ninja -j 4 -C build/ci ps2vifreadbacktest ps2vuregtest ps2gscopytest ps2clutcpsmtest ps2eeliveflattest ps2eeliveweaktest ps2eeliverelinktest ps2eelivereuse2test ps2bilinearcuttest
           ccache -s | head -n 5 || true

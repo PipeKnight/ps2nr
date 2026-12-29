@@ -13,6 +13,12 @@ Use Git to update this checkout. This build disables online app updates and repo
 delivery and restores executable permissions on the shell scripts. Keep game discs,
 translations generated from them, saves and credentials outside version control.
 
+The [offline QA commands](docs/qa-plan.md#offline-checks-available-now) check
+two- and four-player recordings, first-write backups, field timing and VU1
+cache use. They implement the checks developed in PipeKnight's local `ps2-qa`
+workspace against this runtime's formats. `scripts/check_profiles.py` verifies
+reproducible SDK exports and can compare their files across revisions.
+
 The desktop racing support comes from PipeKnight's local Tourist Trophy and R: Racing
 Evolution patch sets (MIT). It adapts the pressure and wheel paths to four controller
 slots and the new USB controller, adds virtual device checks, and carries over audio,

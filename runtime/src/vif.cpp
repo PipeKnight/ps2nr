@@ -721,9 +721,10 @@ void stats() {
             if (g_commands[u][op]) std::fprintf(stderr, " %02X:%llu", op, static_cast<unsigned long long>(g_commands[u][op]));
         std::fprintf(stderr, "\n");
     }
-    if (const std::uint64_t held = g_vu_held.load(std::memory_order_relaxed))
-        std::fprintf(stderr, "[vif1] %llu programs started on VU1, %llu held back until the UNPACKs behind their MSCAL were done\n", static_cast<unsigned long long>(g_vu_starts.load(std::memory_order_relaxed)),
-                     static_cast<unsigned long long>(held));
+    // Warm-cache checks need evidence of VU1 work even with deferral disabled.
+    if (const auto started = g_vu_starts.load(std::memory_order_relaxed))
+        std::fprintf(stderr, "[vif1] %llu programs started on VU1, %llu held back until the UNPACKs behind their MSCAL were done\n", static_cast<unsigned long long>(started),
+                     static_cast<unsigned long long>(g_vu_held.load(std::memory_order_relaxed)));
     for (int i = 0; i < 3; ++i)
         if (g_hist[i].unknown) std::fprintf(stderr, "[%s] %llu unknown commands in this run\n", kLabel[i], static_cast<unsigned long long>(g_hist[i].unknown));
 }

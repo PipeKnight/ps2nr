@@ -10,6 +10,35 @@ This plan draws on the separate `ps2-qa` workspace. Filenames below identify can
 
 ## 1. Milestone 0 — Comparable runs
 
+### Offline checks available now
+
+Run these commands from the repository root with Python 3.10 or later. They read local evidence and print one JSON object. The examples use disposable test files. Keep recordings, paths, cards and logs private.
+
+```sh
+python3 -m tools.qa check-determinism control.inputs candidate.inputs
+python3 -m tools.qa check-card initial.ps2 expected.ps2 trial.ps2
+python3 -m tools.qa benchmark frames.csv 302 901 --window 60
+python3 -m tools.qa check-cache frames.csv runner.log --max-interpreted 0
+python3 -B -m unittest discover -s tests/synthetic -p 'test_qa*.py' -v
+```
+
+Exit **0** means the requested check matched or the interval was measured. **1** means a checkpoint, final card or warm-cache expectation differed. **2** means the evidence is inconclusive, including different inputs or settings. A matching timeline alone cannot establish equal state contents, hardware, driver settings or performance.
+
+* `check-determinism` reads completed `ps2-inputs 1` recordings. It requires the initial two or four pads, a checkpoint every 15 fields and the end marker. Missing pressure bytes default to 255. The report names the first changed port and fields and independently identifies the first different checkpoint. Paths and controller values stay private. A missing `pace` line means the original off setting. The final partial interval after the last checkpoint has no guest digest.
+* `check-card` requires three independent files. Use a short run with an empty backup directory. If `trial.ps2` changed, `trial.backups/` must contain one separate `.ps2` copy of the initial bytes. This check compares file contents; it cannot detect writes later undone without a backup.
+* `benchmark` validates the complete whitespace-separated `PS2_FRAME_LOG`, including the optional `card_ms` column. It reports nearest-rank p95/p99, median, slowest consecutive window and separate means over the requested inclusive interval. Device verification remains `untested`.
+* `check-cache` requires one VIF1 activity summary. A warm pass also requires a positive `vu-live` load, no newly compiled programs and an interpreter count within budget. The first affected field and peak refer to measured intervals. The VIF total includes the unmeasured first field. A build message describes the run as a whole; it has no field ID.
+
+### SDK baseline
+
+```sh
+python3 -B scripts/check_profiles.py --control cc7c6f1 --output build/sdk-inventory.json
+```
+
+Create the output directory first. Use a fresh output filename and a checkout with both commits. The script exports each current profile twice in separate temporary directories and verifies equal SHA-256 digests, achievement identity, license, IPU notice and revision marker. The optional control adds one reference export per game. The JSON inventory stores the profile hash, archive hashes and each normalized file's mode and SHA-256. It lists added, removed and changed paths separately from the revision marker. CI checks the current revision without a control. This is a source comparison; compilation, player-facing behavior, dependencies and edition coverage require separate checks.
+
+### Remaining work
+
 1. **Record the conditions.** Give each run a versioned manifest: build and profile hashes, edition, initial state and card digests, RTC, input range, actual adapter and driver, backend, threading, presentation route, resolution, refresh, audio settings, cache state and instrumentation. Store private paths outside the shareable report.
 2. **Check the replay before timing it.** Compare the control with itself, then repeat for the candidate. Keep startup and steady driving separate. A missing checkpoint, changed input or incomplete capture makes a comparison inconclusive. Record the first difference and preserve the original evidence.
 3. **Measure one change at a time.** Require positive evidence that the option took effect. Alternate run order, repeat after warmup and report variance. Compare identical field ranges. Preserve normal-speed, tracing and capture runs as separate records.
@@ -70,6 +99,6 @@ Organize the proposed `tools/qa/` package by responsibility: `performance/`, `gr
 1. **First review:** add offline readers, synthetic inputs and negative tests under the proposed `tools/qa/` and `tests/` directories. Corrupt one input, checkpoint, frame row, cache record and backup independently. Each must fail for the expected reason. The report must distinguish a regression, an invalid comparison and an untested device.
 2. **Second review:** integrate the synthetic C++ cases into disc-free CI. Verify that disabled fast paths and unsupported profiles select safe fallbacks. Keep game-specific assumptions in fixtures. Adapt the tests to current sources before trusting results.
 3. **Third review:** run private WRC, TOCA and TXR comparisons, then decide on the transfer optimization. Archive anonymized methodology and negative findings under the proposed `docs/research/` directory. Keep raw logs, traces, input recordings, captures, state, cards, disc data, credentials and deployment scripts out of public artifacts.
-4. **Proposed interface:** provide `benchmark`, `compare`, `detect-artifacts`, `check-determinism` and `check-cache` through one offline CLI. Each command should accept a manifest, emit a concise summary and machine-readable result, and return a distinct status for insufficient evidence. These commands are planned.
+4. **Interface:** extend the [offline checks](#offline-checks-available-now) with run manifests, `compare` and `detect-artifacts`. Keep a distinct status for insufficient evidence.
 
 Retain the reasons earlier experiments stayed inconclusive. WRC traces showed that an emulation stall could correspond to a presentation several pictures earlier. A swap-mode change alone did not resolve long submission stalls. TXR queue saturation was intermittent. A short Sega Rally upload-cache comparison changed direction when run order changed. Repeat under matched load before changing defaults.

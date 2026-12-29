@@ -51,6 +51,10 @@ def export(game, revision, archive, expected=None):
     overlay = f"profiles/{game}.diff"
     inputs = ["CMakeLists.txt", "LICENSE", "cmake", "host", "recomp", "runtime",
               "scripts", "tests", "pcsx2-gs", "tools/ps2_disc_toolkit", overlay]
+    # Include the offline readers used by tests/synthetic, when present at
+    # the pinned revision. Older exports must keep their original hashes.
+    if subprocess.check_output(["git", "-C", ROOT, "ls-tree", revision, "--", "tools/qa"]):
+        inputs.append("tools/qa")
     data = subprocess.check_output(["git", "-C", ROOT, "-c", "core.autocrlf=false",
                                     "archive", "--format=tar", revision, *inputs])
     with tempfile.TemporaryDirectory(dir=archive.parent) as temp:
