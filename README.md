@@ -24,7 +24,9 @@ The profiles retain their 32 or 40 ms stall thresholds at full speed.
 The WebGPU painter adapts PipeKnight's Sega Rally 2006 `axis` and `scale-cache`
 patches (MIT) to the Auto Modellista resource checks described below. It checks
 the device limits for 6× and 8× and keeps compiled programs between changes.
-Standard prewarming defaults to windowed runs. `PS2_PREWARM_STANDARD=0`
+On Direct3D 12 with the fallback FXC compiler, fixed scales skip optional warmup unless
+`PS2_PREWARM_ULTRA=1` is requested. Auto still prepares its native fallback.
+Standard prewarming defaults to windowed runs on other compilers. `PS2_PREWARM_STANDARD=0`
 disables it, and `PS2_PREWARM_ULTRA=1` also prepares 6× and 8× if supported.
 Auto Modellista retains its own graphics menu and 1× to 4× range.
 R: Racing Evolution, Sega Rally, TOCA and the four Tokyo Xtreme Racer
