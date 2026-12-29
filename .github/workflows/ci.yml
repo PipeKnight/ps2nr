@@ -92,9 +92,10 @@ jobs:
           ROOT="$PWD"
           . scripts/cxx.sh
           cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2_REQUIRE_SDL2=ON "${cxx_flags[@]}"
-          ninja -j 4 -C build/ci ps2frameclocktest ps2startsdltest ps2vifdefertest
+          ninja -j 4 -C build/ci ps2frameclocktest ps2startsdltest ps2vifdefertest ps2stateratetest
           build/ci/ps2frameclocktest
           build/ci/ps2startsdltest
+          build/ci/ps2stateratetest
           build/ci/ps2vifdefertest
           build/ci/ps2vifdefertest off 2>"$RUNNER_TEMP/vif-off.log"
           grep -F '1 programs started on VU1, 0 held back' "$RUNNER_TEMP/vif-off.log"

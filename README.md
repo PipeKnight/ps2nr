@@ -187,6 +187,13 @@ The shared runtime also drops inactive entries when reading older saves.
 `ps2thbasetest` exercises both cancellation calls, duplicate alarms, rearming
 and the size of the saved IOP library section.
 
+The disk state loader adapts PipeKnight's MIT
+[Kaido Battle 2 rate fix](https://github.com/PipeKnight/kaido-battle-2/blob/d4ee7dc16dc927037aa0ad5d7deaa2827ce5ea17/patches/rate-after-load.patch).
+It follows the saved CRT mode unless the current run forces PAL or NTSC,
+retains the saved rate before the first mode switch and scales the remaining
+time to the next V-blank. `ps2stateratetest` checks the restored rate and
+deadline. Run-ahead rollback keeps the exact in-process timing.
+
 The [Auto Modellista 1.0.0 startup changes](https://github.com/PipeKnight/auto-modellista/tree/f5b7586e1efdff8149e8b1ea570eb02559d2ede1)
 use ps2nr's multiline notices and hardware-only probe. The five-second
 F1 hint waits for the twelve-second software-rendering warning to clear.

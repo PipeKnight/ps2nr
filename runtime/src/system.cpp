@@ -740,6 +740,7 @@ void machine_state(state::Stream &s) {
     s.pod(g_iop_synced);
     const bool forced_rate = g_options.rate_forced, forced_pal = g_options.pal;
     s.pod(g_options.pal);
+    const auto saved_period = frame_cycles(g_frames);
     if (forced_rate) g_options.pal = forced_pal;  // --pal / --ntsc win over the state (a 50 Hz disc can be run at 60 Hz to see what a 60 Hz one asks)
     if (s.transient()) {
         // In-process events may carry closures that have no file-state id.
@@ -761,6 +762,24 @@ void machine_state(state::Stream &s) {
     });
     kernel::state(s);
     hw::state(s);
+    if (s.loading() && !s.transient()) {
+        // A previous run may have forced a rate different from SetGsCrt.
+        // Before the first SetGsCrt the saved rate is the only evidence.
+        const auto mode = hw::crt_mode();
+        if (!forced_rate && mode) g_options.pal = mode == 3u;
+        const auto period = frame_cycles(g_frames);
+        if (period != saved_period) {
+            // Preserve the fraction of this field still to run. Keep the
+            // event's position in the queue and leave due events alone.
+            const auto time = now();
+            for (auto &event : g_events) {
+                if (event.id != hw::kEventVblank || event.at <= time) continue;
+                const auto left = event.at - time;
+                if (left <= saved_period)
+                    event.at = time + std::max<std::uint64_t>(1, left * period / saved_period);
+            }
+        }
+    }
     dmac::state(s);
     sync_vu_thread();
     if (s.loading() && !s.transient()) {
