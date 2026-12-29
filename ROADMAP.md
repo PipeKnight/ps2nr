@@ -1,0 +1,223 @@
+# ps2nr development roadmap
+
+**29 December 2026 · Engineering plan**
+
+The goal is to make each new PS2 port inherit reliable PC controls, display settings, sound, saves and diagnostics. Game-specific work should concentrate on what only that game can tell us: which camera is active, how its engine reads a pedal or when a race begins.
+
+The first three milestones establish a reproducible baseline, share code between WRC 3 and WRC 4 while preserving their differences, and make graphics quality recover after a slowdown. Game migrations are on hold. The milestones describe planned work and acceptance tests; the baseline section describes what was observed in the source.
+
+**Jump to:** [Baseline](#2-establish-what-exists) · [Reuse policy](#3-reuse-policy) · [Architecture](#4-architecture-four-layers-and-a-narrow-family-boundary) · [Milestones](#5-implementation-sequence-and-acceptance-tests) · [Verification](#7-verification-rollback-and-eventual-adoption)
+
+## 1. What to carry forward from Re-Amped
+
+[RC Revenge Pro: Re-Amped](https://github.com/BTTFForever/rc-revenge-pro-re-amped/tree/cff67efaceaac4d7ae3f2217f05feeef17edd392) by BTTFForever is a useful reference for the player experience. A player can bind throttle to a trigger, pause without confirming a menu item, see the correct button prompt and return to driving. If the GPU falls behind, the game can reduce quality temporarily without overwriting the player's preference. These are useful end-to-end tests for ps2nr.
+
+The reference has unusually deep knowledge of one game. Its author describes 1,730 decompiled functions, debug information and six specific VU1 programs. Its native Vulkan renderer knows the game's draw sequence. Its controller effects know which surface a car is on. A general runtime sees lower-level operations and cannot infer those facts reliably. The reference's reported latency, racing results, hardware coverage and frame rates are observations about that port. They are not ps2nr benchmarks.
+
+For each pilot, record the features verified, games covered, remaining per-game code, maintenance effort and regressions. One intervention in a physics loop can cost more than an entire settings screen.
+
+| Ownership | Examples | Evidence needed before enabling |
+|---|---|---|
+| Shared host | Settings, screen modes, bindings, audio recovery, frame pacing, diagnostics, backup policy | A host or backend capability test and a safe failure path |
+| Shared service plus adapter | Hor+ camera, in-game prompts, entry from a game's pause menu, surface feedback, split-screen layout | Verified game identity, a trustworthy signal or hook, and a fallback |
+| Individual game | Physics and AI, draw distance, editor limits, opponent count, engine-specific shaders, semantic motion interpolation | A separate experiment with game-specific state and gameplay tests |
+
+## 2. Establish what exists
+
+### 2.1 Profile duplication
+
+At [the baseline revision](https://github.com/PipeKnight/ps2nr/tree/bd1585db576691fe6c361fea8e31d1f155db664b), I split the 22 profiles at file boundaries and compared the full text of each file patch, including hunk headers. The last column counts the largest group of identical patches for a given file. Runtime behavior still needs separate tests.
+
+| Patched file | Profiles touching it | Largest identical group |
+|---|---:|---:|
+| `host/window.cpp` | 22 | 5 |
+| `host/keymap.cpp` | 22 | 2 |
+| `runtime/src/gs/gpu/gpu.cpp` | 22 | 2 |
+| `runtime/src/iop/sio2.cpp` | 22 | 10 |
+| `host/quickmenu.cpp` | 21 | 16 |
+| `host/pad_ports.hpp` | 20 | 20 |
+| `host/pad_guess.hpp` | 20 | 19 |
+| `host/start_hint.hpp` | 19 | 19 |
+| `host/frame_clock.hpp`, `host/start_sdl.hpp`, `tests/frame_clock.cpp` (each) | 11 | 11 |
+
+Start with the large groups of identical patches. The first four rows need closer review: every profile touches those files, but most changes are different.
+
+WRC 3 and WRC 4 share **61 of 65** file patches. The four differences are `host/keymap.cpp`, `host/pad_test.cpp`, `runtime/src/gs/gpu/gs.wgsl` and `tests/wrc_road.cpp`. Escape sends Start and Triangle in WRC 3; WRC 4 needs Start alone. A binding can become a parameter. A shader difference needs its own visual evidence.
+
+### 2.2 Build on these systems
+
+| Existing entry point | Next change |
+|---|---|
+| `scripts/export_backend.py`, `.github/workflows/ci.yml` | Keep deterministic SDK generation, commit pins, SHA-256 verification, achievement identity and all-profile exports. Add a resolved capability manifest, origin inventory and per-file comparison. |
+| `host/quickmenu.cpp`, `host/keymap.cpp`, `host/window.cpp`, `host/wheel_force.hpp` | Separate persistent preferences, device capabilities and per-player input contexts. Keep SDL2 working while evaluating any SDL3 requirement. |
+| `host/auto_scale.hpp`, `host/window.cpp`, `runtime/src/gs/gpu/gpu.cpp` | The base host can lower 2× once. GPU timestamps are optional. Add a measured, reversible controller with a conservative fallback. |
+| `host/sound_out.hpp`, `runtime/src/iop/sio2.cpp`, `runtime/src/quick_keys.inc` | Extend existing audio, card backups, recovery, quick states and input recording. Test failure handling before altering formats. |
+| `scripts/replay.py`, `scripts/test_vu0_codegen.py`, `scripts/test_vu_codegen.py`, `tests/hwalpha.cpp` | Reuse input replay, interpreter comparisons and renderer differential tests as reference paths. |
+| `PS2_GPU_BENCH` in `gpu.cpp`, `scripts/hwdiff.py`, `tests/present_capture*` | Existing in-process frame replay and picture comparison reduce the work. The new deliverable is a portable, versioned capture that a separate build can replay. |
+
+## 3. Reuse policy
+
+Keep the reusable core under MIT. Use Re-Amped as a reference for behavior, architecture and test cases. Its [porting guide](https://github.com/BTTFForever/rc-revenge-pro-re-amped/blob/cff67efaceaac4d7ae3f2217f05feeef17edd392/docs/PORTING_FROM_THIS_PROJECT.md) distinguishes the project's GPL-3.0 code from separately licensed dependencies.
+
+1. Check the exact revision, file headers, nested dependencies and local changes before adopting any component. Record the source, authors, license, modifications and required notices.
+2. Use independently written implementations or material with verified compatible permissions. For a useful GPL component, ask the relevant rights holders whether they can also offer it under MIT. A request alone grants no permission.
+3. Keep copyright and license texts with the code and in the applicable packages. Credit upstream work in the README. Check source archives, embedded SDKs and binary distributions separately.
+4. Evaluate the benefit and maintenance cost of a specific implementation before considering a license change. Keep game data and generated game code out of the repository.
+
+## 4. Architecture: four layers and a narrow family boundary
+
+1. **Core.** Keep EE translation, VU execution, memory, IOP, SIO2, GS, SPU2, timing, system calls and disc access independent of the racing genre. Own deterministic state and safe synchronization points here. No hardware UI dependency in the core.
+2. **PC services.** Provide presentation, graphics policy, SDL devices, settings, overlay, accessibility, saves, achievements integration, diagnostics, performance measurements and launcher contracts. Keep policy separate from backend operations.
+3. **Optional racing services.** Consume validated telemetry for pedals, steering, wheel forces, feedback, instruments, cameras, lap timing and experiments in presentation. These services must compile out or remain idle for unrelated games.
+4. **Game adapters.** Own executable signatures, regional layouts, probes, context and camera detection, game-specific rendering repairs and any approved guest modifications. A family library may sit here when at least two adapters demonstrate the same semantics.
+
+**Data flow:** Read guest state at a defined emulation boundary. Publish an immutable, versioned snapshot with a simulation tick, player ID, units, validity flags and generation number. Render, overlay and device code consume snapshots without retaining guest pointers. Apply configuration changes on the owning thread. Invalidate stale samples on reset, save load, device reassignment and game changes. Keep effects read-only unless a separately reviewed hook explicitly permits a write.
+
+**Profile resolution:** Resolve versioned defaults → optional genre → one reviewed family → title → exact edition. Keep user preferences separate. A feature is active only when compiled support, backend/device support, verified adapter capabilities and user policy agree. Reject unknown fields, cycles, incompatible overrides and ambiguous signatures. Print the resolved value and its origin in diagnostics. An unknown edition disables unsafe hooks; reject unsupported discs when even the base launch is unsafe.
+
+Use a small validated TOML schema, or an equivalent format already supported by the build tools. Generate stable C++ descriptors at export time. An illustrative declaration:
+
+```toml
+schema = 1
+game = "wrc-4"
+family = "wrc"
+
+[input]
+escape_actions = ["start"]
+
+[camera]
+provider = "wrc"
+requires_verified_edition = true
+
+[presentation]
+interpolation = "off"
+```
+
+The declaration requests a provider. It cannot certify that a camera, RPM value or device is available. Preserve existing `.diff` support for genuinely unique changes during the transition. Fail on overlapping patch ownership and avoid a new hierarchy of hand-edited full-file patches.
+
+## 5. Implementation sequence and acceptance tests
+
+### Milestone 0 — Establish a trustworthy baseline
+
+1. Record public and candidate revisions separately. Inventory each of the 22 exported profiles by file contents, modes, patch origins, build options, supported editions, dependencies, licenses and configuration versions. Use only independently verified inputs.
+2. Establish reproducibility: export twice at the same commit from clean independent directories and compare archive hashes. Across commits compare normalized paths, file hashes, modes and generated metadata separately. The archive prefix and `PIPEKNIGHT` record contain the revision, so a new commit can change the ZIP hash even when behavior is identical.
+3. Define a replay record: executable and SDK hashes, disc identity, state version, isolated card, RTC, region, actual input samples, renderer, driver, worker mode, cache state and seed. Separate cold preparation from measured runs. Reject unexpected compiler activity during a warm measurement.
+4. Run each baseline against itself first. Capture raw frame hashes, chip PCM, sample counts, guest cycles, card reads/writes and contents, and selected memory checkpoints. Keep stretched device audio separate. For threaded runs log the input consumed by the guest and presentation sequence numbers.
+5. Measure performance separately on the same machine and power state. Report median and p95/p99 frame times, missed deadlines, GPU busy time, CPU time, queue depth, audio underruns, peak memory and first-playable time. Record at least three comparable warm runs and the variance.
+
+**Exit:** All profiles resolve or have a recorded blocker. Identical control runs are reproducible before they are used for pass/fail comparisons. A known mismatch stays visible. A change to timing, visuals or audio requires a documented expectation and a separate control.
+
+### Milestone 1 — Consolidate without changing play
+
+1. Start with common pad-slot selection, device guessing, startup hints and clock helpers. Compare each exported file and preserve exceptions. Extract reusable behavior from `quickmenu.cpp` before attempting `window.cpp`, `sio2.cpp` or `gpu.cpp`.
+2. Introduce the schema and capability report. Run the old and new profile paths side by side in tests. Require a reviewed reason for every output difference. Preserve existing keys, CLI and environment overrides, save paths, state compatibility, controller databases and achievement IDs.
+3. Pilot WRC 3 and WRC 4. Extract shared camera math and verified road handling. Keep Escape mappings, shader choices and their expected results explicit. Test pause, resume, menu navigation, road seams, headlights, depth and HUD anchors.
+4. Use Enthusia's `--driving` probe as an independent test of the context interface. Add Bomberman Kart as a non-racing control for four ports, multitap and reconnect. Use Auto Modellista to test a separate graphics menu, its 1×–4× limit and existing shortcut assignments.
+5. Investigate Rally Evolved, TOCA 2/3, TXR Zero/3, Drift/Drift 2/Kaido and the Tourist Trophy/Gran Turismo family separately. Shared branding is only a hypothesis. Require matching structures and behavior across editions before sharing hooks.
+
+**Exit:** All 22 SDKs export reproducibly. The pilots preserve expected pad packets, images, PCM, cycles, cards and menu behavior. Unknown editions and missing providers fail safely. A family fix has one implementation and distinct per-game tests.
+
+### Milestone 2 — Make graphics quality recover automatically
+
+1. Extend `AutoScale` with an **observe-only** mode. Collect GPU timing asynchronously where supported. Separate GPU cost from CPU emulation, shader compilation, uploads, loading, audio throttling and time waiting for presentation. Mark missing or stale samples. Avoid synchronous GPU readback in the hot path.
+2. Track requested, supported and effective quality separately. Start with a reversible 2× ↔ 1× prototype. Add 3×, 4×, 6× and 8× only where supported, bounded by the user's ceiling, profile, allocation limits and peak memory while switching. Preserve fixed scale as a reliable opt-out.
+3. Use sustained pressure to lower one step, longer stable headroom to attempt recovery, and a cooldown with increasing delay after failed upgrades. Ignore pause, loading, resize and device loss. Without reliable GPU attribution, keep the conservative path and record why. Treat audio starvation as a separate signal.
+4. Prepare resources off the active path where safe, commit at a frame boundary and retain the working set on failure. Protect pipeline caches and respect current FXC warmup limits. Test allocation, bind, shader and device-loss failures at every supported transition.
+5. Evaluate FXAA, supersampling, sharpening, anisotropic and nearest/bilinear filtering independently. Separate world textures from HUD/text only when classification is reliable. Let the player choose whether resolution or anti-aliasing gives way first. Avoid importing the reference port's quality ladder unchanged.
+6. Exercise WebGPU through Vulkan, D3D12 and Metal as available. Test adapter selection on hybrid systems, cached and corrupt pipelines, fallback startup and presentation without unnecessary CPU copies. Keep a working software diagnostic path. Test worker counts and split-screen load before tuning concurrency.
+
+**Exit:** A sustained GPU overload causes a controlled reduction; stable headroom restores quality without exceeding the request. CPU-only slowdown, a single stall and a pause cause no inappropriate step. An oscillating trace cannot thrash resources. Failed upgrades retain a valid picture. Preferences on disk never change. Verify with synthetic traces and hardware, and report any backend with missing evidence.
+
+### Milestone 3 — Deliver a consistent PC experience
+
+1. **Settings and overlay.** Build a shared, controller-accessible menu with keyboard and mouse navigation, focus recovery, scalable text, contrast, localization, themes and per-game shortcut overrides. Keep an escape route after invalid rebinding. Label options as live, restart-required or unavailable, with the reason. Add a timer to revert unusable display changes. A game's own menu can later open the same screen and return focus correctly.
+2. **Window and display.** Offer monitor selection, automatic and explicit resolutions, windowed, borderless and supported exclusive modes. Handle DPI, resize, monitor removal, minimize/restore, cursor hiding, sleep inhibition and exit confirmation. Track pause reasons so restoring focus never resumes a game paused for another reason.
+3. **Pacing and VRR.** Separate guest fields, simulation steps, rendered pictures and actual presents in the UI and logs. Preserve each edition's timing, including 50 Hz and fractional NTSC where applicable. Test sync modes, focus changes and refresh rates from 60 through 240 Hz. A 162 FPS limit on a 165 Hz screen is an optional experiment when appropriate; it neither proves VRR engagement nor produces 162 distinct game states.
+4. **Audio.** Offer device choice, default-device changes, normal and low-latency buffers, gain, mute in background and controlled time stretching. Handle unplug, missing drivers, recovery and joined worker shutdown. Keep video and controllers usable without audio. Preserve guest channel modes where available. Separate engine, music and effects controls require access to individual streams. Measure latency and underruns locally; do not adopt Re-Amped's figures as targets.
+5. **Storage.** Extend card backups and recovery with single-writer protection, safe same-directory replacement, explicit flush and recovery tests on each OS. Keep settings, game saves, quick states and enhancements separate. Test disk-full, abrupt exit, partial writes, damaged states, concurrent writers, upgrade and rollback. Validate card slot count and edition compatibility before import. Keep PC-only values out of the PS2 save format.
+6. **Launcher and diagnostics.** Define a common library or CLI contract first. Validate supported ISO/BIN/CUE layouts, region, boot executable, truncation and actual CPU/GPU requirements. Preserve original media during conversion. Test Unicode paths, remembered and switched discs, command-line launch, progress, reuse, shortcuts, local icon handling and actionable errors. Keep the last two logs and an opt-in redacted diagnostic bundle. Never upload captures automatically.
+
+**Exit:** A player can complete setup, change settings, recover from a display mistake, lose and regain a controller or sound device, save, update and reload without editing files. Test the packaged entry point. Reject any path that silently replaces a valid save or activates an unsupported feature.
+
+### Milestone 4 — Share input, racing feedback and prompts
+
+1. **Per-player input.** Keep classic controls available. Offer optional analog racing triggers with face buttons intact. Convert pressure in the common PS2 pad backend. Test partial, full, release and simultaneous digital input through SIO2. Preserve game-specific curves, start boosts and simultaneous pedal behavior. Never impose trigger subtraction across all games.
+2. **Bindings and contexts.** Support sticks, triggers, keyboard sharing, multiple controllers, per-player dead zones, calibration, sensitivity, conflict resolution and reset. Separate host UI navigation from guest gameplay. Model menu, driving, pause, replay, loading, cutscene and unknown. On a context switch suppress held actions until released. When guest context is unknown, retain the safe existing mapping.
+3. **Prompts.** Resolve actions after remapping for each player. Support original, match-device and hidden prompts. Filter stick noise before changing device identity. Implement host glyphs first using authorized artwork. In-game replacements require verified action mapping, atlas regions, language, viewport and cache invalidation. The current texture-pack path is inactive on `PS2_GPU_HW=1`; provide a tested alternative or keep the original prompt.
+4. **Telemetry.** Begin with speed, RPM, throttle, brake, gear and pause state. Add wheel slip, suspension travel, speed limits, surface, impacts, airborne and boost only when validated. Distinguish missing data from zero. Test units, ranges, stale readings, replay, loss of focus and per-player ownership.
+5. **Effects.** Keep original rumble and wheel feedback. Add independently adjustable menu haptics, trigger resistance, ABS, gear shifts, surface effects and light cues for vehicle color, countdowns, impacts and laps. Cap output, offer reduced flashing, release resistance when unused, and restore neutral output on every exit path. Treat Xbox impulse triggers and Steam Controller audio haptics as hardware experiments. Defer SDL3 migration until a measured compatibility gap justifies it.
+6. **Optional consumers.** Feed instruments, lap displays or an opt-in local SimHub bridge from the same read-only telemetry. Require separate user consent and safety limits before any motion-platform output.
+
+**Exit:** Holding throttle while pausing cannot activate a menu item. Unplugging and reconnecting a pad cannot switch players or leave an effect active. Virtual-device tests cover routing and actual stop commands. Real controllers and wheels must confirm physical behavior before a device is listed as supported.
+
+### Milestone 5 — Widescreen, HUD and multiplayer
+
+1. Provide shared aspect, pixel-aspect, viewport, projection, safe-area and anchor calculations. Test 4:3, 16:9, 16:10, 21:9 and 32:9, including live resize and PAL/NTSC differences. Keep original geometry and overscan controls selectable.
+2. Let the adapter identify gameplay cameras, projection updates, culling, mirrors, FMV, menus and editor views. Expand horizontal field of view only when the camera and visibility logic support it. Preserve video aspect and permit separate HUD and menu scaling. Avoid globally stretching sprites.
+3. Calculate each split-screen viewport separately. Validate both orientations where supported, per-player maps, rain, shared countdowns, prompts and feedback. Adding players or opponents requires a separate game investigation into AI, memory, serialization and performance.
+4. Reproduce the same race across aspect ratios. Compare AI positions, collisions, wheel contacts, RNG, lap times and finishing order at identical simulation ticks. Identify cases where wider visibility changes physics. Keep a behavior-changing correction optional and separately documented.
+
+**Exit:** Expanded views reveal additional scene content with correct proportions. No missing geometry, displaced HUD, broken video or unapproved simulation change. Fall back to the original viewport when a camera signature fails.
+
+### Milestone 6 — Build two independent debugging tools
+
+**A. Portable graphics replay**
+
+1. Extend the existing benchmark with a versioned capture of initial GS state, relevant VRAM pages, ordered transfers, draw commands, synchronization, display state and referenced resource data. Begin with a single self-contained frame. Add a preceding frame sequence for feedback and temporal effects.
+2. Replay offline in a fresh process. Separate guest-level captures for cross-renderer comparisons from backend-specific captures for performance work. Reject malformed lengths, unsupported versions, missing pages and inconsistent resources.
+3. Compare output, intermediate surfaces and the first differing draw. Pilot WRC headlights and roads, Auto Modellista HUD strips and an upload-heavy TOCA scene. Use exact comparisons for unchanged paths and reviewed masks or tolerances for intentionally different rendering.
+4. Keep raw captures private because they may contain game textures or memory. Publish synthetic minimal reproductions where possible.
+
+**B. Function comparison and incremental native replacements**
+
+1. Profile translated functions by inclusive time, exclusive time, frequency and stalls. Pick one expensive, deterministic leaf with bounded memory access. Support stripped binaries through validated edition signatures; debug symbols are optional.
+2. Run the current translation as the reference and an independent replacement on isolated inputs. Compare return state, live registers, flags, touched memory, exceptions, guest time and side effects. Prevent duplicate audio, DMA, file, card or device operations. Exclude unsafe functions until those effects can be isolated.
+3. Save the first mismatch privately and minimize it. Test thousands of representative calls, rare branches, boundary values and every supported edition. Validate against an independent interpreter or other trusted evidence where available: two equivalent implementations can share a bug.
+4. Enable only after a measurable end-to-end win, an explicit allowlist and an immediate fallback. Record the original function identity and invalidate stale approvals on an executable change.
+
+**Exit:** A deliberately corrupted draw and an incorrect replacement are both detected and localized. A disabled replacement follows the reference path exactly. No full-game decompilation is required.
+
+### Milestone 7 — Investigate high refresh without changing game speed
+
+1. Inventory the actual clocks: VBlank, physics, AI, input, sound, animations, race timers and presentation. Do not impose the reference game's 20 ms physics step or US timing on PAL titles. Preserve existing guest scheduling.
+2. Select a verified camera and one vehicle. Retain previous/current snapshots and interpolate presentation-only transforms, using stable orientation interpolation. Measure the additional latency. Reset on camera cuts, teleports, loading, quick loads, replay seeks and discontinuities. Never feed an interpolated transform back into simulation.
+3. Expand to wheels, secondary animation, particles, projectiles, textures, HUD, replays and split-screen only after the pilot passes. Check engine pitch, fades, controller effects and random-number consumption. Isolate visual randomness when a game-specific investigation supports it.
+4. Compare original cadence with 60, 90, 120, 144, 165 and 240 Hz presentation where the device supports them. Run the aspect-ratio matrix at fixed simulation ticks. Count distinct pictures, repeated presents, input latency, audio drift, physics checksums and race results. Provide an immediate smooth-motion toggle.
+
+**Exit:** The pilot produces genuinely new intermediate pictures, preserves game speed and deterministic gameplay, and meets a measured latency budget. If the adapter cannot expose reliable render state, offer improved pacing only. A 240 Hz swapchain is insufficient evidence of 240 FPS gameplay.
+
+## 6. Keep individual game changes out of the foundation backlog
+
+| Feature | Backend support worth building | Decision reserved for each game |
+|---|---|---|
+| Native renderer, subpixel precision, shadows and reflections | Capture, timing, texture decoding, cache and transfer measurements, optional specialized path with fallback | VU microprogram semantics, lighting, draw order, geometry corrections and native replacement |
+| Fast boot and loading | State-aware request, timeout and ordinary boot fallback | Safe intro skips, required initialization, legal screens, direct-to-race entry and music timing |
+| In-game settings | Reusable overlay, theme, localization, focus and return contract | Menu hook, font rights, layout, pause semantics and exit confirmation |
+| Track editor, opponent limits, debug menus and cheats | Bounds checks, safe writes, optional settings, achievement restrictions | Grid and layer changes, case-collision handling, memory limits, progression and reversible unlocks |
+| Speed, AI and visibility | Deterministic state comparison and event traces | Physics outside the camera, AI frequency, RNG ownership, collision rules and balancing |
+
+Online multiplayer, cloud saves, platform-specific achievements, HDR, commercial upscalers, Reflex, photo mode, a general mod platform and HD texture distribution need separate proposals. The reference's omissions do not define ps2nr's gaps. Preserve existing wheel support, RetroAchievements, texture replacements and macOS support where available.
+
+## 7. Verification, rollback and eventual adoption
+
+1. **Every change:** keep licensing, refactoring, behavioral changes and performance changes independently reversible. A profile change should show a resolved before/after diff. A shared change should list all affected profiles.
+2. **Public CI:** run synthetic tests, profile validation, deterministic exports, package inspection and negative tests with no disc data. Cover Windows x64, Linux x64 and macOS arm64; preserve supported web builds. Report queued or unassigned workers separately from test failures.
+3. **Private QA:** use licensed local inputs, fixed RTC, isolated state and card copies. Never publish raw state, translated source, captures, signing material or player logs.
+4. **Controls:** compare release against itself, candidate against itself, then release against candidate. Windowed synchronous tests need `PS2_ONE_THREAD=1`; `PS2_THREADS=0` alone does not force that path. Test production threading separately. Diagnose the first divergent input, guest event, draw or PCM sample before changing tolerances.
+5. **Compatibility cases:** include fractional NTSC timing and HUD integrity in Auto Modellista, old PAL saves and tutorial entry in TOCA, controller continuity in Bomberman, analog pressure in Enthusia, and device shutdown in R: Racing. Recheck cold setup, warm reuse, missing audio, failed video, damaged saves and cache rollback.
+6. **Hardware evidence:** record adapter, driver, OS, refresh mode and actual renderer. Test NVIDIA, AMD, Intel and Apple hardware where available. Software rendering validates logic but cannot certify hardware timings, VRR, physical haptics or thermal behavior. Validate Android lifecycle, sustained performance and temperature separately if that target is reopened.
+7. **Only after migration is explicitly resumed:** inventory the then-current game heads and packaging methods again. Export candidate SDKs, run nonpublishing builds, inspect every package, compare same-input play, then update each passing game's exact revision and SHA-256 separately. A failure leaves its existing pin intact. Keep the previous compatible SDK and configuration rollback path.
+
+### First deliverables
+
+- **01 — Rights and artifacts:** component inventory, notice checklist and independent package inspection.
+- **02 — Baseline:** 22-profile report, per-file hashes, reproducibility checks, replay schema and first same-build controls.
+- **03 — Family pilot:** WRC 3/4 common implementation, explicit four-file differences, Enthusia context fixture and Bomberman control.
+- **04 — First visible improvement:** observe-only GPU timing report followed by a reversible 1×/2× trial and failure-injection results.
+
+Review these results before enabling new defaults across more profiles. Record failed cases alongside successful ones.
+
+## 8. References
+
+- BTTFForever, RC Revenge Pro: Re-Amped [v0.5.1](https://github.com/BTTFForever/rc-revenge-pro-re-amped/releases/tag/v0.5.1), commit `cff67efaceaac4d7ae3f2217f05feeef17edd392`: [README](https://github.com/BTTFForever/rc-revenge-pro-re-amped/blob/cff67efaceaac4d7ae3f2217f05feeef17edd392/README.md), [license](https://github.com/BTTFForever/rc-revenge-pro-re-amped/blob/cff67efaceaac4d7ae3f2217f05feeef17edd392/LICENSE), [porting guide](https://github.com/BTTFForever/rc-revenge-pro-re-amped/blob/cff67efaceaac4d7ae3f2217f05feeef17edd392/docs/PORTING_FROM_THIS_PROJECT.md), [reuse audit §§5, 7, 15](https://github.com/BTTFForever/rc-revenge-pro-re-amped/blob/cff67efaceaac4d7ae3f2217f05feeef17edd392/PORTING_REUSE_AUDIT.md), [pacing](https://github.com/BTTFForever/rc-revenge-pro-re-amped/blob/cff67efaceaac4d7ae3f2217f05feeef17edd392/REALTIME_PACING_DESIGN.md), [controller design](https://github.com/BTTFForever/rc-revenge-pro-re-amped/blob/cff67efaceaac4d7ae3f2217f05feeef17edd392/CONTROLLER_FX_DESIGN.md).
+- PipeKnight, public ps2nr: [license](https://github.com/PipeKnight/ps2nr/blob/bd1585db576691fe6c361fea8e31d1f155db664b/LICENSE), [build and link rules](https://github.com/PipeKnight/ps2nr/blob/bd1585db576691fe6c361fea8e31d1f155db664b/CMakeLists.txt), [exporter](https://github.com/PipeKnight/ps2nr/blob/bd1585db576691fe6c361fea8e31d1f155db664b/scripts/export_backend.py), [profiles](https://github.com/PipeKnight/ps2nr/tree/bd1585db576691fe6c361fea8e31d1f155db664b/profiles).
