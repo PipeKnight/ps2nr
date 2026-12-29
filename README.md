@@ -239,6 +239,9 @@ repositories. The original patches and author credits remain in each game.
   uses PipeKnight's MIT setup progress patches shared with Drift 2.
   The scripts retain ps2nr's runtime target selection, library checks,
   installation locks and job limits.
+* [Tokyo Xtreme Racer Drift](https://github.com/PipeKnight/tokyo-xtreme-racer-drift/tree/4308752916600416cfb159222711dcb6512c29dd/patches)
+  uses the same PipeKnight MIT setup patches as Sega Rally 2006 and Drift 2.
+  The SDK check simulates successful and failed Ninja builds with progress on and off.
 
 The Wangan profile adapts
 PipeKnight's [disc type patch](https://github.com/PipeKnight/wangan-midnight/blob/c242b92b17934cf198d92e3faae83198b54d4d9f/patches/disc-type.patch)

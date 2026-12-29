@@ -2991,7 +2991,7 @@
 +};
 --- a/scripts/fetch_dxc.sh
 +++ b/scripts/fetch_dxc.sh
-@@ -8,10 +8,9 @@
+@@ -8,10 +8,10 @@
  file=${2:-dxc_2026_09_29.zip}
  sha256=${3:-ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1}
  here=$(cd "$(dirname "$0")/.." && pwd)
@@ -3000,10 +3000,11 @@
  # fetch_download retries, and uses a file saved by hand in downloads/ (scripts/fetch_lib.sh, docs/fetch-retry.md).
  . "$here/scripts/fetch_lib.sh"
 +fetch_begin dxc
++fetch_step 0.20 'Downloading the shader compiler for Direct3D 12'
  fetch_download dxc "$target" dxc.zip "https://github.com/microsoft/DirectXShaderCompiler/releases/download/$version/$file" "$sha256" || exit 1
  got=$(fetch_sha256 "$target/dxc.zip")
  if [ "$got" != "$sha256" ]; then rm -f "$target/dxc.zip"; echo "dxc: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
-@@ -27,4 +26,5 @@
+@@ -27,4 +27,5 @@
  done
  cp "$target/unpacked/"LICEN[CS]E*.txt "$target/"
  rm -rf "$target/unpacked" "$target/dxc.zip"
@@ -3077,7 +3078,7 @@
 
  # SHA-256 of a file: sha256sum on Linux, Git Bash and BusyBox, shasum on macOS, Python as the last resort.
  # The hash runs inside the file's folder with the plain file name: Git Bash does not turn a path that holds an apostrophe
-@@ -16,6 +74,13 @@
+@@ -16,6 +74,16 @@
    else (cd "$fs_dir" && python -I -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "$fs_name"); fi
  }
 
@@ -3088,10 +3089,13 @@
 +    mv -f "$here/../downloads/$fd_name.part-$$" "$here/../downloads/$fd_name"; } 2> /dev/null || true
 +}
 +
++# fetch_step <number 0 to 1> <words>: a line for a launcher that shows the progress of the setup (PS2_PROGRESS=1)
++fetch_step() { [ "${PS2_PROGRESS:-}" != 1 ] || printf 'progress %s %s\n' "$1" "$2"; }
++
  # fetch_download <label> <folder> <file name to write there> <url> <expected sha256>
  # Returns 0 when <folder>/<file name> exists afterwards, 1 (after a message that says what to do by hand) when not.
  # curl runs inside <folder> with a plain file name: curl from Git for Windows reads its command line in the ANSI code page
-@@ -24,6 +89,14 @@
+@@ -24,6 +92,14 @@
    fd_label=$1; fd_dir=$2; fd_out=$3; fd_url=$4; fd_sha=$5
    fd_name=${fd_url##*/}
    fd_hand="$here/downloads/$fd_name"
@@ -3106,7 +3110,7 @@
    if [ -f "$fd_hand" ]; then
      if [ "$(fetch_sha256 "$fd_hand")" = "$fd_sha" ] && cp "$fd_hand" "$fd_dir/$fd_out"; then
        echo "$fd_label: using the file you saved by hand: $fd_hand"
-@@ -37,7 +110,7 @@
+@@ -37,7 +113,7 @@
      fd_flags="$fd_flags --retry-all-errors"
    fi
    # shellcheck disable=SC2086
@@ -3117,7 +3121,7 @@
    if command -v cygpath > /dev/null; then fd_show=$(cygpath -w "$fd_show"); fi
 --- a/scripts/fetch_sdl2.sh
 +++ b/scripts/fetch_sdl2.sh
-@@ -9,13 +9,12 @@
+@@ -9,13 +9,13 @@
  [ -n "$sha256" ] || [ "$version" != "$pinned" ] || sha256=f15cff5fca62ec9381a016ef1d42a95c638cd72d2f226ba5781c76fe43dbd1ac
  [ -n "$sha256" ] || { echo "SDL2: no SHA-256 known for $version: pass it as the second argument" >&2; exit 1; }
  here=$(cd "$(dirname "$0")/.." && pwd)
@@ -3129,10 +3133,11 @@
  # fetch_download retries, and uses a file saved by hand in downloads/ (scripts/fetch_lib.sh, docs/fetch-retry.md).
  . "$here/scripts/fetch_lib.sh"
 +fetch_begin sdl2
++fetch_step 0.18 'Downloading the library for windows, sound and controllers'
  fetch_download SDL2 "$target" sdl2.zip "$url" "$sha256" || exit 1
  got=$(fetch_sha256 "$target/sdl2.zip")
  if [ "$got" != "$sha256" ]; then rm -f "$target/sdl2.zip"; echo "SDL2: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
-@@ -23,4 +22,5 @@
+@@ -23,4 +23,5 @@
  if command -v unzip > /dev/null; then unzip -o -q "$target/sdl2.zip" -d "$target"; else (cd "$target" && tar -xmf sdl2.zip); fi
  cp -R "$target/SDL2-$version/x86_64-w64-mingw32/." "$target"
  rm -rf "$target/SDL2-$version" "$target/sdl2.zip"
@@ -3149,7 +3154,7 @@
  os=$(uname -s | sed "s/Darwin/macos/;s/Linux/linux/;s/MINGW.*/windows/;s/MSYS.*/windows/")
  arch=$(uname -m | sed "s/arm64/aarch64/")
  [ "$os" = windows ] && arch=$arch-gnu
-@@ -22,16 +21,17 @@
+@@ -22,16 +21,18 @@
    esac
  fi
  [ -n "$sha256" ] || { echo "wgpu-native: no SHA-256 known for $version: pass it as the second argument" >&2; exit 1; }
@@ -3160,6 +3165,7 @@
  # fetch_download retries, and uses a file saved by hand in downloads/ (scripts/fetch_lib.sh, docs/fetch-retry.md).
  . "$here/scripts/fetch_lib.sh"
 +fetch_begin wgpu-native
++fetch_step 0.16 'Downloading the graphics library'
  fetch_download wgpu-native "$target" wgpu.zip "$url" "$sha256" || exit 1
  got=$(fetch_sha256 "$target/wgpu.zip")
  if [ "$got" != "$sha256" ]; then rm -f "$target/wgpu.zip"; echo "wgpu-native: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
@@ -3212,14 +3218,23 @@
        fi
        if [ -x "$tools/chdunpack" ]; then
          echo "Unpacking the .chd disc image into a normal disc image (the game keeps it): this takes a few minutes"
-@@ -287,7 +297,6 @@
+@@ -282,14 +292,15 @@
+ }
+
+ echo "== [3/6] machine code to C++"
++[ "${PS2_PROGRESS:-}" != 1 ] || echo "progress 0.28 Translating the program of the game"
+ touch "$game/entries.txt"
+ translate
 
  ninja_jobs=
  if [ -n "${PS2_JOBS:-}" ]; then
 -  case "$PS2_JOBS" in ''|*[!0-9]*|0*) echo "PS2_JOBS=$PS2_JOBS: expected a positive number" >&2; exit 2 ;; esac
    ninja_jobs="-j$PS2_JOBS"
  fi
++. "$here/ninja_steps.sh"
  . "$here/runtime.sh"
+ . "$here/build_units.sh"
+
 --- a/scripts/setup.sh
 +++ b/scripts/setup.sh
 @@ -282,7 +282,21 @@
@@ -3245,12 +3260,18 @@
    echo "== fetching wgpu-native for the native runner"
    "$ROOT/scripts/fetch_wgpu.sh"
  fi
-@@ -302,5 +316,5 @@
+@@ -302,5 +316,11 @@
  . "$ROOT/scripts/configure.sh"
  check_configuration "$ROOT/build/tools" CMAKE_BUILD_TYPE
  configure_folder "$ROOT/build/tools" CMAKE_BUILD_TYPE -DCMAKE_BUILD_TYPE=Release -DPS2_REQUIRE_SDL2=ON "${cxx_flags[@]}" || exit 1
 -ninja -C "$ROOT/build/tools" eerecomp vurecomp
-+ninja -C "$ROOT/build/tools" ${PS2_JOBS:+-j$PS2_JOBS} eerecomp vurecomp
++[ "${PS2_PROGRESS:-}" != 1 ] || echo "progress 0.22 Building the translator"
++if [ "${PS2_PROGRESS:-}" = 1 ]; then
++  . "$ROOT/scripts/ninja_steps.sh"
++  ninja -C "$ROOT/build/tools" ${PS2_JOBS:+-j$PS2_JOBS} eerecomp vurecomp 2>&1 | ps2_ninja_steps "$ROOT/build/tools/ninja.log" 22 6 'Building the translator' || { tail -n 30 "$ROOT/build/tools/ninja.log" >&2; exit 1; }
++else
++  ninja -C "$ROOT/build/tools" ${PS2_JOBS:+-j$PS2_JOBS} eerecomp vurecomp
++fi
  echo "== ready"
 --- /dev/null
 +++ b/tests/slow_uploads.cpp
@@ -3305,3 +3326,54 @@
 +    if (!g_failures) std::puts("slow uploads: all checks passed");
 +    return g_failures != 0;
 +}
+--- a/scripts/build_units.sh
++++ b/scripts/build_units.sh
+@@ -107,7 +107,11 @@
+   [ "$half" -ge 2 ] || half=2
+   while :; do
+     rc=0
+-    ninja -C "$dir" $jobs $keep "$@" > "$log" 2>&1 || rc=$?
++    if [ "${PS2_PROGRESS:-}" = 1 ]; then
++      ninja -C "$dir" $jobs $keep "$@" 2>&1 | ps2_ninja_steps "$log" 50 38 'Building the game' || rc=${PIPESTATUS[0]}
++    else
++      ninja -C "$dir" $jobs $keep "$@" > "$log" 2>&1 || rc=$?
++    fi
+     [ "$rc" != 0 ] || return 0
+     round=$((round + 1))
+     ps2_ninja_report "$log"
+--- /dev/null
++++ b/scripts/ninja_steps.sh
+@@ -0,0 +1,16 @@
++# Sourced by setup.sh and port.sh. Every long build of the setup counts its steps for a launcher (PS2_PROGRESS=1).
++# ps2_ninja_steps <log> <from> <width> <words>: keeps ninja's output in <log> and writes its step numbers as progress, from <from> to
++# <from> + <width> hundredths, once per hundredth and at least every ten steps. A run of a few steps is over before anybody reads its number.
++ps2_ninja_steps() {
++  local line shown= said=0 at step
++  while IFS= read -r line || [ -n "$line" ]; do
++    printf '%s\n' "$line"
++    [[ "$line" =~ ^\[([0-9]+)/([0-9]+)\] ]] || continue
++    [ "${BASH_REMATCH[2]}" -ge 10 ] || continue
++    step=$((10#${BASH_REMATCH[1]}))
++    at=$(( $2 + $3 * step / 10#${BASH_REMATCH[2]} ))
++    [ "$at" != "$shown" ] || [ $((step - said)) -ge 10 ] || continue
++    shown=$at; said=$step
++    printf 'progress 0.%02d %s, step %s of %s. The first setup can take long on a slow processor\n' "$at" "$4" "$step" "${BASH_REMATCH[2]}" >&3
++  done 3>&1 > "$1"
++}
+--- a/scripts/runtime.sh
++++ b/scripts/runtime.sh
+@@ -34,7 +34,13 @@
+     mkdir -p "$dir"
+     cmake -S "$ROOT" -B "$dir" -G Ninja -DCMAKE_BUILD_TYPE="$build_type" "${cxx_flags[@]}" "$@" > "$dir/cmake.log" 2>&1 || { tail -30 "$dir/cmake.log"; return 1; }
+   fi
+-  ninja -C "$dir" ${ninja_jobs:-} "$target" > "$dir/ninja.log" 2>&1 || { tail -30 "$dir/ninja.log"; return 1; }
++  local rc=0
++  if [ "${PS2_PROGRESS:-}" = 1 ]; then
++    ninja -C "$dir" ${ninja_jobs:-} "$target" 2>&1 | ps2_ninja_steps "$dir/ninja.log" 30 20 'Building the runtime' || rc=${PIPESTATUS[0]}
++  else
++    ninja -C "$dir" ${ninja_jobs:-} "$target" > "$dir/ninja.log" 2>&1 || rc=$?
++  fi
++  [ "$rc" = 0 ] || { tail -30 "$dir/ninja.log"; return 1; }
+   local built
+   built=$(grep -c ' Building ' "$dir/ninja.log" || true)
+   [ "$built" = 0 ] || echo "$([ "$target" = ps2runtime ] && echo runtime || echo renderer): built $built files in ${dir#$ROOT/}"
