@@ -193,6 +193,9 @@ jobs:
           folder = Path(os.environ["RUNNER_TEMP"])
           forbidden = ("pcsx2-gs/", "runtime/src/gs/pcsx2/", "tests/spu2_diff/", "tests/spu2_diff.py",
                        "scripts/clean_licenses.ps1", "cmake/pcsx2-gs")
+          import runpy
+          test = runpy.run_path(".github/check_fxc.py")
+          planners = {}
           for profile in profiles:
               game = profile.stem
               path = folder / "sdk.zip"
@@ -212,7 +215,11 @@ jobs:
                       assert z.read(prefix + key) == Path(key).read_bytes()
                   assert z.read(prefix + "PIPEKNIGHT").decode().splitlines() == [game, rev]
                   assert z.read(prefix + "host/ra_game.hpp") == achievement_identity(game)
+                  if game != "auto-modellista":
+                      body = test["planner"](z.read(prefix + "runtime/src/gs/gpu/gpu.cpp").decode())
+                      planners.setdefault(body, []).append(game)
               print(game, expected, flush=True)
+          test["check"](planners)
           PY
 
   web:

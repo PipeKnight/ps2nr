@@ -6156,6 +6156,8 @@ static void prewarm_scales() {
     const bool automatic = os::env("PS2_AUTO_SCALE") == "1";
     const auto ultra = os::env("PS2_PREWARM_ULTRA");
     const auto standard = os::env("PS2_PREWARM_STANDARD");
+    // FXC can spend minutes on unused scales. Preserve Auto and explicit Ultra warmup.
+    if (!automatic && ultra != "1" && g_dx12_compiler && std::strcmp(g_dx12_compiler, "FXC") == 0) return;
     const bool regular = !automatic && g_scale <= 4 && os::env("PS2_NO_VU_THREAD") != "1" &&
                          standard == "1" && ultra != "0";
     const bool high = !automatic && (ultra == "1" || (ultra.empty() && g_scale >= 6));
