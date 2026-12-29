@@ -233,6 +233,12 @@ repositories. The original patches and author credits remain in each game.
   (after João Alano's device-loss report) to named devices and microphone
   capture. It waits for the worker on normal return. On immediate process
   exit it leaves SDL running if the device is still opening after a second.
+  The shutdown test holds a simulated open until the timeout and waits
+  for the worker to finish using the simulated device before teardown.
+* [Sega Rally 2006](https://github.com/PipeKnight/sega-rally-2006/tree/5552d371bb725f1830f0509708bc5f8077344608/patches)
+  uses PipeKnight's MIT setup progress patches shared with Drift 2.
+  The scripts retain ps2nr's runtime target selection, library checks,
+  installation locks and job limits.
 
 The Wangan profile adapts
 PipeKnight's [disc type patch](https://github.com/PipeKnight/wangan-midnight/blob/c242b92b17934cf198d92e3faae83198b54d4d9f/patches/disc-type.patch)

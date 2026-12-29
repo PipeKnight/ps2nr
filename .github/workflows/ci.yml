@@ -215,6 +215,15 @@ jobs:
                       assert z.read(prefix + key) == Path(key).read_bytes()
                   assert z.read(prefix + "PIPEKNIGHT").decode().splitlines() == [game, rev]
                   assert z.read(prefix + "host/ra_game.hpp") == achievement_identity(game)
+                  if game == "r-racing-evolution":
+                      root = folder / "sound-device"
+                      for name in ("tests/sound_device.cpp", "host/sound_device.hpp"):
+                          (root / name).parent.mkdir(parents=True, exist_ok=True)
+                          (root / name).write_bytes(z.read(prefix + name))
+                      subprocess.run(["clang++", "-std=c++20", "-pthread", "-fsanitize=undefined",
+                                      "-fno-sanitize-recover=all", "tests/sound_device.cpp", "-o", "device"],
+                                     cwd=root, check=True)
+                      subprocess.run(["./device"], cwd=root, check=True, timeout=60)
                   if game != "auto-modellista":
                       body = test["planner"](z.read(prefix + "runtime/src/gs/gpu/gpu.cpp").decode())
                       planners.setdefault(body, []).append(game)

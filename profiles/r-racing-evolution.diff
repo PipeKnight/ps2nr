@@ -5381,12 +5381,13 @@
      ps2_ninja_report "$log"
 --- /dev/null
 +++ b/tests/sound_device.cpp
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,212 @@
 +// No game data, no sound device: host/sound_device.hpp with a made-up sound system. Build: ninja ps2sounddevicetest (prints "sound device: 0 failed").
 +#include "../host/sound_device.hpp"
 +
 +#include <algorithm>
 +#include <cstdio>
++#include <condition_variable>
 +#include <mutex>
 +#include <set>
 +
@@ -5398,6 +5399,12 @@
 +
 +struct System {
 +    std::mutex lock;
++    std::condition_variable changed;
++    bool hold_open = false, opening = false;
++    void wait_for_open() {
++        std::unique_lock g(lock);
++        changed.wait(g, [&] { return at_once == 0 && opens != 0; });
++    }
 +    std::atomic<bool> hold{false}, probing{false};
 +    std::set<std::uint32_t> open;
 +    std::uint32_t next = 1;
@@ -5413,10 +5420,16 @@
 +    struct Inside {
 +        System *s;
 +        explicit Inside(System *system) : s(system) { std::lock_guard g(s->lock); s->most_at_once = std::max(s->most_at_once, ++s->at_once); }
-+        ~Inside() { std::lock_guard g(s->lock); --s->at_once; }
++        ~Inside() { std::lock_guard g(s->lock); --s->at_once; s->changed.notify_all(); }
 +    };
 +    std::uint32_t open() {
 +        Inside inside(s);
++        {
++            std::unique_lock g(s->lock);
++            s->opening = true;
++            s->changed.notify_all();
++            s->changed.wait(g, [&] { return !s->hold_open; });
++        }
 +        if (s->open_ms) std::this_thread::sleep_for(std::chrono::milliseconds(s->open_ms));
 +        std::lock_guard g(s->lock);
 +        ++s->opens;
@@ -5538,17 +5551,30 @@
 +        check(!k.busy() && s.open.empty() && !s.wrong_close && s.most_at_once == 1, "shutdown closes once and joins");
 +    }
 +    {   // the game ends while an attempt takes longer than the second it waits: it says so, and the caller leaves the sound system up
-+        System s; s.open_ms = 1500; s.open.insert(1); Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 1;
++        System s; s.hold_open = true; s.open.insert(1); Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 1;
 +        check(k.stop(), "nothing to wait for without an attempt");
 +        k.removed(1);
 +        k.poll(now, d);
++        {
++            std::unique_lock g(s.lock);
++            s.changed.wait(g, [&] { return s.opening; });
++        }
 +        check(!k.stop(true), "an attempt that still runs is reported");
-+        { std::lock_guard g(s.lock); check(s.at_once == 1, "its thread is inside the sound system"); }
-+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));  // the made-up system has to outlive it
++        {
++            std::lock_guard g(s.lock);
++            check(s.at_once == 1 && !s.opens, "its thread is inside the sound system");
++            s.hold_open = false;
++            s.changed.notify_all();
++        }
++        // The detached worker must finish using the fake system before it goes out of scope.
++        s.wait_for_open();
++        check(s.open.size() == 1 && !s.wrong_close, "the detached open completed");
 +        System q; q.open_ms = 100; q.open.insert(1); Keeper j(Fake{&q}); d = 1;
 +        j.removed(1);
 +        j.poll(now, d);
-+        check(j.stop(true) && q.open.empty(), "one that ends in time is not");
++        const bool ended = j.stop(true);
++        q.wait_for_open();
++        check(ended && q.open.empty(), "one that ends in time is not");
 +    }
 +    {   // the device is lost while the keeper still asks whether it is: no second thread beside the first
 +        System s; s.alive_ms = 1300; s.open.insert(1); Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 1;
