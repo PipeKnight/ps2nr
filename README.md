@@ -177,18 +177,16 @@ also use Rally Evolved's interrupted download recovery. The TOCA games
 validate the job count before compiling the CHD reader.
 The nine setup profiles serialize library installation with an operating
 system file lock so overlapping downloads cannot create nested folders.
-The [Kaido Racer update](https://github.com/PipeKnight/kaido-battle-2/commit/b1366f071c0c21a5401f4a2ad6601076eced36cf)
-uses the same five MIT vector patches as Initial D. Its profile applies
-the immediate operand guard to generator 34, which already implements
-the rounding, jump handling, division and cleanup changes.
+The [Kaido Racer 1.0.2 profile](https://github.com/PipeKnight/kaido-battle-2/commit/2620eb3a87a3e7ecac0a520474c33b6d2867a9ce)
+uses the common ps2nr generator 34 without the extra immediate operand
+guard. The game withdrew the five vector patches pending race tests and
+the sound recovery worker after a shutdown crash. Silent startup remains
+available through the common SDL code.
 
 These profiles adapt the following MIT patches from PipeKnight's game
 repositories. The original patches and author credits remain in each game.
 
-* [Kaido Racer](https://github.com/PipeKnight/kaido-battle-2/tree/eacab9873a14b159afd66bb8ac96aa19f8ec4ef7/patches) restores the saved video rate and
-  retries a lost sound device. The window thread owns device selection
-  and joins the worker at shutdown. The sound system stays active while
-  a microphone is configured.
+* [Kaido Racer](https://github.com/PipeKnight/kaido-battle-2/tree/2620eb3a87a3e7ecac0a520474c33b6d2867a9ce/patches) restores the saved video rate.
 * [Initial D](https://github.com/PipeKnight/initial-d-special-stage/tree/5cdeff9e3ff25a8776422cbc0d2c49376b9b705a/patches), [Racing Battle](https://github.com/PipeKnight/racing-battle-c1-grand-prix/tree/5cc24bb469190aa6ac48fb3c07f7366cadc38b81/patches),
   [Enthusia](https://github.com/PipeKnight/enthusia-professional-racing/tree/651a90af2e8303be15af8e66076d0e2e26c6f036/patches), Kaido Racer and
   [Battle Gear 3](https://github.com/PipeKnight/battle-gear-3/tree/d1ca7e5ca21008a1d7cb78accc81037d7b1b486d/patches) prepare VU1 programs through the live
