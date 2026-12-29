@@ -210,6 +210,10 @@ repositories. The original patches and author credits remain in each game.
   message loop and aligns thread data to 16 bytes.
 * [Tokyo Xtreme Racer Drift 2](https://github.com/PipeKnight/tokyo-xtreme-racer-drift-2/tree/00cdacfdec9dd2c594cabfc0deec04176f79dc6f/patches) stages library downloads
   before installation, reuses verified archives and reports setup progress.
+  [Tokyo Xtreme Racer Zero](https://github.com/PipeKnight/tokyo-xtreme-racer-zero/tree/dc41131142bc6fb345fbc992781506a2d8cbf1af/patches)
+  and [Tokyo Xtreme Racer 3](https://github.com/PipeKnight/tokyo-xtreme-racer-3/tree/8541bdef9be8818cea0751325da65be35e1f054e/patches)
+  use those same download, translator and Ninja progress steps. Racer 3
+  also adapts PipeKnight's MIT upload fallback to the ps2nr GPU and CMake files.
   Rally Evolved uses the same installation checks and reports progress
   for its translator, runtime and two game builds separately. Both keep
   ps2nr's path handling, compiler configuration checks and slow upload fallback.
