@@ -16,7 +16,7 @@
              string(REPLACE ":" ";" pair "${entry}")
              list(GET pair 0 hdr)
              list(GET pair 1 sym)
-@@ -365,6 +365,20 @@
+@@ -365,6 +365,23 @@
          target_link_libraries(ps2savetest PRIVATE synchronization)
      endif()
      # which graphics chips get the draw program without wgpu's run-time checks by default (no game, no graphics): ninja ps2trustedtest
@@ -34,10 +34,13 @@
 +    if(WIN32)
 +        target_link_libraries(ps2soundstarttest PRIVATE synchronization)
 +    endif()
++    # a lost sound device comes back (host/sound_device.hpp), no game, no device and no runtime needed: ninja ps2sounddevicetest
++    add_executable(ps2sounddevicetest EXCLUDE_FROM_ALL tests/sound_device.cpp)
++    target_link_libraries(ps2sounddevicetest PRIVATE pthread)
      add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
      target_include_directories(ps2trustedtest PRIVATE runtime/src)
      # triangle texel read bounds (runtime/src/gs/gpu/texel_bounds.hpp) against random UV and STQ triangles sampled like gs.wgsl: ninja ps2triangletexeltest
-@@ -1080,6 +1094,8 @@
+@@ -1080,6 +1097,8 @@
      if(WIN32)
          target_link_libraries(ps2vifdefertest PRIVATE synchronization)
      endif()
@@ -46,7 +49,7 @@
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1208,6 +1224,7 @@
+@@ -1208,6 +1227,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -1584,7 +1587,16 @@
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
  #include "ps2/hitch.hpp"
-@@ -102,6 +108,15 @@
+@@ -93,6 +99,8 @@
+ #include "wheel_force.hpp"
+ #include "ps2/video.hpp"
+ #include "sound_out.hpp"
++#include "sound_device.hpp"
++#include <mutex>
+ #include "stretch.hpp"
+ #include "../runtime/src/gs/backend.hpp"
+ namespace ps2::gs {
+@@ -102,6 +110,15 @@
  #include "../runtime/src/gs/gpu/gpu.hpp"
  #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
  #endif
@@ -1600,7 +1612,7 @@
 
  namespace {
 
-@@ -161,6 +176,10 @@
+@@ -161,6 +178,10 @@
  // change). The choice sits in keys.ini ('look = ...'); PS2_LOOK=0..5 or a look word overrides it for a run and is not written.
  int g_look = keymap::kDefaultLook;
  bool g_look_forced = false;
@@ -1611,7 +1623,7 @@
  constexpr int kOverscanCount = 5;  // 0=off, 1=3%, 2=5%, 3=7%, 4=10%
  int g_overscan = 0;
 
-@@ -210,8 +229,9 @@
+@@ -210,8 +231,9 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
@@ -1622,7 +1634,7 @@
  bool g_auto_lowered = false;
  bool g_renderer_locked = false, g_other_renderer = false;  // PS2_GS was set before the start; PCSX2's renderer drew when the scale was last looked at
  bool g_scale_locked = false;  // PS2_SCALE was set before the start: keys.ini does not count
-@@ -228,6 +248,7 @@
+@@ -228,6 +250,7 @@
  std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the menu is open (the game's frames stand still)
 
  void refresh_title() {
@@ -1630,7 +1642,7 @@
      std::string title = g_speed_title;
      if (!g_notice_text.empty()) title = g_notice_text + "   |   " + title;
      if (!g_game_title.empty()) title = g_game_title + "   |   " + title;
-@@ -421,6 +442,7 @@
+@@ -421,6 +444,7 @@
          }
          if (other_port > 0) {
              std::swap(g_pads[0], g_pads[other_port]);
@@ -1638,7 +1650,7 @@
              std::fprintf(stderr, "[pad] %s switched to port 1 (swapped with port %d)\n", dev.name.c_str(), other_port + 1);
          } else {
              if (g_pads[0]) {
-@@ -434,6 +456,7 @@
+@@ -434,6 +458,7 @@
                  std::fprintf(stderr, "[pad] cannot open controller %d: %s\n", dev.device_index, SDL_GetError());
          }
      }
@@ -1646,7 +1658,7 @@
      g_keys.controller_port1_guid = dev.guid;
      g_keys.controller_port1_name = dev.name;
      if (persist) {
-@@ -483,24 +506,33 @@
+@@ -483,24 +508,33 @@
      bind_port1_controller(next, true);
  }
 
@@ -1692,7 +1704,7 @@
  }
 
  void close_pad(SDL_JoystickID id) {
-@@ -510,7 +542,87 @@
+@@ -510,7 +544,87 @@
          std::fprintf(stderr, "[pad] %s unplugged from port %d\n", or_unknown(SDL_GameControllerName(pad)), port + 1);
          SDL_GameControllerClose(pad);
          pad = nullptr;
@@ -1781,7 +1793,7 @@
  }
 
  // --- PS2_PAD_SCRIPT: virtual controllers, to test without hardware ---
-@@ -518,6 +630,8 @@
+@@ -518,6 +632,8 @@
  // PS2_PAD_SCRIPT=<file> plugs in virtual game controllers (SDL's virtual joysticks, which go through the same game controller
  // code as a real pad) and plays a sequence on them, one step per line, at a video frame of the game:
  //   <frame> plug <n>                          plugs in virtual controller n (0 to 3)
@@ -1790,7 +1802,7 @@
  //   <frame> unplug <n>                        pulls it out again
  //   <frame> button <n> <name> <frames>        holds a button: a b x y back guide start leftstick rightstick leftshoulder
  //                                             rightshoulder dpup dpdown dpleft dpright
-@@ -555,7 +669,7 @@
+@@ -555,7 +671,7 @@
          std::fprintf(stderr, "[pad] frame %llu virtual controller %d rumbles: low %u high %u\n", static_cast<unsigned long long>(ps2::frames_run()), n, low, high);
      v.low = low;
      v.high = high;
@@ -1799,7 +1811,7 @@
  }
 
  Sint16 raw_axis(int control, int value) {
-@@ -586,7 +700,10 @@
+@@ -586,7 +702,10 @@
          step.pad = pad;
          const std::string w = what;
          bool ok = fields >= 3 && pad >= 0 && pad < 4;
@@ -1811,7 +1823,7 @@
          else if (ok && w == "button" && std::sscanf(line, "%*u %*s %*d %*s %llu", &frames) == 1) {
              step.kind = Step::kButton;
              step.control = SDL_GameControllerGetButtonFromString(name);
-@@ -609,7 +726,7 @@
+@@ -609,7 +728,7 @@
      std::fprintf(stderr, "[pad] playing %zu steps from %s on virtual controllers\n", g_script.size(), path.c_str());
  }
 
@@ -1820,7 +1832,7 @@
      VirtualPad &v = g_virtual[n];
      if (on == (v.joystick != nullptr)) return;
      if (!on) {
-@@ -634,6 +751,14 @@
+@@ -634,6 +753,14 @@
      desc.name = kNames[n];
      desc.userdata = reinterpret_cast<void *>(static_cast<std::intptr_t>(n));
      desc.Rumble = virtual_rumble;
@@ -1835,7 +1847,7 @@
      const int device = SDL_JoystickAttachVirtualEx(&desc);
      v.joystick = device >= 0 ? SDL_JoystickOpen(device) : nullptr;
      if (!v.joystick) {
-@@ -669,7 +794,7 @@
+@@ -669,7 +796,7 @@
      for (; g_next_step < g_script.size() && g_script[g_next_step].frame <= now; ++g_next_step) {
          const Step &s = g_script[g_next_step];
          if (s.kind == Step::kPlug || s.kind == Step::kUnplug) {
@@ -1844,7 +1856,7 @@
              continue;
          }
          SDL_Joystick *j = g_virtual[s.pad].joystick;
-@@ -691,6 +816,12 @@
+@@ -691,6 +818,12 @@
      if ((SDL_GetRelativeMouseMode() == SDL_TRUE) != want) SDL_SetRelativeMouseMode(want ? SDL_TRUE : SDL_FALSE);
      g_mouse_sum_x = g_mouse_sum_y = 0;
      g_mouse_vx = g_mouse_vy = 0.0;
@@ -1857,7 +1869,7 @@
  }
 
  void remember_keys_time() {
-@@ -719,17 +850,28 @@
+@@ -719,17 +852,28 @@
      } else {
          std::fprintf(stderr, "[keys] cannot write %s: the default keys are used and cannot be changed\n", g_keys_path.c_str());
      }
@@ -1894,7 +1906,7 @@
      for (const std::string &p : problems) std::fprintf(stderr, "[keys] %s, %s\n", g_keys_path.c_str(), p.c_str());
      g_keys = config;
      ps2::set_deinterlace_mode(config.deinterlace);
-@@ -917,7 +1059,11 @@
+@@ -917,7 +1061,11 @@
  void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
      if (ra::editing()) return;
      static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
@@ -1906,7 +1918,7 @@
      // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
      const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
      const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
-@@ -1009,18 +1155,22 @@
+@@ -1009,18 +1157,22 @@
      static std::uint16_t shifted[4] = {};
      static Uint32 select_since[4] = {}, select_tap_until[4] = {};
      static bool select_combo[4] = {};
@@ -1934,7 +1946,7 @@
      if (!use_pad) {
          shifted[port] = 0;
          select_since[port] = select_tap_until[port] = 0;
-@@ -1085,6 +1235,7 @@
+@@ -1085,6 +1237,7 @@
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
@@ -1942,7 +1954,7 @@
      if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
      if (g_menu.is_open() || wheel::step >= 0) g_block_input[port] = true;
      if (g_block_input[port]) {
-@@ -1142,6 +1293,29 @@
+@@ -1142,6 +1295,29 @@
      }
  }
 
@@ -1972,7 +1984,7 @@
  // F2: the next look (step -1: the one before, from the quick menu). The title says which one, and the choice goes into keys.ini (the
  // other lines of the file stay as they are).
  void cycle_look(int step = 1) {
-@@ -1160,14 +1334,48 @@
+@@ -1160,14 +1336,48 @@
      refresh_title();
      std::fprintf(stderr, "[video] picture look %d: %s\n", g_look, keymap::look_name(g_look));
      if (g_look_forced) return;
@@ -2024,7 +2036,7 @@
  }
 
  void window_pixels(int &w, int &h) {
-@@ -1202,6 +1410,11 @@
+@@ -1202,6 +1412,11 @@
  #endif
  }
 
@@ -2036,7 +2048,7 @@
  // Makes the panel (the menu, or the note after it) for the window's size and hands it to the one who draws (or takes it away).
  void menu_paint(bool show_again = true) {
      if (show_again) g_menu_redraw = true;
-@@ -1213,13 +1426,20 @@
+@@ -1213,13 +1428,20 @@
      int w = 0, h = 0;
      window_pixels(w, h);
      if (g_menu.is_open()) {
@@ -2061,7 +2073,7 @@
          v.sharp_now = g_sharp_now;
          v.sharp_next = g_sharp_next;
          v.sharp_locked = g_sharp_locked;
-@@ -1230,7 +1450,7 @@
+@@ -1230,7 +1452,7 @@
          v.bilinear = g_keys.bilinear;
          v.widescreen = ps2::widescreen_wanted();
          v.widescreen_built = ps2::g_options.widescreen_built;
@@ -2070,7 +2082,7 @@
          if (g_menu.on_keys_page()) {
              v.input_mode = static_cast<int>(g_keys.input_mode);
              v.input_mode_name = keymap::input_mode_name(g_keys.input_mode);
-@@ -1303,7 +1523,7 @@
+@@ -1303,7 +1525,7 @@
      g_note_text.clear();
      g_key_note.clear();
      g_volume_drag = false;
@@ -2079,7 +2091,7 @@
      g_menu.set_picture_entries(!ps2::gs::backend_on());
      g_menu.set_bilinear_entry(look_filters());
      g_menu.set_renderer_entry(ps2::gs::offered_backend() && g_gpu_present);
-@@ -1329,11 +1549,20 @@
+@@ -1329,11 +1551,20 @@
 
  void close_menu(const char *why) {
      if (!g_menu.is_open()) return;
@@ -2105,7 +2117,7 @@
      }
      g_menu.close();
      g_slow_watch.reset();
-@@ -1366,6 +1595,7 @@
+@@ -1366,6 +1597,7 @@
  }
 
  void write_pad_lines(const std::vector<int> &actions) {
@@ -2113,7 +2125,147 @@
      if (actions.empty()) return;
      rewrite_keys_file(
          [&](const std::string &text) {
-@@ -1592,8 +1822,12 @@
+@@ -1488,7 +1720,39 @@
+     return g_keys.mute || away ? 0.0f : ps2sound::volume_gain(g_keys.volume);
+ }
+
++SDL_AudioSpec g_audio_want{};  // what the game's sound is opened with
++std::mutex g_sound_system;  // held while SDL's sound starts from new: asking for events reads it
++struct SoundSystem {
++    std::uint32_t open() { SDL_AudioSpec have{}; return SDL_OpenAudioDevice(nullptr, 0, &g_audio_want, &have, 0); }
++    void close(std::uint32_t id) { SDL_CloseAudioDevice(id); }
++    void restart() {
++        // SDL_QuitSubSystem also closes capture devices owned by mic.cpp.
++        if (!ps2::os::env("PS2_MIC1").empty() || !ps2::os::env("PS2_MIC2").empty()) return;
++        const std::lock_guard alone(g_sound_system);
++        SDL_QuitSubSystem(SDL_INIT_AUDIO);
++        SDL_InitSubSystem(SDL_INIT_AUDIO);
++    }
++    bool alive() {
++        SDL_AudioSpec want = g_audio_want, have{};
++        want.callback = nullptr;  // only a question, it plays nothing
++        for (int i = 0, n = SDL_GetNumAudioDevices(0); i < n; ++i)
++            if (const char *name = SDL_GetAudioDeviceName(i, 0))
++                if (const SDL_AudioDeviceID id = SDL_OpenAudioDevice(name, 0, &want, &have, 0)) return SDL_CloseAudioDevice(id), true;
++        return false;
++    }
++};
++// sdl2-compat, SDL2 on top of SDL3: it reports a lost default device only as number 0
++bool sound_on_sdl3() {
++    static const bool yes = [] { SDL_version v; SDL_GetVersion(&v); return v.major == 2 && v.minor == 32 && v.patch >= 50; }();
++    return yes;
++}
++using SoundKeeper = ps2sound::DeviceKeeper<SoundSystem>;
++SoundKeeper g_sound;  // a lost sound device comes back by itself, host/sound_device.hpp
++std::atomic<bool> g_sound_changed{false};
++bool g_reselect = false;
++
+ void list_sound_devices() {
++    if (g_sound.busy()) return;
+     g_sound_devices.clear();
+     for (int i = 0, n = SDL_GetNumAudioDevices(0); i < n; ++i)
+         if (const char *name = SDL_GetAudioDeviceName(i, 0)) g_sound_devices.push_back(name);
+@@ -1501,6 +1765,7 @@
+     want.channels = 2;
+     want.samples = 1024;
+     want.callback = audio_callback;
++    g_audio_want = want;
+     const SDL_AudioDeviceID id = SDL_OpenAudioDevice(name, 0, &want, &have, 0);  // SDL converts to whatever the device itself runs at
+     g_audio = id;
+     return id != 0;
+@@ -1532,9 +1797,11 @@
+     if (!g_audio) open_sound_device(nullptr);
+     if (!g_audio) {
+         std::fprintf(stderr, "[audio] no sound device: %s\n", SDL_GetError());
++        g_sound.missing();
+         g_sound_note = "No sound device was found.";
+         return;
+     }
++    g_sound.selected();
+     if (!wanted.empty() && g_sound_open.empty()) {
+         g_sound_note = std::string(failed ? "Your device does not open" : "Your device is not there") + ": the default one plays.";
+         std::fprintf(stderr, "[audio] the sound device of keys.ini (%s) %s: the system's default plays\n", wanted.c_str(), failed ? "does not open" : "is not there");
+@@ -1544,6 +1811,12 @@
+
+ // While the game runs or waits: another device, playing from here on.
+ void switch_sound_device(bool wanted_is_gone = false) {
++    if (g_sound.busy()) {
++        g_reselect = true;
++        g_sound.arrived();
++        return;
++    }
++    g_sound_changed.store(true);
+     choose_sound_device(wanted_is_gone);
+     if (!g_audio) return;
+     SDL_PauseAudioDevice(g_audio, 0);
+@@ -1557,23 +1830,54 @@
+     if (!g_device_locked && g_keys.sound_device != g_sound_wanted) switch_sound_device();
+ }
+
+-// A device was plugged in or out. The one that plays is gone: the default takes over. The chosen one is back: it plays again. (When the
+-// system's default changes, SDL follows by itself.)
++// All SDL device ownership changes happen on the window thread. The worker
++// hands back a paused device. Only pace() on the producer resets the clock.
++void recover_sound() {
++    if (!g_pipe) return;
++    const auto now = static_cast<double>(SDL_GetPerformanceCounter()) / SDL_GetPerformanceFrequency();
++    auto device = g_audio.load();
++    switch (g_sound.poll(now, device)) {
++    case SoundKeeper::Change::gone:
++        g_audio.store(0);
++        g_sound_changed.store(true);
++        g_sound_open.clear();
++        g_sound_note = "No sound device was found.";
++        std::fprintf(stderr, "[audio] the sound device is gone; waiting for a replacement\n");
++        break;
++    case SoundKeeper::Change::back:
++        g_pipe->flush();
++        g_sound_changed.store(true);
++        g_sound_played = true;
++        g_audio.store(device);
++        g_sound_note.clear();
++        list_sound_devices();
++        if (!g_device_locked && !g_keys.sound_device.empty()) g_reselect = true;
++        if (!g_reselect) SDL_PauseAudioDevice(device, 0);
++        std::fprintf(stderr, "[audio] the sound is back\n");
++        break;
++    case SoundKeeper::Change::none: break;
++    }
++    if (g_reselect && !g_sound.busy()) {
++        g_reselect = false;
++        switch_sound_device();
++    }
++}
++
+ void sound_device_event(const SDL_AudioDeviceEvent &e) {
+     if (e.iscapture || !g_pipe) return;
+     if (e.type == SDL_AUDIODEVICEREMOVED) {
+-        if (g_audio && e.which == g_audio) {
+-            std::fprintf(stderr, "[audio] the sound device is gone (unplugged?)\n");
+-            switch_sound_device(true);
+-        } else {
+-            list_sound_devices();
+-        }
++        if (e.which && e.which == g_audio.load()) g_sound.removed(e.which);
++        else if (!e.which && sound_on_sdl3()) g_sound.suspect();
++        else list_sound_devices();
+     } else {
+-        const bool was_there = ps2sound::find_device(g_sound_devices, g_keys.sound_device) >= 0;  // (then it would not open: not tried again)
++        g_sound.arrived();
++        const bool present = ps2sound::find_device(g_sound_devices, g_keys.sound_device) >= 0;
+         list_sound_devices();
+-        const bool back = !was_there && !g_device_locked && g_sound_open.empty() && ps2sound::find_device(g_sound_devices, g_keys.sound_device) >= 0;
+-        if (!g_audio || back) switch_sound_device();
+-    }
++        if (!g_device_locked && !g_keys.sound_device.empty() && !present && g_sound_open.empty() &&
++            (g_sound.busy() || ps2sound::find_device(g_sound_devices, g_keys.sound_device) >= 0))
++            g_reselect = true;
++    }
++    recover_sound();
+     if (g_menu.is_open()) menu_paint();
+ }
+
+@@ -1592,8 +1896,12 @@
  void menu_command(quickmenu::Command c, int step) {
      using quickmenu::Command;
      switch (c) {
@@ -2127,7 +2279,7 @@
      case Command::save:
          close_menu("Quick save");
          g_note_wanted = true;  // the answer ("Saved") is shown over the picture
-@@ -1610,20 +1844,28 @@
+@@ -1610,20 +1918,28 @@
          ps2::quick_request(ps2::QuickKey::renderer);
          return;
      case Command::look: cycle_look(step); break;
@@ -2168,7 +2320,7 @@
      case Command::tex_pack:
          if (!ps2::tex_pack_loaded()) {
              set_notice("This renderer found no file it can use in the texture pack");
-@@ -1640,7 +1882,7 @@
+@@ -1640,7 +1956,7 @@
          }
          g_sharp_next = (g_sharp_next + step + 3) % 3;
          g_keys.sharp_2d = g_sharp_next;
@@ -2177,7 +2329,7 @@
          set_notice(std::string("Text and menus: ") + keymap::sharp_2d_word(g_sharp_next) + (g_sharp_next == g_sharp_now ? "" : ", used when the game starts the next time"));
          std::fprintf(stderr, "[menu] 2D art %s for the next start (this run: %s)\n", keymap::sharp_2d_word(g_sharp_next), keymap::sharp_2d_word(g_sharp_now));
          break;
-@@ -1682,6 +1924,24 @@
+@@ -1682,6 +1998,24 @@
          break;
      }
      case Command::fullscreen: toggle_fullscreen(); break;
@@ -2202,7 +2354,7 @@
      case Command::change_keys:
          g_menu.set_input_mode(static_cast<int>(g_keys.input_mode));
          refresh_controllers();
-@@ -1694,6 +1954,17 @@
+@@ -1694,6 +2028,17 @@
          rewrite_keys_file([](const std::string &t) { return keymap::with_input_mode(t, g_keys.input_mode); }, "input mode");
          g_key_note = std::string("Input mode: ") + keymap::input_mode_name(g_keys.input_mode);
          std::fprintf(stderr, "[menu] input mode: %s\n", keymap::input_mode_name(g_keys.input_mode));
@@ -2220,7 +2372,7 @@
          break;
      }
      case Command::controller_device:
-@@ -1774,6 +2045,10 @@
+@@ -1774,6 +2119,10 @@
          show_key_card("Keys in the quick menu");
          break;
      case Command::quit:
@@ -2231,7 +2383,7 @@
          std::fprintf(stderr, "[menu] Quit the game: the memory card is written, the game ends\n");
          ps2::flush_memory_card();  // right away, as when the window is closed
          ps2::halt("quit from the quick menu");
-@@ -1875,17 +2150,17 @@
+@@ -1875,17 +2224,17 @@
              break;
          // the program's keys keep working; those that need the game running close the menu first
          case SDL_SCANCODE_F2: if (!e.key.repeat) menu_command(Command::look, 1); break;
@@ -2253,7 +2405,7 @@
              break;
          }
          return true;
-@@ -1942,6 +2217,12 @@
+@@ -1942,6 +2291,12 @@
  }
 
  void show_notice() {
@@ -2266,12 +2418,10 @@
      ps2::QuickNotice n;
      if (ps2::quick_notice(n)) {
          if (n.kind == 5) {  // the choice stays for the next start
-@@ -1977,6 +2258,40 @@
-         g_note_text = std::move(g_slow_text);
-         g_slow_text.clear();
+@@ -1979,11 +2334,47 @@
          g_note_until = SDL_GetTicks() + 10000;
-+        menu_paint(false);
-+    }
+         menu_paint(false);
+     }
 +#ifdef PS2_GPU
 +    // No usable graphics card: say so for 12 s in all. Another note may stand in between; then this one comes back.
 +    // Its last moment counts too, although the note is already cleared above: otherwise some time is always left and it never goes.
@@ -2304,10 +2454,27 @@
 +        std::fprintf(stderr, "[window] the player is told: %s\n", start_hint::kText);
 +        g_note_text = start_hint::kText;
 +        g_note_until = SDL_GetTicks() + start_hint::kMilliseconds;
-         menu_paint(false);
-     }
++        menu_paint(false);
++    }
  }
-@@ -2025,6 +2340,8 @@
+
+ // PS2_HITCH_LOG=<ms>: SDL_PollEvent also pumps the system's messages and looks for controllers; say when it, or the handling of
+ // one event, took long (docs/hitches.md).
+ bool timed_poll_event(SDL_Event &e) {
++    const std::unique_lock system(g_sound_system, std::try_to_lock);
++    if (!system) return false;  // the events wait for the next picture
+     window_stage("asking the system for window events (SDL_PollEvent)");
+     if (!ps2::hitch::on()) return SDL_PollEvent(&e) != 0;
+     const auto t0 = ps2::hitch::Clock::now();
+@@ -2005,6 +2396,7 @@
+ };
+
+ void poll() {
++    recover_sound();
+     window_stage("window thread: starting a pass of poll()");
+     if (!g_script.empty()) play_pad_script();
+     ps2::quick_watchdog();
+@@ -2025,6 +2417,8 @@
              sound_device_event(e.adevice);
              continue;
          }
@@ -2316,7 +2483,7 @@
          if (wheel::event(e, g_window)) continue;
          if (menu_event(e)) continue;
          if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
-@@ -2038,6 +2355,8 @@
+@@ -2038,6 +2432,8 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
@@ -2325,7 +2492,7 @@
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2070,9 +2389,7 @@
+@@ -2070,9 +2466,7 @@
              match_port1_controller();
              if (g_menu.is_open() && g_menu.on_keys_page()) menu_paint();
          }
@@ -2336,7 +2503,7 @@
      }
      if (g_menu.is_open() && g_menu.capturing()) {
          bool timed_out = false;
-@@ -2099,6 +2416,14 @@
+@@ -2099,6 +2493,14 @@
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
  }
 
@@ -2351,7 +2518,7 @@
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
-@@ -2111,11 +2436,28 @@
+@@ -2111,11 +2513,28 @@
          g_tex_w = w;
          g_tex_h = h;
      }
@@ -2380,7 +2547,7 @@
  }
 
  void present() {
-@@ -2124,7 +2466,14 @@
+@@ -2124,7 +2543,14 @@
          return;
      }
      std::uint32_t w = 0, h = 0;
@@ -2396,7 +2563,19 @@
  }
 
  double audio_seconds() { return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency()); }
-@@ -2350,7 +2699,8 @@
+@@ -2215,6 +2641,11 @@
+ }
+
+ void pace() {
++    if (g_sound_changed.exchange(false)) {
++        g_audio_start_frames = 0;
++        g_last = 0;
++        g_pipe->reset_cadence();
++    }
+     // The first blocking readback can land after five frames. Keep the first
+     // samples queued until that present returns, then resume normal pacing.
+     // Always release before the queue can reach the clock pacing ceiling.
+@@ -2350,7 +2781,8 @@
  #endif
          if (actual == cur_scale) {
              if (actual == g_requested_scale) {
@@ -2406,7 +2585,7 @@
              } else {
                  set_notice("Resolution unavailable; kept " + std::to_string(actual) + "x");
              }
-@@ -2359,6 +2709,7 @@
+@@ -2359,6 +2791,7 @@
      }
      if (cur_scale != g_scale_now) {
          g_scale_now = g_scale_next = cur_scale;
@@ -2414,7 +2593,7 @@
          g_auto_lowered = false;
      }
      g_other_renderer = other;
-@@ -2386,8 +2737,24 @@
+@@ -2386,8 +2819,24 @@
                           target_hz, size.c_str(), tenths / 10, tenths % 10);
          }
      }
@@ -2440,7 +2619,18 @@
      char title[192];
      const double queued = queued_ms();
      char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
-@@ -2761,11 +3128,7 @@
+@@ -2693,7 +3142,9 @@
+ }
+
+ // at the end of a window run: how much sound the game made, how it was played, and how much silence there was
+-void finish_audio() {
++bool g_sound_ended = true;
++void finish_audio(bool exiting = false) {
++    g_sound_ended = g_sound.stop(exiting);
+     ps2host::mic_stop();
+     if (g_sound_played && g_pipe) {
+         if (const SDL_AudioDeviceID id = g_audio.exchange(0)) SDL_CloseAudioDevice(id);  // the device thread stops here
+@@ -2761,11 +3212,7 @@
          wheel::load(ps2::os::path(g_keys_path).parent_path() / "wheel.ini");
          wheel::scan();
      }
@@ -2453,7 +2643,7 @@
      load_keys();
      // Widescreen: the 'widescreen' line of keys.ini (the quick menu writes it) wins over --widescreen, so the player's last choice stays.
      if (g_keys.widescreen >= 0 && ps2::g_options.widescreen_built) {
-@@ -2779,6 +3142,7 @@
+@@ -2779,6 +3226,7 @@
      g_scale_locked = !ps2::os::env("PS2_SCALE").empty();
      if (!g_scale_locked && g_keys.scale >= 1) {
          ps2::os::set_env("PS2_SCALE", std::to_string(g_keys.scale));
@@ -2461,7 +2651,7 @@
          std::fprintf(stderr, "[video] resolution %dx from %s (scale = %d)\n", g_keys.scale, g_keys_path.c_str(), g_keys.scale);
      }
      // Who draws, the same way: PS2_GS when it is set, else the 'renderer' line of keys.ini, else the painter.
-@@ -2834,6 +3198,7 @@
+@@ -2834,6 +3282,7 @@
      if (g_window) {
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
@@ -2469,7 +2659,7 @@
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
                       fullscreen ? "desktop fullscreen" : "windowed");
      }
-@@ -2904,6 +3269,8 @@
+@@ -2904,6 +3353,8 @@
      for (int i = 0; i < SDL_NumJoysticks(); ++i)
          if (SDL_IsGameController(i)) open_pad(i);
      match_port1_controller();
@@ -2478,7 +2668,7 @@
      SDL_ShowCursor(SDL_DISABLE);  // no pointer over the game (the title bar and the window's edge still show it)
      g_notice_text = kStartNotice;
      std::fprintf(stderr, "[menu] the quick menu: F1%s on the keyboard, hold Select then press Start (or Guide) on a controller\n",
-@@ -2912,6 +3279,61 @@
+@@ -2912,6 +3363,61 @@
      refresh_title();
      apply_mouse_mode();
      return true;
@@ -2540,6 +2730,22 @@
  }
 
  #ifdef __linux__
+@@ -3124,13 +3630,13 @@
+     emulation.join();
+     ps2::gs::close_backend();
+     ps2::flush_memory_card();
+-    finish_audio();
++    finish_audio(true);
+ #ifdef __APPLE__
+     destroy_metal_view();
+ #endif
+     wheel_force::stop();
+     wheel::close();
+-    if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
++    if (g_card.state.load() == 0 && g_sound_ended) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
+     if (ps2::g_options.on_exit) ps2::g_options.on_exit();  // the host's log copy hands over the last lines before the process ends
+     std::fflush(nullptr);
+     std::_Exit(result);
 --- a/host/window.hpp
 +++ b/host/window.hpp
 @@ -1,9 +1,18 @@
@@ -4242,7 +4448,7 @@
      def("thbase", 37, "CancelAlarm", cancel_alarm);
 --- a/scripts/fetch_dxc.sh
 +++ b/scripts/fetch_dxc.sh
-@@ -8,10 +8,9 @@
+@@ -8,10 +8,10 @@
  file=${2:-dxc_2026_09_29.zip}
  sha256=${3:-ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1}
  here=$(cd "$(dirname "$0")/.." && pwd)
@@ -4251,10 +4457,11 @@
  # fetch_download retries, and uses a file saved by hand in downloads/ (scripts/fetch_lib.sh, docs/fetch-retry.md).
  . "$here/scripts/fetch_lib.sh"
 +fetch_begin dxc
++fetch_step 0.20 'Downloading the shader compiler for Direct3D 12'
  fetch_download dxc "$target" dxc.zip "https://github.com/microsoft/DirectXShaderCompiler/releases/download/$version/$file" "$sha256" || exit 1
  got=$(fetch_sha256 "$target/dxc.zip")
  if [ "$got" != "$sha256" ]; then rm -f "$target/dxc.zip"; echo "dxc: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
-@@ -27,4 +26,5 @@
+@@ -27,4 +27,5 @@
  done
  cp "$target/unpacked/"LICEN[CS]E*.txt "$target/"
  rm -rf "$target/unpacked" "$target/dxc.zip"
@@ -4328,7 +4535,7 @@
 
  # SHA-256 of a file: sha256sum on Linux, Git Bash and BusyBox, shasum on macOS, Python as the last resort.
  # The hash runs inside the file's folder with the plain file name: Git Bash does not turn a path that holds an apostrophe
-@@ -16,6 +74,13 @@
+@@ -16,6 +74,16 @@
    else (cd "$fs_dir" && python -I -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "$fs_name"); fi
  }
 
@@ -4339,10 +4546,13 @@
 +    mv -f "$here/../downloads/$fd_name.part-$$" "$here/../downloads/$fd_name"; } 2> /dev/null || true
 +}
 +
++# fetch_step <number 0 to 1> <words>: a line for a launcher that shows the progress of the setup (PS2_PROGRESS=1)
++fetch_step() { [ "${PS2_PROGRESS:-}" != 1 ] || printf 'progress %s %s\n' "$1" "$2"; }
++
  # fetch_download <label> <folder> <file name to write there> <url> <expected sha256>
  # Returns 0 when <folder>/<file name> exists afterwards, 1 (after a message that says what to do by hand) when not.
  # curl runs inside <folder> with a plain file name: curl from Git for Windows reads its command line in the ANSI code page
-@@ -24,6 +89,14 @@
+@@ -24,6 +92,14 @@
    fd_label=$1; fd_dir=$2; fd_out=$3; fd_url=$4; fd_sha=$5
    fd_name=${fd_url##*/}
    fd_hand="$here/downloads/$fd_name"
@@ -4357,7 +4567,7 @@
    if [ -f "$fd_hand" ]; then
      if [ "$(fetch_sha256 "$fd_hand")" = "$fd_sha" ] && cp "$fd_hand" "$fd_dir/$fd_out"; then
        echo "$fd_label: using the file you saved by hand: $fd_hand"
-@@ -37,7 +110,7 @@
+@@ -37,7 +113,7 @@
      fd_flags="$fd_flags --retry-all-errors"
    fi
    # shellcheck disable=SC2086
@@ -4368,7 +4578,7 @@
    if command -v cygpath > /dev/null; then fd_show=$(cygpath -w "$fd_show"); fi
 --- a/scripts/fetch_sdl2.sh
 +++ b/scripts/fetch_sdl2.sh
-@@ -9,13 +9,12 @@
+@@ -9,13 +9,13 @@
  [ -n "$sha256" ] || [ "$version" != "$pinned" ] || sha256=f15cff5fca62ec9381a016ef1d42a95c638cd72d2f226ba5781c76fe43dbd1ac
  [ -n "$sha256" ] || { echo "SDL2: no SHA-256 known for $version: pass it as the second argument" >&2; exit 1; }
  here=$(cd "$(dirname "$0")/.." && pwd)
@@ -4380,10 +4590,11 @@
  # fetch_download retries, and uses a file saved by hand in downloads/ (scripts/fetch_lib.sh, docs/fetch-retry.md).
  . "$here/scripts/fetch_lib.sh"
 +fetch_begin sdl2
++fetch_step 0.18 'Downloading the library for windows, sound and controllers'
  fetch_download SDL2 "$target" sdl2.zip "$url" "$sha256" || exit 1
  got=$(fetch_sha256 "$target/sdl2.zip")
  if [ "$got" != "$sha256" ]; then rm -f "$target/sdl2.zip"; echo "SDL2: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
-@@ -23,4 +22,5 @@
+@@ -23,4 +23,5 @@
  if command -v unzip > /dev/null; then unzip -o -q "$target/sdl2.zip" -d "$target"; else (cd "$target" && tar -xmf sdl2.zip); fi
  cp -R "$target/SDL2-$version/x86_64-w64-mingw32/." "$target"
  rm -rf "$target/SDL2-$version" "$target/sdl2.zip"
@@ -4400,7 +4611,7 @@
  os=$(uname -s | sed "s/Darwin/macos/;s/Linux/linux/;s/MINGW.*/windows/;s/MSYS.*/windows/")
  arch=$(uname -m | sed "s/arm64/aarch64/")
  [ "$os" = windows ] && arch=$arch-gnu
-@@ -22,16 +21,17 @@
+@@ -22,16 +21,18 @@
    esac
  fi
  [ -n "$sha256" ] || { echo "wgpu-native: no SHA-256 known for $version: pass it as the second argument" >&2; exit 1; }
@@ -4411,6 +4622,7 @@
  # fetch_download retries, and uses a file saved by hand in downloads/ (scripts/fetch_lib.sh, docs/fetch-retry.md).
  . "$here/scripts/fetch_lib.sh"
 +fetch_begin wgpu-native
++fetch_step 0.16 'Downloading the graphics library'
  fetch_download wgpu-native "$target" wgpu.zip "$url" "$sha256" || exit 1
  got=$(fetch_sha256 "$target/wgpu.zip")
  if [ "$got" != "$sha256" ]; then rm -f "$target/wgpu.zip"; echo "wgpu-native: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
@@ -4463,7 +4675,13 @@
        fi
        if [ -x "$tools/chdunpack" ]; then
          echo "Unpacking the .chd disc image into a normal disc image (the game keeps it): this takes a few minutes"
-@@ -287,7 +297,6 @@
+@@ -282,12 +292,12 @@
+ }
+
+ echo "== [3/6] machine code to C++"
++[ "${PS2_PROGRESS:-}" != 1 ] || echo "progress 0.28 Translating the program of the game"
+ touch "$game/entries.txt"
+ translate
 
  ninja_jobs=
  if [ -n "${PS2_JOBS:-}" ]; then
@@ -4496,11 +4714,12 @@
    echo "== fetching wgpu-native for the native runner"
    "$ROOT/scripts/fetch_wgpu.sh"
  fi
-@@ -302,5 +316,5 @@
+@@ -302,5 +316,6 @@
  . "$ROOT/scripts/configure.sh"
  check_configuration "$ROOT/build/tools" CMAKE_BUILD_TYPE
  configure_folder "$ROOT/build/tools" CMAKE_BUILD_TYPE -DCMAKE_BUILD_TYPE=Release -DPS2_REQUIRE_SDL2=ON "${cxx_flags[@]}" || exit 1
 -ninja -C "$ROOT/build/tools" eerecomp vurecomp
++[ "${PS2_PROGRESS:-}" != 1 ] || echo "progress 0.22 Building the translator"
 +ninja -C "$ROOT/build/tools" ${PS2_JOBS:+-j$PS2_JOBS} eerecomp vurecomp
  echo "== ready"
 --- /dev/null
@@ -4953,4 +5172,399 @@
 +    }
 +    std::printf("sound level: %u failed of %u checks\n", failed, checks);
 +    return failed ? 1 : 0;
++}
+--- /dev/null
++++ b/host/sound_device.hpp
+@@ -0,0 +1,149 @@
++#pragma once
++// Keeps the game's sound when its device goes away: a headset switched off, a cable pulled, a driver or sound server that restarts. The game
++// goes on without sound (the frame clock paces it) and this opens the system's default device again as soon as there is one.
++// Opening a device can take long, so a thread of its own does it and the game never waits for it.
++#include <atomic>
++#include <chrono>
++#include <cstdint>
++#include <memory>
++#include <thread>
++#include <utility>
++
++namespace ps2sound {
++
++// Backend: std::uint32_t open() (a paused device, or 0), void close(std::uint32_t), bool alive() (does any device still open?), void restart()
++// (the sound system from new; a sound server that came back needs it). They run on the helper thread, one after the other.
++template <class Backend>
++class DeviceKeeper {
++public:
++    enum class Change { none, gone, back };
++
++    explicit DeviceKeeper(Backend backend = {}) : m_backend(std::move(backend)) {}
++    DeviceKeeper(const DeviceKeeper &) = delete;
++    DeviceKeeper &operator=(const DeviceKeeper &) = delete;
++    ~DeviceKeeper() { stop(); }
++
++    // Any thread: the system says that this open device is gone, or that a device is new.
++    void removed(std::uint32_t id) { if (id) m_removed.store(id, std::memory_order_release); }
++    void arrived() { m_arrived.store(true, std::memory_order_release); }
++    // Any thread: some device is gone, and the system does not say whether it was this one. SDL3 below sdl2-compat does that: it moves the sound
++    // to the next default device by itself, but plays into nothing for ever when the sound server itself was restarted.
++    void suspect() { m_suspect.store(true, std::memory_order_release); }
++    // Before the first poll: there was no device at the start.
++    void missing() { m_without = true; }
++
++    // The game's thread, once per picture; never waits. `device` is the open one and becomes 0 with `gone` and the new one with `back`.
++    Change poll(double now, std::uint32_t &device) {
++        if (m_job && !m_job->done.load(std::memory_order_acquire)) return Change::none;  // one thread at a time in the sound system
++        if (const std::uint32_t id = m_removed.exchange(0, std::memory_order_acq_rel); id && id == device) {
++            device = 0;
++            m_without = true;
++            m_tries = 0;
++            start(id, false);
++            return Change::gone;
++        }
++        if (!m_without) return look(now, device);
++        if (m_job) {
++            m_thread.join();
++            const std::uint32_t id = std::exchange(m_job, nullptr)->device;
++            if (id) {
++                device = id;
++                m_without = false;
++                m_arrived.store(false, std::memory_order_relaxed);
++                return Change::back;
++            }
++            m_next = now + (++m_tries < 30 ? 2.0 : 10.0);
++            m_quiet = now + 1.0;  // a restarted sound system announces its old devices again
++        } else if (m_next == 0.0) {
++            m_next = now + 2.0;
++        }
++        if (now >= m_next || (now >= m_quiet && m_arrived.exchange(false, std::memory_order_acq_rel))) start(0, false);
++        return Change::none;
++    }
++
++    bool busy() const { return bool(m_job); }
++    // Called on the window thread after a successful manual open.
++    void selected() {
++        m_without = false;
++        m_tries = 0;
++        m_next = m_quiet = m_look = 0.0;
++        m_suspect.store(false);
++        m_arrived.store(false);
++        m_removed.store(0);
++    }
++    // At the end of the game. A device that nobody took is closed; an attempt that hangs is left behind after a second. False then: its thread
++    // is still inside the sound system, which must not be taken down under it. Without a device an attempt can take that long.
++    bool stop(bool exiting = false) {
++        if (!m_job) return true;
++        for (int i = 0; i < 100 && !m_job->done.load(std::memory_order_acquire); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
++        const bool ended = m_job->done.load(std::memory_order_acquire);
++        if (ended || !exiting) {
++            m_thread.join();
++            if (m_job->device) m_backend.close(m_job->device);
++        } else {
++            m_thread.detach();
++        }
++        m_job = nullptr;
++        return ended || !exiting;
++    }
++
++private:
++    struct Job {
++        std::atomic<bool> done{false};
++        std::uint32_t device = 0;
++        bool alive = true;
++    };
++
++    // One device is gone, maybe this one: a second later, when the system had the time to move the sound, ask whether any device still opens.
++    Change look(double now, std::uint32_t &device) {
++        if (m_job) {
++            m_thread.join();
++            if (std::exchange(m_job, nullptr)->alive || !device) return Change::none;
++            const std::uint32_t old = std::exchange(device, 0);
++            m_without = true;
++            m_tries = 0;
++            start(old, true);
++            return Change::gone;
++        }
++        if (m_suspect.exchange(false, std::memory_order_acq_rel) && m_look == 0.0) m_look = now + 1.0;
++        if (m_look == 0.0 || now < m_look) return Change::none;
++        m_look = 0.0;
++        if (!device) return Change::none;
++        m_job = std::make_shared<Job>();
++        m_thread = std::thread([job = m_job, backend = m_backend]() mutable {
++            job->alive = backend.alive();
++            job->done.store(true, std::memory_order_release);
++        });
++        return Change::none;
++    }
++
++    // `dead`: opening would succeed and play into nothing, so the sound system starts from new first.
++    void start(std::uint32_t old, bool dead) {
++        stop();
++        m_job = std::make_shared<Job>();
++        m_thread = std::thread([job = m_job, backend = m_backend, old, dead]() mutable {
++            if (old) backend.close(old);
++            if (dead) backend.restart();
++            job->device = backend.open();
++            if (!job->device) {
++                backend.restart();
++                job->device = backend.open();
++            }
++            job->done.store(true, std::memory_order_release);
++        });
++    }
++
++    Backend m_backend;
++    std::atomic<std::uint32_t> m_removed{0};
++    std::atomic<bool> m_arrived{false};
++    std::atomic<bool> m_suspect{false};
++    bool m_without = false;
++    int m_tries = 0;
++    double m_next = 0.0;
++    double m_quiet = 0.0;
++    double m_look = 0.0;
++    std::shared_ptr<Job> m_job;
++    std::thread m_thread;
++};
++
++} // namespace ps2sound
+--- a/host/stretch.hpp
++++ b/host/stretch.hpp
+@@ -106,6 +106,14 @@
+     void push(const std::int16_t *lr, std::size_t frames, double now);
+     // Once per video frame, before the wait for the sound: how fast the game runs is measured between these.
+     void frame(double now);
++    // The device was gone: what was measured before and meanwhile says nothing about the game's speed now.
++    void reset_cadence() {
++        marks_count_ = 0;
++        rate_.store(1.0, std::memory_order_relaxed);
++        frame_gap_.store(0.0, std::memory_order_relaxed);
++        pace_limit_ms_ = config_.pace_ms;
++        last_push_t_ = -1.0;
++    }
+     // Seconds the emulation spent waiting for the sound (that is not slowness of the game).
+     void note_wait(double seconds) { wait_since_ += seconds; }
+     // Sound waiting, in milliseconds of game time (what the title bar shows).
+--- a/scripts/build_units.sh
++++ b/scripts/build_units.sh
+@@ -99,6 +99,21 @@
+   tail -n 14 "$log" | cut -c1-300
+ }
+
++# Keeps ninja's output in <ninja.log> and passes its step numbers on as progress, from 0.30 to 0.88, once per hundredth.
++ps2_ninja_progress() {
++  local line shown=-1 at
++  while IFS= read -r line || [ -n "$line" ]; do
++    printf '%s\n' "$line"
++    if [[ "$line" =~ ^\[([0-9]+)/([0-9]+)\] ]]; then
++      at=$(( 30 + 58 * 10#${BASH_REMATCH[1]} / 10#${BASH_REMATCH[2]} ))
++      if [ "$at" != "$shown" ]; then
++        shown=$at
++        printf 'progress 0.%02d Building the game, step %s of %s. The first setup can take long on a slow processor\n' "$at" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" >&3
++      fi
++    fi
++  done 3>&1 > "$1"
++}
++
+ ps2_ninja() {
+   local dir=$1 log rc round=0 jobs="$ninja_jobs" half keep=
+   shift
+@@ -107,7 +122,11 @@
+   [ "$half" -ge 2 ] || half=2
+   while :; do
+     rc=0
+-    ninja -C "$dir" $jobs $keep "$@" > "$log" 2>&1 || rc=$?
++    if [ "${PS2_PROGRESS:-}" = 1 ]; then
++      ninja -C "$dir" $jobs $keep "$@" 2>&1 | ps2_ninja_progress "$log" || rc=${PIPESTATUS[0]}
++    else
++      ninja -C "$dir" $jobs $keep "$@" > "$log" 2>&1 || rc=$?
++    fi
+     [ "$rc" != 0 ] || return 0
+     round=$((round + 1))
+     ps2_ninja_report "$log"
+--- /dev/null
++++ b/tests/sound_device.cpp
+@@ -0,0 +1,186 @@
++// No game data, no sound device: host/sound_device.hpp with a made-up sound system. Build: ninja ps2sounddevicetest (prints "sound device: 0 failed").
++#include "../host/sound_device.hpp"
++
++#include <algorithm>
++#include <cstdio>
++#include <mutex>
++#include <set>
++
++namespace {
++int failed = 0;
++void check(bool ok, const char *message) {
++    if (!ok) { ++failed; std::fprintf(stderr, "FAIL: %s\n", message); }
++}
++
++struct System {
++    std::mutex lock;
++    std::atomic<bool> hold{false}, probing{false};
++    std::set<std::uint32_t> open;
++    std::uint32_t next = 1;
++    std::atomic<bool> device{true};         // the computer has one
++    bool stale = false;         // the server restarted: nothing opens before restart()
++    bool pretends = false;      // as SDL3: the default device "opens" even then and plays into nothing
++    int asked = 0, into_nothing = 0;
++    int alive_ms = 0, open_ms = 0, restarts = 0, at_once = 0, most_at_once = 0, wrong_close = 0;
++    std::atomic<int> opens{0};
++};
++struct Fake {
++    System *s;
++    struct Inside {
++        System *s;
++        explicit Inside(System *system) : s(system) { std::lock_guard g(s->lock); s->most_at_once = std::max(s->most_at_once, ++s->at_once); }
++        ~Inside() { std::lock_guard g(s->lock); --s->at_once; }
++    };
++    std::uint32_t open() {
++        Inside inside(s);
++        if (s->open_ms) std::this_thread::sleep_for(std::chrono::milliseconds(s->open_ms));
++        std::lock_guard g(s->lock);
++        ++s->opens;
++        if (s->stale && s->pretends) { ++s->into_nothing; return 999; }
++        if (!s->device || s->stale) return 0;
++        s->open.insert(++s->next);
++        return s->next;
++    }
++    void close(std::uint32_t id) { Inside inside(s); std::lock_guard g(s->lock); if (!s->open.erase(id)) ++s->wrong_close; }
++    void restart() { Inside inside(s); std::lock_guard g(s->lock); ++s->restarts; s->stale = false; }
++    bool alive() { Inside inside(s);
++        std::this_thread::sleep_for(std::chrono::milliseconds(s->alive_ms));
++        s->probing.store(true);
++        while (s->hold.load()) std::this_thread::yield();
++        std::lock_guard g(s->lock); ++s->asked; return s->device && !s->stale; }
++};
++using Keeper = ps2sound::DeviceKeeper<Fake>;
++using Change = Keeper::Change;
++
++// Pictures of 20 ms by the made-up clock until something changes; the helper thread gets real time in between.
++Change play(Keeper &keeper, double &now, std::uint32_t &device, double seconds) {
++    for (const double end = now + seconds; now < end; now += 0.02) {
++        if (const Change c = keeper.poll(now, device); c != Change::none) return c;
++        std::this_thread::sleep_for(std::chrono::microseconds(300));
++    }
++    return Change::none;
++}
++} // namespace
++
++int main() {
++    {   // a device is there all the time: nothing happens
++        System s; Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 1;
++        check(play(k, now, d, 20) == Change::none && s.opens == 0 && d == 1, "a working device is left alone");
++        k.removed(7);
++        check(play(k, now, d, 5) == Change::none && d == 1, "the loss of another device changes nothing");
++    }
++    {   // switched: another device is there at once
++        System s; s.open.insert(1); Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 1;
++        k.removed(1);
++        check(play(k, now, d, 1) == Change::gone && d == 0, "the loss is seen at the next picture");
++        check(play(k, now, d, 5) == Change::back && d > 1 && s.open.size() == 1 && s.open.count(d) && !s.wrong_close, "the other device is open, the lost one closed");
++    }
++    {   // gone for half a minute, then a new one
++        System s; s.open.insert(1); s.device = false; Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 1;
++        k.removed(1);
++        play(k, now, d, 1);
++        check(play(k, now, d, 30) == Change::none && d == 0 && s.opens >= 10 && s.opens <= 40, "without a device it tries every two seconds");
++        s.device = true;
++        const double from = now;
++        check(play(k, now, d, 5) == Change::back && d && now - from < 2.5, "a device that comes back is found within two seconds");
++        k.removed(d);
++        check(play(k, now, d, 1) == Change::gone && play(k, now, d, 5) == Change::back && d, "a second loss is handled as the first");
++    }
++    {   // the system announces the new one
++        System s; s.device = false; Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 0;
++        k.missing();
++        play(k, now, d, 100);
++        s.device = true;
++        k.arrived();
++        const double from = now;
++        check(play(k, now, d, 5) == Change::back && now - from < 1.6, "no device at the start, one is announced later");
++    }
++    {   // a sound server that was restarted
++        System s; s.stale = true; Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 0;
++        k.missing();
++        check(play(k, now, d, 5) == Change::back && s.restarts == 1, "the sound system is started again when nothing opens");
++    }
++    {   // SDL3 below: "some device is gone", and the sound went to the next one by itself
++        System s; Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 1;
++        k.suspect();
++        check(play(k, now, d, 20) == Change::none && d == 1 && s.asked == 1 && s.opens == 0 && s.restarts == 0, "sound that moved by itself is left alone");
++    }
++    {   // SDL3 below: the sound server was restarted, its old devices are dead and opening the default one only pretends
++        System s; s.open.insert(1); s.stale = s.pretends = true; Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 1;
++        k.suspect();
++        check(play(k, now, d, 5) == Change::gone && d == 0, "a dead sound server is noticed");
++        check(play(k, now, d, 5) == Change::back && d > 1 && s.restarts == 1 && !s.into_nothing && s.open.size() == 1, "the sound system starts anew before a device is opened");
++    }
++    {   // a device that is announced again and again but never opens: no storm of attempts
++        System s; s.device = false; Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 0;
++        k.missing();
++        for (int i = 0; i < 1000; ++i, now += 0.02) { k.arrived(); k.poll(now, d); std::this_thread::sleep_for(std::chrono::microseconds(300)); }
++        check(s.opens >= 10 && s.opens <= 44, "at most one attempt a second");
++    }
++    {   // a slow driver: the game does not wait, and nothing is opened twice
++        System s; s.open_ms = 150; s.open.insert(1); Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 1;
++        k.removed(1);
++        double longest = 0;
++        for (int i = 0; i < 400 && d <= 1; ++i, now += 0.02) {
++            k.arrived();
++            const auto t = std::chrono::steady_clock::now();
++            k.poll(now, d);
++            longest = std::max(longest, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
++            std::this_thread::sleep_for(std::chrono::milliseconds(1));
++        }
++        check(d > 1 && s.opens == 1 && s.most_at_once == 1, "one attempt at a time");
++        check(longest < 100, "a picture does not wait for the driver");
++    }
++    {   // the game ends while a device opens: it is closed again
++        System s; s.open_ms = 50; s.open.insert(1);
++        { Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 1; k.removed(1); k.poll(now, d); }
++        check(s.open.empty() && s.opens == 1, "a device that nobody took is closed at the end");
++    }
++    {
++        System s; Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 0;
++        k.missing(); k.arrived();
++        d = 42; s.open.insert(d); k.selected();
++        check(play(k, now, d, 4) == Change::none && d == 42 && !s.opens, "manual selection cancels retry");
++        s.hold.store(true);
++        k.suspect(); k.poll(now, d); now += 2; k.poll(now, d);
++        for (int i = 0; i < 500 && !s.probing; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
++        check(s.probing && k.busy(), "probe in flight");
++        k.removed(d);
++        check(k.poll(now, d) == Change::none && d == 42 && k.busy(), "removal during probe never joins an active worker");
++        s.hold.store(false);
++        check(play(k, now, d, 5) == Change::gone && !d, "deferred removal consumed");
++        check(play(k, now, d, 5) == Change::back && d && s.open.size() == 1 && s.open.count(d), "one live replacement");
++        k.removed(d); k.poll(now, d); k.stop(); k.stop();
++        check(!k.busy() && s.open.empty() && !s.wrong_close && s.most_at_once == 1, "shutdown closes once and joins");
++    }
++    {   // the game ends while an attempt takes longer than the second it waits: it says so, and the caller leaves the sound system up
++        System s; s.open_ms = 1500; s.open.insert(1); Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 1;
++        check(k.stop(), "nothing to wait for without an attempt");
++        k.removed(1);
++        k.poll(now, d);
++        check(!k.stop(true), "an attempt that still runs is reported");
++        { std::lock_guard g(s.lock); check(s.at_once == 1, "its thread is inside the sound system"); }
++        std::this_thread::sleep_for(std::chrono::milliseconds(1500));  // the made-up system has to outlive it
++        System q; q.open_ms = 100; q.open.insert(1); Keeper j(Fake{&q}); d = 1;
++        j.removed(1);
++        j.poll(now, d);
++        check(j.stop(true) && q.open.empty(), "one that ends in time is not");
++    }
++    {   // the device is lost while the keeper still asks whether it is: no second thread beside the first
++        System s; s.alive_ms = 1300; s.open.insert(1); Keeper k(Fake{&s}); double now = 1; std::uint32_t d = 1;
++        k.suspect();
++        k.poll(now, d);
++        now += 1.1;
++        k.poll(now, d);
++        k.removed(1);
++        check(play(k, now, d, 200) == Change::gone && play(k, now, d, 30) == Change::back && d > 1, "the loss is handled after the question");
++        check(s.most_at_once == 1, "never two threads in the sound system");
++    }
++    {
++        System s; s.open_ms = 1300; s.open.insert(1); Keeper k(Fake{&s}); std::uint32_t d = 1;
++        k.removed(1); k.poll(1, d);
++        check(k.stop() && s.opens == 1 && s.open.empty() && !s.wrong_close, "normal return waits for a slow open");
++    }
++    std::fprintf(stderr, "sound device: %d failed\n", failed);
++    return failed != 0;
 +}
