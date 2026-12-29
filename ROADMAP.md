@@ -10,6 +10,8 @@ The first three milestones establish a reproducible baseline, share code between
 
 **Existing work:** [Feature audit of all 22 game repositories](docs/game-feature-audit.md) · [Index of the 564 distinct game patches](docs/game-patch-index.md). Check the source, profile gaps and regression cases before implementing a shared feature.
 
+**QA infrastructure starts in Milestone 0.** The [QA plan](docs/qa-plan.md) maps existing `ps2-qa` tools to the work below. Start with replay and performance comparisons, then add fault injection and visual checks. Each tool must detect a known bad case before it can decide whether a change passes.
+
 ## 1. What to carry forward from Re-Amped
 
 [RC Revenge Pro: Re-Amped](https://github.com/BTTFForever/rc-revenge-pro-re-amped/tree/cff67efaceaac4d7ae3f2217f05feeef17edd392) by BTTFForever is a useful reference for the player experience. A player can bind throttle to a trigger, pause without confirming a menu item, see the correct button prompt and return to driving. If the GPU falls behind, the game can reduce quality temporarily without overwriting the player's preference. These are useful end-to-end tests for ps2nr.
@@ -106,6 +108,8 @@ The declaration requests a provider. It cannot certify that a camera, RPM value 
 3. Define a replay record: executable and SDK hashes, disc identity, state version, isolated card, RTC, region, actual input samples, renderer, driver, worker mode, cache state and seed. Separate cold preparation from measured runs. Reject unexpected compiler activity during a warm measurement.
 4. Run each baseline against itself first. Capture raw frame hashes, chip PCM, sample counts, guest cycles, card reads/writes and contents, and selected memory checkpoints. Keep stretched device audio separate. For threaded runs log the input consumed by the guest and presentation sequence numbers.
 5. Measure performance separately on the same machine and power state. Report median and p95/p99 frame times, missed deadlines, GPU busy time, CPU time, queue depth, audio underruns, peak memory and first-playable time. Record at least three comparable warm runs and the variance.
+6. **[QA infrastructure](docs/qa-plan.md#1-milestone-0--comparable-runs).** Extend `scripts/hitches.py` and `scripts/replay.py` with shared offline readers for frame, picture, audio, input and compiler records. Reject mismatched runs, truncated input and unconfirmed options. Report the first divergent pad sample, checkpoint or card write, and check VU interpreter use during warm play.
+7. Separate normal-speed measurements, diagnostic traces and image capture. Hitch logging can disable asynchronous GPU submission. Log the actual submission mode and retain nearby pictures when matching window and emulation threads.
 
 **Exit:** All profiles resolve or have a recorded blocker. Identical control runs are reproducible before they are used for pass/fail comparisons. A known mismatch stays visible. A change to timing, visuals or audio requires a documented expectation and a separate control.
 
@@ -116,6 +120,7 @@ The declaration requests a provider. It cannot certify that a camera, RPM value 
 3. Pilot WRC 3 and WRC 4. Extract shared camera math and verified road handling. Keep Escape mappings, shader choices and their expected results explicit. Test pause, resume, menu navigation, road seams, headlights, depth and HUD anchors.
 4. Use Enthusia's `--driving` probe as an independent test of the context interface. Use Bomberman Kart’s battle modes as a control for four ports, multitap and reconnect. Use Auto Modellista to test a separate graphics menu, its 1×–4× limit and existing shortcut assignments.
 5. Investigate Rally Evolved, TOCA 2/3, TXR Zero/3, Drift/Drift 2/Kaido and the Tourist Trophy/Gran Turismo family separately. Shared branding is only a hypothesis. Require matching structures and behavior across editions before sharing hooks.
+6. Run the [disc-free regression cases](docs/qa-plan.md#2-milestones-1-to-4--regressions-without-game-data) against the exported profiles. Start with four-port replay, old TOCA state layouts, WRC tile bounds, FXC warmup and the tutorial entry check. Keep game-specific expectations in fixtures.
 
 **Exit:** All 22 SDKs export reproducibly. The pilots preserve expected pad packets, images, PCM, cycles, cards and menu behavior. Unknown editions and missing providers fail safely. A family fix has one implementation and distinct per-game tests.
 
@@ -127,6 +132,7 @@ The declaration requests a provider. It cannot certify that a camera, RPM value 
 4. Prepare resources off the active path where safe, commit at a frame boundary and retain the working set on failure. Protect pipeline caches and respect current FXC warmup limits. Test allocation, bind, shader and device-loss failures at every supported transition.
 5. Evaluate FXAA, supersampling, sharpening, anisotropic and nearest/bilinear filtering independently. Separate world textures from HUD/text only when classification is reliable. Let the player choose whether resolution or anti-aliasing gives way first. Avoid importing the reference port's quality ladder unchanged.
 6. Exercise WebGPU through Vulkan, D3D12 and Metal as available. Test adapter selection on hybrid systems, cached and corrupt pipelines, fallback startup and presentation without unnecessary CPU copies. Keep a working software diagnostic path. Test worker counts and split-screen load before tuning concurrency.
+7. **[GPU Guard transfer trial](docs/qa-plan.md#3-milestone-2--gpu-guard).** Compare a GPU-only 2× → 1× transfer with the current CPU round trip, initially on Intel Direct3D 12. Hold the decision time fixed, compare all 4 MiB of guest VRAM and subsequent pictures, then measure the stall and audio separately. Keep the CPU fallback until each device path earns support.
 
 **Exit:** A sustained GPU overload causes a controlled reduction; stable headroom restores quality without exceeding the request. CPU-only slowdown, a single stall and a pause cause no inappropriate step. An oscillating trace cannot thrash resources. Failed upgrades retain a valid picture. Preferences on disk never change. Verify with synthetic traces and hardware, and report any backend with missing evidence.
 
@@ -168,7 +174,8 @@ The declaration requests a provider. It cannot certify that a camera, RPM value 
 1. Extend the existing benchmark with a versioned capture of initial GS state, relevant VRAM pages, ordered transfers, draw commands, synchronization, display state and referenced resource data. Begin with a single self-contained frame. Add a preceding frame sequence for feedback and temporal effects.
 2. Replay offline in a fresh process. Separate guest-level captures for cross-renderer comparisons from backend-specific captures for performance work. Reject malformed lengths, unsupported versions, missing pages and inconsistent resources.
 3. Compare output, intermediate surfaces and the first differing draw. Pilot WRC headlights and roads, Auto Modellista HUD strips and an upload-heavy TOCA scene. Use exact comparisons for unchanged paths and reviewed masks or tolerances for intentionally different rendering.
-4. Keep raw captures private because they may contain game textures or memory. Publish synthetic minimal reproductions where possible.
+4. Add [temporal image checks](docs/qa-plan.md#4-milestones-5-to-7--visual-regressions) for single-picture flashes, moving foliage, road seams, missing HUD elements, repeated images and blackouts. Use deliberate scene cuts, moving signs and static menus as controls.
+5. Keep raw captures private because they may contain game textures or memory. Publish synthetic minimal reproductions where possible.
 
 **B. Function comparison and incremental native replacements**
 
@@ -213,7 +220,7 @@ Online multiplayer, cloud saves, platform-specific achievements, HDR, commercial
 ### First deliverables
 
 - **01 — Rights and artifacts:** component inventory, notice checklist and independent package inspection.
-- **02 — Baseline:** 22-profile report, per-file hashes, reproducibility checks, replay schema and first same-build controls.
+- **02 — Baseline and QA:** 22-profile report, per-file hashes, reproducibility checks, replay schema, first same-build controls and [negative tests](docs/qa-plan.md#5-delivery-and-evidence) for the comparison tools.
 - **03 — Family pilot:** WRC 3/4 common implementation, explicit four-file differences, Enthusia context fixture and Bomberman control.
 - **04 — First visible improvement:** observe-only GPU timing report followed by a reversible 1×/2× trial and failure-injection results.
 

@@ -1,0 +1,75 @@
+# QA infrastructure for ps2nr
+
+**29 December 2026 · [Roadmap](../ROADMAP.md) · [Game feature audit](game-feature-audit.md)**
+
+The first goal is to answer three questions about a proposed change: did the game receive the same input, did it produce the expected result, and did the change improve performance under comparable conditions?
+
+This plan draws on the separate `ps2-qa` workspace. Filenames below identify candidate tools for maintainers. They are not dependencies of a public checkout. Review origins and licenses before importing any code. Keep the runtime independent of the test kit.
+
+**Evidence at [3246d46](https://github.com/PipeKnight/ps2nr/tree/3246d462f69e1b67b0327c152953b7fc02d27c4d).** A local run passed 69 Python unit tests across 14 analysis modules. Synthetic rows using the public frame and picture headers also joined successfully. A separate four-player check exposed a parser limitation. These checks cover analysis tools only. The C++ fixtures, game results and hardware experiments below still need validation against ps2nr.
+
+## 1. Milestone 0 — Comparable runs
+
+1. **Record the conditions.** Give each run a versioned manifest: build and profile hashes, edition, initial state and card digests, RTC, input range, actual adapter and driver, backend, threading, presentation route, resolution, refresh, audio settings, cache state and instrumentation. Store private paths outside the shareable report.
+2. **Check the replay before timing it.** Compare the control with itself, then repeat for the candidate. Keep startup and steady driving separate. A missing checkpoint, changed input or incomplete capture makes a comparison inconclusive. Record the first difference and preserve the original evidence.
+3. **Measure one change at a time.** Require positive evidence that the option took effect. Alternate run order, repeat after warmup and report variance. Compare identical field ranges. Preserve normal-speed, tracing and capture runs as separate records.
+
+| Candidate tools | Work to carry forward | Required check |
+|---|---|---|
+| `compare_inputs.py`, `check_race_capture.py`, `check_race_samples.py` | Extend [replay](../scripts/replay.py) with pad, checkpoint and disposable-card comparisons. The QA reader accepts only `p1` and `p2`; [the runtime](../runtime/src/quick_keys.inc) accepts `p1` through `p4`. | Accept old two-port recordings and four independent ports. Change one pressure byte on player 3, then one checkpoint. Identify each separately. Reject truncated files, reused player cards and incorrect first-write backups. |
+| `cache_coverage.py` | Report loaded and newly compiled VU programs, interpreted calls, affected fields and peaks. A populated cache can still fall back to interpretation. | A known warm run with injected compilation or an interpreter burst must flag the affected interval. Distinguish legitimate fallback from missing evidence. The VIF total includes the first unmeasured field. |
+| `compare_switch.py`, `compare_presentation.py`, `compare_gpu_runs.py`, `compare_dumps.py` | Check options, backend, image cadence and scene identity before comparing timings and pixels. | Reject a changed second option, a missing activation marker, a different adapter or missing image. Report dispatch counts separately from elapsed GPU time. |
+| `measure_frames.py`, `frame_waits.py`, `frame_budget.py`, `check_runner_pauses.py` | Extend [hitch analysis](../scripts/hitches.py) with `PS2_FRAME_LOG`, `PS2_HITCH_PICTURES` and `PS2_WAIT_STATS`. Report p95/p99, worst sustained windows, audio queue, stretching, lost samples and separate window, sound, GIF, acquire, submit and present waits. | Keep nearby picture IDs and report unmatched rows. Distinguish startup, menu and race intervals. Never sum overlapping waits into a GPU duration. |
+| `stall_trace.hpp`, `stall_review.py`, `pacing_report.py`, `guest_report.py` | Prototype bounded in-memory recording of completed spans on each thread. Flush after measurement, count overflows and mark incomplete spans. | Compare tracing on/off and confirm submission mode. A worker can start before the slow field. [The GPU submission path](../runtime/src/gs/gpu/gpu.cpp) disables asynchronous submission under hitch logging. |
+| `review_playback.py` | Generate an allowlisted summary of menu resumes, code activation, underruns and audio tempo. | Reject mixed sessions. Inject paths, names and arbitrary log text and verify that none appear in the report. Correlation with a menu or compiler event is a lead to investigate. |
+
+## 2. Milestones 1 to 4 — Regressions without game data
+
+Run small synthetic cases against the relevant exported SDK. Parameterize the revision and fixture location. Replace hard-coded server paths, old archive lookups and source-text slicing with explicit interfaces where practical. Keep public CI independent of private checkouts.
+
+| Area and candidate fixtures | Pass condition |
+|---|---|
+| Card writer · `check_card_writer.py` | Block a write for 500 emulated frames while another save arrives. Preserve snapshot order, retry after failure, flush on exit and deliver successful callbacks once on the owning thread. Also test real filesystem replacement separately. |
+| Legacy states · `check_toca_save.cpp`, `check_short_vu.cpp`, `check_echo.cpp` | Read synthetic TOCA 3 v10–12 records, short v11 VU records from TOCA 2 and Auto Modellista, and historical audio sections. Verify section boundaries, pending envelopes, buffered block flags, subsequent output and a current-format round trip. Reject truncated records. |
+| Audio · `check_audio_shutdown.cpp`, `check_engine_mix.cpp`, `check_audio_timing.py`, `test_audio_cadence.cpp`, `test_audio_stall.cpp` | Simulate a device still opening during shutdown. For generated ADPCM, verify channel routing, fades, rollback, reset and absence of speculative output. Test steady 25 ms production, a single long stall, pause and recovery. Measure tempo even when underruns are zero. |
+| Controllers · `check_bomberman_pads.py`, `check_gamepad_race.py` | Verify four-port replay and post-load refresh with a fake SIO2 sink. Then test virtual SDL swaps, pressure, disconnect, reconnect and two cold starts through the guest protocol. Record physical force feedback separately. |
+| GPU and VU · `check_wrc_tiles.cpp`, `check_index.py`, `check_depth_copy.py`, `check_late_depth.cpp`, `check_toca_efu.py` | Compare WRC tile lists and both road matcher traversals, vary staging capacity, preserve whole pixels, and defer only eligible depth reads. Verify ESUM, WAITP and MFP results and issue timing with synthetic programs. |
+| Setup · `check_fxc.py`, `check_toca_entry.py`, `check_public_profiles.py` | Verify active FXC scales and Auto fallback without a GPU. Accept a known tutorial layout once, reject near matches and leave existing entries intact. Generate checks from current profiles instead of retaining historical pins. |
+
+Check prior work first. `check_vu_masks.py` already matches [tests/vu0_rounding.py](../tests/vu0_rounding.py). FXC and TOCA entry checks also exist in an unpublished candidate. Review those changes individually against the current exporter.
+
+For Android, compare the local QA tools with Rally Evolved's existing Android tests before extracting common code. Start with `check_wrc_mobile.py` and its synthetic code windows. Keep these tests separate from the TOCA device checks in the [game audit](game-feature-audit.md). A passing decoder test cannot establish sustained speed, input quality or device compatibility.
+
+## 3. Milestone 2 — GPU Guard
+
+**Separate when to change scale from how to move the image.** A better estimator cannot eliminate a synchronous transfer stall. A faster transfer can still arrive too late to protect audio.
+
+1. **Replay policy decisions.** Adapt `scale_trial.py` and `scale_response.py` to compare recorded intervals with [AutoScale](../host/auto_scale.hpp). Include 50 Hz, 60 Hz and fractional rates; the old analyzer accepts only integer 50/60. Test isolated stalls, sustained overload, CPU-only delay, alternating pressure, pauses and stable recovery. The existing controller disables itself after a downward request. Measure the proposed re-entry delay and failed upgrades separately.
+2. **Prototype one transfer.** Keep the same switch field for both runs. Compare `set_scale()`'s download, idle wait and restore with a 2× → 1× resolve and device copy on Intel Direct3D 12. Verify resource lifetime, palette preservation, decoded texture invalidation, previous-field reset and outstanding depth reads. Keep the normal path for unsupported devices and modes. Preserve working resources if preparation fails.
+3. **Prove correctness before timing.** Force the transition on a known field in a diagnostic build. Compare all 4 MiB of guest VRAM immediately and subsequent pictures at fixed intervals. Test a scene without a natural switch too. Remove forced switches, readbacks and screenshots for timing. Log actual scale, transfer path, p99, worst interval, peak memory, audio losses and time stretching.
+4. **Gate by device.** Repeat on the same adapter first. Extend to additional drivers and APIs only after equivalent output and repeatable gains. Require an opt-out, allocation failure test and a stable fallback. Keep the user's requested ceiling unchanged.
+
+**Historical reference, 16 December 2026.** On Intel UHD 770, a WRC SDL comparison with the old estimator measured one switch frame at 291.77 ms through the CPU and 74.55 ms with a device copy. A dry audio event still preceded the switch. Across separate forced-transfer checks, seven memory snapshots and 71 paired images matched byte for byte. These observations motivate the trial; they provide no speed guarantee for current ps2nr or other hardware.
+
+Keep a small synthetic trace for this failure mode. At 50 Hz, feed 24 intervals of 20 ms followed by five of 120 ms. The local analyzer's `current` rule requests a drop at interval 27, while its older `existing` rule waits until 29. Compare against the compiled controller and vary a single interval around each boundary. Wall time alone cannot identify the bottleneck.
+
+## 4. Milestones 5 to 7 — Visual regressions
+
+Use `scan_colour_transients.cpp`, `picture_cadence.py` and `compare_dumps.py` to identify suspect pictures. Record the field, picture ID, affected region, reference and first divergent draw when available. Run temporal checks on consecutive pictures. Explicitly identify sparse captures so a skipped sample cannot masquerade as a flash.
+
+1. **Generic cases:** detect an injected one-picture color burst, a black frame, duplicate pictures and a missing overlay. Include a moving sign, legitimate fade, static menu and camera cut. The three-picture color detector searches nearby pixels for motion; blackouts and missing content require separate checks.
+2. **WRC:** compare road seams, lane markings, thin posts, wheel and projected shadow regions, headlights and house flashes. Use `check_wrc_ultra.py` as a scenario reference. Earlier seam experiments improved a marking while disturbing the shadow under the car. Require both regions to pass.
+3. **Tokyo Xtreme Racer:** adapt `check_txr3_lighting.py` to identify Takebashi flashes using actual presentation IDs. Move its fixed sample dimensions and bounds into the scenario. Check Drift 2 foliage reversals, rail intrusions and mirror visibility separately.
+4. **TOCA and Auto Modellista:** retain Clio paint highlights, dashboard strokes, reflections, HUD alignment and race-camera framing. Compare intentional enhancements with reviewed regions and tolerances. Require exact output for unchanged deterministic paths.
+5. **High refresh:** count distinct pictures separately from presents. Pair repeated-image analysis with simulation ticks, input latency, audio drift and race-state comparisons before enabling interpolation.
+
+## 5. Delivery and evidence
+
+Organize the proposed `tools/qa/` package by responsibility: `performance/`, `graphics/`, `audio/`, `input/`, `replay/` and `compatibility/`. Keep shared readers in one place. Group tests by purpose under `tests/regression/`, `tests/synthetic/` and `tests/fault_injection/`. Reuse existing test targets when they already cover a case.
+
+1. **First review:** add offline readers, synthetic inputs and negative tests under the proposed `tools/qa/` and `tests/` directories. Corrupt one input, checkpoint, frame row, cache record and backup independently. Each must fail for the expected reason. The report must distinguish a regression, an invalid comparison and an untested device.
+2. **Second review:** integrate the synthetic C++ cases into disc-free CI. Verify that disabled fast paths and unsupported profiles select safe fallbacks. Keep game-specific assumptions in fixtures. Adapt the tests to current sources before trusting results.
+3. **Third review:** run private WRC, TOCA and TXR comparisons, then decide on the transfer optimization. Archive anonymized methodology and negative findings under the proposed `docs/research/` directory. Keep raw logs, traces, input recordings, captures, state, cards, disc data, credentials and deployment scripts out of public artifacts.
+4. **Proposed interface:** provide `benchmark`, `compare`, `detect-artifacts`, `check-determinism` and `check-cache` through one offline CLI. Each command should accept a manifest, emit a concise summary and machine-readable result, and return a distinct status for insufficient evidence. These commands are planned.
+
+Retain the reasons earlier experiments stayed inconclusive. WRC traces showed that an emulation stall could correspond to a presentation several pictures earlier. A swap-mode change alone did not resolve long submission stalls. TXR queue saturation was intermittent. A short Sega Rally upload-cache comparison changed direction when run order changed. Repeat under matched load before changing defaults.
