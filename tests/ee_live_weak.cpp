@@ -268,11 +268,25 @@ void load_overlay() {
 }
 
 std::set<fs::path> library_files(const fs::path &cache) {
+    // Previous calls may have fallen back to tier 1 and queued a build.
+    // Finish those builds before counting libraries or taking a snapshot.
+    // This test disables two-step compilation, so there are no upgrades.
+    ps2::ee::live::drain_misses();
     std::set<fs::path> out;
     std::error_code ec;
     for (const auto &entry : fs::directory_iterator(cache, ec))
         if (entry.is_regular_file() && entry.path().extension() == ps2::live::kLibraryExtension) out.insert(entry.path());
     return out;
+}
+
+fs::path new_library(const fs::path &cache, const std::set<fs::path> &before) {
+    fs::path result;
+    for (const auto &path : library_files(cache)) {
+        if (before.count(path)) continue;
+        check(result.empty(), "more than one library for a synchronous translation");
+        result = path;
+    }
+    return result;
 }
 
 std::size_t libraries(const fs::path &cache) { return library_files(cache).size(); }
@@ -765,10 +779,7 @@ int main() {
 
     const std::set<fs::path> before_perf = library_files(cache);
     check(ps2::ee::live::translate_missing(kPerfSeed) && ps2::has_code(kPerfSeed), "perf overlay translated");
-    const std::set<fs::path> after_perf = library_files(cache);
-    fs::path perf_lib_path;
-    for (const fs::path &p : after_perf)
-        if (!before_perf.count(p)) perf_lib_path = p;
+    const auto perf_lib_path = new_library(cache, before_perf);
     check(!perf_lib_path.empty(), "located compiled library for perf overlay");
 
     void *lib = ps2::live::open_library(perf_lib_path);
@@ -782,6 +793,7 @@ int main() {
     std::uint32_t mod_count = 0;
     const ps2::ModuleInfo *mods = init_fn(&counting_host, &mod_count);
     check(mods != nullptr && mod_count == 1 && mods[0].count >= 1, "initialized perf library with counting host");
+    check(mods[0].fixed_base == kBasePerf, "opened the perf overlay");
     const ps2::UnitInfo &u0 = mods[0].units[0];
 
     const auto call_direct = [&](std::uint32_t pc, std::uint32_t a0, std::int32_t budget = 1000000) -> ps2::Cpu {
@@ -1196,9 +1208,7 @@ int main() {
             check(c.pc == ps2::kHandlerReturn && c.budget == 95, "FlushCache syscall exit kept exact 5-cycle budget");
         }
         {
-            fs::path bud_path;
-            for (const fs::path &fp : library_files(cache))
-                if (!before_bud_lib.count(fp)) bud_path = fp;
+            const auto bud_path = new_library(cache, before_bud_lib);
             check(!bud_path.empty(), "located budget_fn library");
             void *bud_lib = ps2::live::open_library(bud_path);
             auto bud_init = reinterpret_cast<InitFn>(ps2::live::find_symbol(bud_lib, "ps2_ee_live_init"));
@@ -1207,6 +1217,7 @@ int main() {
             std::uint32_t bud_count = 0;
             const ps2::ModuleInfo *bud_mods = bud_init(&unwind_host, &bud_count);
             check(bud_mods && bud_count == 1, "initialized budget_fn library for kUnwind test");
+            check(budget_fn - bud_mods[0].fixed_base < bud_mods[0].size, "opened the budget_fn overlay");
             ps2::Cpu c{};
             c.pc = budget_fn;
             ps2::set32(c.r[29], kSp);
@@ -1381,9 +1392,7 @@ int main() {
         const std::set<fs::path> before_pre_lib = library_files(cache);
         check(ps2::ee::live::translate_missing(pre_loop), "preempt syscall delay-slot loop translated");
         {
-            fs::path pre_path;
-            for (const fs::path &fp : library_files(cache))
-                if (!before_pre_lib.count(fp)) pre_path = fp;
+            const auto pre_path = new_library(cache, before_pre_lib);
             check(!pre_path.empty(), "located pre_loop library");
             void *pre_lib = ps2::live::open_library(pre_path);
             auto pre_init = reinterpret_cast<InitFn>(ps2::live::find_symbol(pre_lib, "ps2_ee_live_init"));
@@ -1392,6 +1401,7 @@ int main() {
             std::uint32_t pre_count = 0;
             const ps2::ModuleInfo *pre_mods = pre_init(&pre_host, &pre_count);
             check(pre_mods && pre_count == 1, "initialized pre_loop library");
+            check(pre_loop - pre_mods[0].fixed_base < pre_mods[0].size, "opened the pre_loop overlay");
             g_force_preempt_once = true;
             ps2::Cpu c{};
             c.pc = pre_loop;
@@ -1414,9 +1424,7 @@ int main() {
         const std::set<fs::path> before_ei_lib = library_files(cache);
         check(ps2::ee::live::translate_missing(ei_proven), "proven EI function translated");
         {
-            fs::path ei_path;
-            for (const fs::path &fp : library_files(cache))
-                if (!before_ei_lib.count(fp)) ei_path = fp;
+            const auto ei_path = new_library(cache, before_ei_lib);
             check(!ei_path.empty(), "located ei_proven library");
             void *ei_lib = ps2::live::open_library(ei_path);
             auto ei_init = reinterpret_cast<InitFn>(ps2::live::find_symbol(ei_lib, "ps2_ee_live_init"));
@@ -1427,6 +1435,7 @@ int main() {
             std::uint32_t ei_count = 0;
             const ps2::ModuleInfo *ei_mods = ei_init(&ei_host, &ei_count);
             check(ei_mods && ei_count == 1, "initialized ei_proven library");
+            check(ei_proven - ei_mods[0].fixed_base < ei_mods[0].size, "opened the ei_proven overlay");
             const auto libs_before_run = libraries(cache);
             g_dispatch_calls = 0;
             ps2::Cpu c{};
@@ -1876,9 +1885,7 @@ int main() {
             poke(loop_h + 0x14, 0);
             const std::set<fs::path> before_ph_lib = library_files(cache);
             check(ps2::ee::live::translate_missing(loop_h), "hard-header preempt loop translated");
-            fs::path ph_path;
-            for (const fs::path &fp : library_files(cache))
-                if (!before_ph_lib.count(fp)) ph_path = fp;
+            const auto ph_path = new_library(cache, before_ph_lib);
             check(!ph_path.empty(), "located loop_h library");
             void *ph_lib = ps2::live::open_library(ph_path);
             auto ph_init = reinterpret_cast<InitFn>(ps2::live::find_symbol(ph_lib, "ps2_ee_live_init"));
@@ -1897,6 +1904,7 @@ int main() {
             std::uint32_t ph_count = 0;
             const ps2::ModuleInfo *ph_mods = ph_init(&ph_host, &ph_count);
             check(ph_mods && ph_count == 1, "initialized loop_h library");
+            check(loop_h - ph_mods[0].fixed_base < ph_mods[0].size, "opened the loop_h overlay");
             ps2::Cpu c{};
             c.pc = loop_h;
             ps2::set32(c.r[4], 3);
@@ -1924,9 +1932,7 @@ int main() {
                 check(ps2::ee::live::translate_missing(loop_ft), "frame_tick preempt loop translated");
                 // Warm the cached Instance via dispatch() with a0 = 1 (single iteration, returns 1).
                 check(run(loop_ft, 1) == 1u, "frame_tick loop warmed Instance via dispatch()");
-                fs::path ft_path;
-                for (const fs::path &fp : library_files(cache))
-                    if (!before_ft.count(fp)) ft_path = fp;
+                const auto ft_path = new_library(cache, before_ft);
                 check(!ft_path.empty(), "located frame_tick loop library");
                 void *ft_lib = ps2::live::open_library(ft_path);
                 auto ft_init = reinterpret_cast<InitFn>(ps2::live::find_symbol(ft_lib, "ps2_ee_live_init"));
@@ -1947,6 +1953,7 @@ int main() {
                 std::uint32_t ft_count = 0;
                 const ps2::ModuleInfo *ft_mods = ft_init(&ft_host, &ft_count);
                 check(ft_mods && ft_count == 1, "initialized frame_tick loop library");
+                check(loop_ft - ft_mods[0].fixed_base < ft_mods[0].size, "opened the loop_ft overlay");
                 ps2::Cpu cft{};
                 cft.pc = loop_ft;
                 ps2::set32(cft.r[4], 3);
@@ -1996,9 +2003,7 @@ int main() {
             check(ps2::ee::live::translate_missing(ijr_seed), "indirect jr test library translated");
             // 11a. Backward jr with negative budget must preempt (kUnwind) instead of looping forever.
             {
-                fs::path ijr_path;
-                for (const fs::path &fp : library_files(cache))
-                    if (!before_ijr_lib.count(fp)) ijr_path = fp;
+                const auto ijr_path = new_library(cache, before_ijr_lib);
                 check(!ijr_path.empty(), "located ijr library");
                 void *ijr_lib = ps2::live::open_library(ijr_path);
                 auto ijr_init = reinterpret_cast<InitFn>(ps2::live::find_symbol(ijr_lib, "ps2_ee_live_init"));
@@ -2009,6 +2014,7 @@ int main() {
                 std::uint32_t ijr_count = 0;
                 const ps2::ModuleInfo *ijr_mods = ijr_init(&ijr_host, &ijr_count);
                 check(ijr_mods && ijr_count == 1, "initialized ijr library");
+                check(ijr_seed - ijr_mods[0].fixed_base < ijr_mods[0].size, "opened the ijr_seed overlay");
                 const ps2::UnitInfo &iu = ijr_mods[0].units[0];
 
                 g_force_preempt_once = true;
@@ -2072,9 +2078,7 @@ int main() {
                 poke(ch_entry + 0x04, jr(8));  // t0 = ch_entry
                 const std::set<fs::path> before_ch = library_files(cache);
                 check(ps2::ee::live::translate_missing(ch_entry), "branch chain loop translated");
-                fs::path ch_path;
-                for (const fs::path &fp : library_files(cache))
-                    if (!before_ch.count(fp)) ch_path = fp;
+                const auto ch_path = new_library(cache, before_ch);
                 check(!ch_path.empty(), "located branch chain library");
                 void *ch_lib = ps2::live::open_library(ch_path);
                 auto ch_init = reinterpret_cast<InitFn>(ps2::live::find_symbol(ch_lib, "ps2_ee_live_init"));
@@ -2082,6 +2086,7 @@ int main() {
                 std::uint32_t ch_count = 0;
                 const ps2::ModuleInfo *ch_mods = ch_init(&ch_host, &ch_count);
                 check(ch_mods && ch_count == 1, "initialized branch chain library");
+                check(ch_entry - ch_mods[0].fixed_base < ch_mods[0].size, "opened the ch_entry overlay");
                 g_force_preempt_once = true;
                 ps2::Cpu cc{};
                 cc.pc = ch_entry;

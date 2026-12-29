@@ -80,30 +80,6 @@ jobs:
           echo "$RUNNER_TEMP/qa-bin" >> "$GITHUB_PATH"
           bash scripts/setup.sh --native-only
 
-      - name: Export each game SDK from this revision
-        if: runner.os == 'Linux'
-        run: |
-          python3 -B - <<'PY'
-          import os, subprocess, zipfile
-          from pathlib import Path
-          from scripts.export_backend import export, achievement_identity
-          rev = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          profiles = sorted(Path("profiles").glob("*.diff"))
-          assert profiles
-          out = Path(os.environ["RUNNER_TEMP"]) / "sdk.zip"
-          for profile in profiles:
-              game = profile.stem
-              print(game, export(game, rev, out), flush=True)
-              with zipfile.ZipFile(out) as z:
-                  prefix = "ps2-native-recomp-" + rev + "/"
-                  assert z.read(prefix + "PIPEKNIGHT").decode().splitlines() == [game, rev]
-                  assert z.read(prefix + "host/ra_game.hpp") == achievement_identity(game)
-                  for name in ("LICENSE", "runtime/src/ipu/NOTICE"):
-                      assert z.read(prefix + name) == Path(name).read_bytes()
-                  assert not any(n.startswith(prefix + "profiles/") for n in z.namelist())
-          out.unlink()
-          PY
-
       - name: Runtime and test programs
         run: |
           ROOT="$PWD"
@@ -193,43 +169,47 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-  renderer:
-    # PCSX2's graphics part (pcsx2-gs), which players get on Windows and on Linux. A job of its own, so the tests above keep their time.
-    # There is no graphics card here: it compiles, and the parts that need none are tested. macOS leaves the renderer out.
-    name: pcsx2-renderer-linux
+  sdk:
+    name: sdk-audit-linux
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env:
-      PS2_AVX2: '0'
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build ccache llvm libx11-dev libwayland-dev
-
-      - name: Cache compiler output
-        uses: actions/cache@v4
         with:
-          path: ~/.ccache
-          key: ccache-renderer-${{ github.sha }}
-          restore-keys: ccache-renderer-
-
-      - name: Build it
+          persist-credentials: false
+      - name: Verify the contents and repeatability of all 22 game SDKs
         run: |
-          ROOT="$PWD"
-          . scripts/cxx.sh
-          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2_GS_PCSX2=ON "${cxx_flags[@]}"
-          ninja -j 4 -C build/ci ps2pcsx2gstest ps2pcsx2listtest ps2pcsx2losslogtest
-
-      - name: Tests without a graphics card
-        run: |
-          build/ci/ps2pcsx2listtest
-          build/ci/ps2pcsx2losslogtest
-          python3 tests/pcsx2_list.py
-          python3 tests/pcsx2_gs_isa.py build/ci/ps2pcsx2gstest
-          bash tests/shared_renderer.sh
+          python3 -B - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          from pathlib import Path
+          from scripts.export_backend import export, achievement_identity
+          rev = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          profiles = sorted(Path("profiles").glob("*.diff"))
+          assert len(profiles) == 22
+          folder = Path(os.environ["RUNNER_TEMP"])
+          forbidden = ("pcsx2-gs/", "runtime/src/gs/pcsx2/", "tests/spu2_diff/", "tests/spu2_diff.py",
+                       "scripts/clean_licenses.ps1", "cmake/pcsx2-gs")
+          for profile in profiles:
+              game = profile.stem
+              path = folder / "sdk.zip"
+              expected = export(game, rev, path)
+              other = folder / "repeat.zip"
+              assert export(game, rev, other) == expected
+              assert hashlib.sha256(other.read_bytes()).hexdigest() == expected
+              with zipfile.ZipFile(path) as z:
+                  prefix = f"ps2-native-recomp-{rev}/"
+                  assert len(set(z.namelist())) == len(z.namelist())
+                  for item in z.infolist():
+                      assert item.filename.startswith(prefix)
+                      key = item.filename[len(prefix):]
+                      assert not key.startswith(forbidden + ("profiles/",)), key
+                      assert (item.external_attr >> 16) == (0o100755 if key.endswith(".sh") else 0o100644)
+                  for key in ("LICENSE", "host/rcheevos-LICENSE.txt", "runtime/src/ipu/NOTICE"):
+                      assert z.read(prefix + key) == Path(key).read_bytes()
+                  assert z.read(prefix + "PIPEKNIGHT").decode().splitlines() == [game, rev]
+                  assert z.read(prefix + "host/ra_game.hpp") == achievement_identity(game)
+              print(game, expected, flush=True)
+          PY
 
   web:
     # The browser build (scripts/build_web.sh): compile the runtime with the pinned Emscripten SDK so it can't stop

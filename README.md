@@ -5,8 +5,16 @@
 ## PipeKnight's PS2 recompilation backend
 
 Credit to exoteric33 for main project,
-Samir Nuri for ps2-web-recomp and the contributors credited below. The original MIT license
-and component notices remain in place. The original documentation below describes the
+Samir Nuri for ps2-web-recomp and the contributors credited below. The game SDK uses ps2nr's own
+renderers. It excludes the optional PCSX2 renderer, the reference SPU2
+test and the notice-removal script from the supplied snapshot. The
+[PCSX2 Dev Team's graphics sources](https://github.com/PCSX2/pcsx2/tree/fd9d310ccbb6b8b62c976da8886a3c8fd3a10ff3/pcsx2/GS)
+and [SPU2 sources](https://github.com/PCSX2/pcsx2/tree/cf68d5193/pcsx2/SPU2)
+in earlier snapshots are GPL-3.0-or-later and are outside this project's
+MIT license. The optional renderer described in the historical notes is
+unavailable in this build. The texture reader follows PCSX2's format
+conventions. The SPU2 interpolation weights are numerical data; the
+table generator is credited to Near, nocash and Ryphecha. The original documentation below describes the
 imported project; its compatibility claims and support channels belong to that project.
 
 Use Git to update this checkout. This build disables online app updates and report
@@ -27,6 +35,14 @@ the device limits for 6× and 8× and keeps compiled programs between changes.
 Standard prewarming defaults to windowed runs. `PS2_PREWARM_STANDARD=0`
 disables it, and `PS2_PREWARM_ULTRA=1` also prepares 6× and 8× if supported.
 Auto Modellista retains its own graphics menu and 1× to 4× range.
+In widescreen mode the renderer counts projected triangles in strips
+so it can distinguish a race from the menus and place the HUD at the
+screen edges. The 4:3 mode keeps the batched strip path.
+
+The X11 fullscreen fallback, Linux Vulkan upload fallback and their tests
+come from [PipeKnight's Auto Modellista](https://github.com/PipeKnight/auto-modellista/tree/6f457e847bf885d81f4d1b8d592c4041587e3b7c)
+(MIT). The profile applies them to the shared renderer and keeps fullscreen
+changes in the game's graphics preferences.
 R: Racing Evolution, Sega Rally, TOCA and the four Tokyo Xtreme Racer
 profiles adapt the optional perspective and mip filters from
 [Sega Rally 2006](https://github.com/PipeKnight/sega-rally-2006/tree/df5abff43e6f67b0d55dbf1457d08ccf92811c73/patches).
@@ -719,7 +735,7 @@ runs the same build steps as the command line.
 The recompiler and the runtime started as [ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp) by Samir Nuri,
 which also runs on macOS and in the browser; its README explains how the recompiler and the runtime work.
 
-See [LICENSE](LICENSE). The graphics part in `pcsx2-gs` is by the PCSX2 Dev Team. The VLC
+See [LICENSE](LICENSE). The VLC
 tables of the MPEG decoder are adapted from Jean-Philip Desjardins's
 [Play! Framework](https://github.com/jpd002/Play--Framework/tree/587f278917acc0026bf5fc34b39f995fc26bd015/src/mpeg2).
 The game SDK includes the [BSD 2-clause notice](runtime/src/ipu/NOTICE) for these tables.
