@@ -38,8 +38,9 @@ The first three milestones establish a reproducible baseline, share code between
 | 2 | Not started | Observe-only GPU timing |
 | 3 | Not started here. Two game projects prepare VSync, waiting pictures and window size, and the choice of the installation folder. | Take both into the common settings |
 | 4 to 7 | Not started | |
+| 8 | Not started. The engine can already load texture packs and write textures out. | FSR 1 as a picture look, when it fits between the steps above |
 
-**Order of work.** Tests on GitHub, then Milestone 1. Settings, sound and saves of Milestone 3 come next, before the larger part of Milestone 2, because the pilot games need them.
+**Order of work.** Tests on GitHub, then Milestone 1. Settings, sound and saves of Milestone 3 come next, before the larger part of Milestone 2, because the pilot games need them. Milestone 8 serves every game and waits for them too, except for pieces that fit in cheaply between.
 
 Five settings come before the rest of Milestone 3, because players asked for them: the installation folder, 16:9 without black bars, VSync with less input lag, resolution and picture rate. The last four belong in F1 and in `keys.ini`. The folder is chosen at the first start.
 
@@ -249,6 +250,56 @@ The declaration requests a provider. It cannot certify that a camera, RPM value 
 
 **Exit:** The pilot produces genuinely new intermediate pictures, preserves game speed and deterministic gameplay, and meets a measured latency budget. If the adapter cannot expose reliable render state, offer improved pacing only. A 240 Hz swapchain is insufficient evidence of 240 FPS gameplay.
 
+### Milestone 8 — Sharper pictures on weak and strong computers
+
+A weak computer should look better at 1×, a strong one should have something to do with its card. Three features serve both, for every game. The idea and many of the traps below come from [ADHD-TISM's WRC-Recomp](https://github.com/ADHD-TISM/WRC-Recomp/tree/d5f953ac8a4f), MIT licence, which has all three for its own game.
+
+**Conditions for every step**
+
+- Off by default, or chosen to suit the computer after a measurement on it. A weak computer never gets slower without its player choosing that.
+- With the feature off, pictures, sound, console cycles and frame times are the same as before. Pictures are compared byte by byte, frame times in alternating runs.
+- The label in F1 says what the choice costs and, when it is unavailable, why.
+- The project ships no packs, no written-out textures and no enlarged films: they are game art. Everything made from a disc stays on the player's computer. Tests in public CI use pictures drawn for the test.
+- From WRC-Recomp its texture pack, its film code and its tools may be used, with credit and its licence text. Its models of the console's chips serve as findings only, because their origin is unclear.
+
+**A. FSR 1 as a picture look**
+
+1. Write the enlargement (EASU) and the sharpening (RCAS) in WGSL from [AMD's own MIT source](https://github.com/GPUOpen-Effects/FidelityFX-FSR/tree/a21ffb8f6c13233ba336352bdff293894c706575), with its copyright and licence text. Compare it with AMD's code compiled for the processor on the same test pictures.
+2. Make it one more picture look, with the strength of the sharpening as a choice. Keep it apart from `blit.wgsl`, which seven profiles change. Enlarge across and down by different factors, because the pixels of a PS2 picture are not square. A picture that is already larger than the window keeps the present averaging.
+3. Compare it with the present Sharp look at 1×, 2× and 3× on 1080p, 1440p and 4K, in a race, on text and on dithered 16-bit colours. AMD designed FSR 1 for smooth input and up to 2× each way; a PS2 picture at 1× is neither. Where Sharp looks better, say so in F1 and keep it as the default.
+4. Measure the time on the graphics card, an integrated one included, and the whole game on two slow cores.
+
+*Exit:* the WGSL agrees with AMD's code within one step of 8-bit colour, on the software driver in CI and on one real card. The switch works during play. Costs are written down for one weak and one strong card, or marked as not measured.
+
+**B. Films and field pictures at their full height**
+
+1. Three mechanisms answer the same question today, namely where the display finds all lines of a picture: Enthusia's `PS2_FULL_PICTURE` keeps the whole picture that the game shrinks into a field, `field_motion.hpp` in four profiles joins two fields and leaves out what moves, and WRC-Recomp joins the fields of a film before the game stretches them. Put one interface in front: for each picture the display asks for the best source, and gets the whole picture, two joined fields, or the picture as it is.
+2. Move the first two behind it, without a change to the games that use them.
+3. Add films. Join each picture with the neighbour whose lines fit better, find out from the lines which kind of picture holds the upper ones, and take moving pieces from one picture. Handle films that repeat pictures, at 10, 24, 25, 30, 50 and 60 a second. Recognise a film by what the game does with the video chip's output, never by the game's name.
+4. Keep the sound together with the picture, and state any added delay. Damaged film data must leave a picture, not stop the game.
+
+*Exit:* a synthetic film with known full-height pictures comes back with the right lines for both field orders and all listed rates. A cut, a black passage and a moving bar show no comb. One real film of a game with fields and one with whole pictures are compared by eye and by numbers. The cost is measured on two slow cores. One mechanism remains.
+
+**C. HD textures, made on the player's computer**
+
+The engine can already write out drawn textures, read replacements with a memory limit and spread the decoding over several frames. What is missing is proof in the 22 games, a way to enlarge without extra tools, and a setting that explains itself.
+
+1. **Measure what is there.** For each profile: does a painted replacement show on road, car, HUD and transparent parts, does the key stay the same from run to run, and what happens with changed palettes, textures replaced in part, mipmaps and textures that the game draws itself? Write down which paths ignore replacements today: the software renderer and `PS2_GPU_HW=1`.
+2. **A stable key.** Name a texture by its picture, palette and changed parts included, with a version number for the rule. Reading, decoding and preparing leaves the drawing thread. The original is drawn until the large one is ready. The memory limit follows the card.
+3. **Collect.** Write out the textures that appear in the scenes which the setup plays anyway. Collect later ones during play, with a limit on work for each picture and on disk space.
+4. **Enlarge.** Offer it in the setup and in F1, off by default. Enlarge a few textures first, and name the time and the disk space for the rest before starting. Work in the setup, while the game is not being played, or at the next start, never during active play. When the engine cannot tell what the game is doing, it waits for the next start. Interrupted work continues where it stopped. Deleting the cache is safe.
+5. **Keep the art intact.** Enlarge with the opposite edge as border only in directions where the texture really repeats. Give transparent pixels their neighbours' colour first, and enlarge transparency apart from colour without new values. Put the original's fine grain back. Faces, lettering, logos and HUD get a plain enlargement, because a model invents details.
+6. **The tool.** Look first at [Real-ESRGAN-ncnn-vulkan](https://github.com/xinntao/Real-ESRGAN-ncnn-vulkan) (MIT) with the models of [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (BSD-3-Clause). The licence of the model files is not stated apart from the project's; settle it before shipping or downloading them. The last builds date from April 2022, so test them on current drivers and on Apple Silicon. Fix the file by its hash. Without Vulkan, or when the tool fails, the plain enlargement remains.
+7. **Later, for single games:** read textures straight from the files on the disc. That would be complete at once, but needs each game's own format.
+
+*Exit:* a new installation makes its textures without any tool from the player, survives being stopped at every step, and starts again without a cache. Tiles have no seams, transparent edges no fringe, HUD and lettering keep their shapes. A race with enlarged textures has no more late pictures than without them on the computers where the setup recommends it. For comparison: WRC-Recomp measured 1,350 textures in about four minutes and 858 MB with a Radeon RX 7900 XTX; weak cards have no figure yet.
+
+**D. Research after FSR 1: FSR 2 or 3, and DLSS**
+
+No work now. All of them need motion vectors, depth, a picture without HUD and a camera that shifts by parts of a pixel. PS2 games give none of these directly. WRC-Recomp's [finding](https://github.com/ADHD-TISM/WRC-Recomp/blob/d5f953ac8a4f/wrcrecomp/docs/motion-vectors.md) lists three routes: from the camera alone, with one matrix for each object, or by running each vector program twice. It shares the camera data with Milestone 7. DLSS also needs an NVIDIA card, a way into it from wgpu, and [NVIDIA's licence](https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt), which allows distribution only inside an application and under conditions. Someone has to read those against a public MIT project first.
+
+**Order:** A, then B, then C. A is the smallest and helps weak computers most. The first step of C needs no new feature and can run at any time. The rows in F1 follow the common settings of Milestone 3.
+
 ## 6. Keep individual game changes out of the foundation backlog
 
 | Feature | Backend support worth building | Decision reserved for each game |
@@ -259,7 +310,7 @@ The declaration requests a provider. It cannot certify that a camera, RPM value 
 | Track editor, opponent limits, debug menus and cheats | Bounds checks, safe writes, optional settings, achievement restrictions | Grid and layer changes, case-collision handling, memory limits, progression and reversible unlocks |
 | Speed, AI and visibility | Deterministic state comparison and event traces | Physics outside the camera, AI frequency, RNG ownership, collision rules and balancing |
 
-Online multiplayer, cloud saves, platform-specific achievements, HDR, commercial upscalers, Reflex, photo mode, a general mod platform and HD texture distribution need separate proposals. The reference's omissions do not define ps2nr's gaps. Preserve existing wheel support, RetroAchievements, texture replacements and macOS support where available.
+Online multiplayer, cloud saves, platform-specific achievements, HDR, Reflex, photo mode and a general mod platform need separate proposals. HD textures are made on the player's computer (Milestone 8); distributing them is not planned. The reference's omissions do not define ps2nr's gaps. Preserve existing wheel support, RetroAchievements, texture replacements and macOS support where available.
 
 ## 7. Verification, rollback and eventual adoption
 
