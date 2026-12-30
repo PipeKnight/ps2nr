@@ -779,7 +779,7 @@
  #include "decode_index.hpp"
  #include "gpu.hpp"
  #include "hwdraw.hpp"
-@@ -233,6 +234,10 @@
+@@ -240,6 +241,10 @@
  } g_bench;
  std::vector<BenchInfo> g_bench_info;
  std::uint64_t g_vblanks = 0;
@@ -790,7 +790,7 @@
  
  // PS2_BATCH_LOG=1: once per frame, why the drawing batches ended (docs/speed.md, "The arena dip")
  enum Why { kWhyKey, kWhyTexel, kWhyUnder, kWhyOverlap, kWhyZ, kWhyUpload, kWhyClut, kWhyCopy, kWhySize, kWhyFlush,
-@@ -1216,6 +1221,13 @@
+@@ -1223,6 +1228,13 @@
  // (and float rounding for triangles). Whole texture when it cannot be said: lines/points, region repeat, mixed/zero Q, non-finite/huge coords,
  // or upscaled triangles (at g_scale > 1, clamped sub-pixel samples on upright rectangle halves can evaluate slightly outside the triangle's
  // three corners, which on a minified large texture can exceed the fixed 2-texel margin).
@@ -804,7 +804,7 @@
  bool read_rect(const std::uint32_t *rec, const std::uint32_t *setup, int &u0, int &v0, int &u1, int &v1) {
      const int tw = tex_axis_extent((setup[7] >> 24) & 3u, setup[15] & 0xFFu, setup[18]);
      const int th = tex_axis_extent((setup[7] >> 26) & 3u, setup[15] >> 8, setup[19]);
-@@ -1223,7 +1235,7 @@
+@@ -1230,7 +1242,7 @@
      u1 = tw - 1;
      v1 = th - 1;
      const std::uint32_t kind = rec[1] & kKindMask;
@@ -813,7 +813,7 @@
      if (kind != 1u || !(setup[0] & 16u)) return false;
      // Wrap mode 3 (region repeat) reads (u & MINU) | MAXU, which need not lie between the corners of the sprite: no rectangle (repeat_range works out its words instead).
      if (region_repeat(setup)) return false;
-@@ -3651,7 +3663,8 @@
+@@ -3658,7 +3670,8 @@
  
  // An older PS2_GS_SHADER can read the other side of a level transition. Keep every level for those experiments.
  void shader_mip_span(const std::uint32_t *mip, const std::uint32_t *rec, std::uint32_t top, std::uint32_t &lo, std::uint32_t &hi) {
@@ -823,7 +823,7 @@
      lo = 0;
      hi = top;
  }
-@@ -4198,7 +4211,7 @@
+@@ -4205,7 +4218,7 @@
      g_pre.push_back(op);
  }
  
@@ -832,7 +832,7 @@
  
  std::uint64_t queue_upload(const std::uint8_t *bytes, std::size_t size, std::uint32_t lead_bits) {
      Image &im = g_image;
-@@ -4608,7 +4621,7 @@
+@@ -4615,7 +4628,7 @@
      }
  }
  
@@ -841,7 +841,7 @@
      if (!g_state) return;
      std::unique_lock<std::mutex> lock(g_state->mutex);
      if (!g_state->busy) return;
-@@ -4623,7 +4636,7 @@
+@@ -4630,7 +4643,7 @@
          std::thread(loop).detach();
          ps2::os::at_exit([] { drain(); });  // the last picture is submitted before the library is torn down
      }
@@ -850,7 +850,7 @@
      return g_state->job;
  }
  
-@@ -4632,6 +4645,30 @@
+@@ -4639,6 +4652,30 @@
      g_state->busy = true;
      g_state->cv.notify_all();
  }
@@ -881,7 +881,7 @@
  }  // namespace post
  
  bool wt::post_totals(std::uint64_t &ns, std::uint64_t &jobs) {
-@@ -4728,14 +4765,14 @@
+@@ -4735,14 +4772,14 @@
      rd.timestampWrites = timestamps;
      WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
      const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
@@ -898,7 +898,7 @@
          last_w = w;
          last_h = h;
          last_aspect = aspect;
-@@ -4918,7 +4955,7 @@
+@@ -4925,7 +4962,7 @@
  }
  
  // Browsers copy writes above about 1 MiB through a slower path, so large uploads go in pieces.
@@ -907,7 +907,7 @@
      const auto write_blit = [] {  // present()'s parameters, when this submit does not hand them to the job
          if (!post::g_blit_pending) return;
          post::drain();
-@@ -4931,7 +4968,12 @@
+@@ -4938,7 +4975,12 @@
          write_blit();
          return;
      }
@@ -921,7 +921,7 @@
      host_uploads::send();
      finish_tiles(true);  // the helper's lists go into the arena before it is measured, copied or uploaded
      place_shapes();
-@@ -5060,9 +5102,15 @@
+@@ -5067,9 +5109,15 @@
          wgpuCommandEncoderResolveQuerySet(enc, g_queries, 0, 2, g_query_resolve, 0);
          wgpuCommandEncoderCopyBufferToBuffer(enc, g_query_resolve, 0, g_query_read, 0, 16);
      }
@@ -938,7 +938,7 @@
      }
      if (async) {
          post::Job &j = post::slot();
-@@ -5070,7 +5118,8 @@
+@@ -5077,7 +5125,8 @@
          j.measure = measure;
          j.data = g_data;
          j.params = g_params;
@@ -948,7 +948,7 @@
          j.writes = post_writes;
          j.blit = post_blit;
          if (post_blit) std::memcpy(j.blit_words, post::g_blit, sizeof post::g_blit), post::g_blit_pending = false;
-@@ -5151,7 +5200,16 @@
+@@ -5158,7 +5207,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
  
@@ -965,7 +965,7 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -5760,6 +5818,7 @@
+@@ -5767,6 +5825,7 @@
  bool texel_rect(const std::uint32_t *setup, const Vertex *v, int count, std::uint32_t prim, bool fst, int rect[4]) {
      const int tw = 1 << (setup[15] & 0xFFu), th = 1 << (setup[15] >> 8);
      float u0, v0, u1, v1;
@@ -973,7 +973,7 @@
      if (!texel_extent(setup, v, count, prim, fst, u0, v0, u1, v1)) return false;
      const auto axis = [](std::uint32_t mode, float lo, float hi, int size, std::uint32_t clamp, int &a, int &b) {
          if (!(lo >= -1e8f && hi <= 1e8f)) return false;
-@@ -6119,9 +6178,19 @@
+@@ -6126,9 +6185,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
  
@@ -995,7 +995,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -6177,6 +6246,7 @@
+@@ -6184,6 +6253,7 @@
      }
      bool selected_dx12 = false;
      g_vendor_id = 0;
@@ -1003,7 +1003,7 @@
  #ifdef _WIN32
      g_prime_startup_uploads = false;
  #endif
-@@ -6184,6 +6254,9 @@
+@@ -6191,6 +6261,9 @@
      if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
          selected_dx12 = info.backendType == WGPUBackendType_D3D12;
  #ifdef _WIN32
@@ -1013,7 +1013,7 @@
          g_prime_startup_uploads = (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12) &&
                                    info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
                                    os::env("PS2_GPU_PRIME_UPLOAD") != "0";
-@@ -6203,7 +6276,7 @@
+@@ -6210,7 +6283,7 @@
                             os::env("PS2_GPU_LIMIT_READBACK") != "0";
  #endif
          if (software && !software_ok)
@@ -1022,7 +1022,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6538,23 +6611,20 @@
+@@ -6545,23 +6618,20 @@
      }
      if (order.empty()) {
  #ifdef _WIN32
@@ -1053,7 +1053,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6562,7 +6632,7 @@
+@@ -6569,7 +6639,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -1062,7 +1062,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -6614,6 +6684,12 @@
+@@ -6627,6 +6697,12 @@
      if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 2u);
      g_scale_edges = os::env("PS2_SCALE_EDGES") != "0";
      if (const int tile = std::atoi(os::env("PS2_TILE").c_str()); tile == 4 || tile == 8 || tile == 16) g_tile = tile;
@@ -1075,7 +1075,7 @@
      g_strips = os::env("PS2_GPU_STRIPS") == "1";
      // PS2_GPU_STRIPS_RATIO: a batch gets lists per strip when they hold at most this many times the entries of its lists per tile (4 or more: always)
      const std::string strip_ratio = os::env("PS2_GPU_STRIPS_RATIO");
-@@ -6757,6 +6833,14 @@
+@@ -6770,6 +6846,14 @@
      // a shader loaded with PS2_GS_SHADER may lack the later constants; TILE, EXPLICIT_FMA, SHARP, EDGE_CLAMP and HAS_MIP are listed only when it declares them
      const bool has_tile = shader_text.empty() || shader_text.find("override TILE") != std::string::npos;
      const bool has_fma = shader_text.empty() || shader_text.find("override EXPLICIT_FMA") != std::string::npos;
@@ -1090,7 +1090,7 @@
      const bool has_mip = shader_text.empty() || shader_text.find("override HAS_MIP") != std::string::npos;
      const bool has_sharp = shader_text.empty() || shader_text.find("override SHARP") != std::string::npos;
      const bool has_edges = shader_text.empty() || shader_text.find("override EDGE_CLAMP") != std::string::npos;
-@@ -6786,7 +6870,7 @@
+@@ -6799,7 +6883,7 @@
          cd.compute.module = module;
          cd.compute.entryPoint = view(kEntryPoints[entry]);
          // a shader loaded with PS2_GS_SHADER may lack the later constants; each is listed only when the shader declares it
@@ -1099,7 +1099,7 @@
          std::size_t count = 0;
          const auto set = [&](bool declared, const char *key, double value) {
              if (!declared) return;
-@@ -6801,6 +6885,8 @@
+@@ -6814,6 +6898,8 @@
          set(has_sharp, "SHARP", static_cast<double>(sharp));
          set(has_edges, "EDGE_CLAMP", edges ? 1.0 : 0.0);
          set(has_mip, "HAS_MIP", mip ? 1.0 : 0.0);
@@ -1108,7 +1108,7 @@
          set(has_strips, "STRIPS", strips && !g_split ? 1.0 : 0.0);  // (the plain programs get false and TILE rows)
          set(has_split, "SPLIT", strips && g_split ? 1.0 : 0.0);       // the strip programs of split tiles (PS2_GPU_STRIPS=2)
          set(has_strips, "ROWS", strips ? 2.0 : static_cast<double>(tile));
-@@ -6991,8 +7077,19 @@
+@@ -7004,8 +7090,19 @@
      const auto [may_write_z, may_write_colour_without_z] = setup_writes(setup, flags);
      const std::uint64_t key = cache.key;
      if (b.key != ~0ull && b.key != key) {
@@ -1128,7 +1128,7 @@
      }
      // When frame and depth buffers alias, flush_batch defers depth writes to kZMerge after rasterisation. Flush pending depth writes
      // before a shape that may write colour without depth into physical pages holding pending depth writes so kZMerge does not overwrite the new colour.
-@@ -7674,6 +7771,7 @@
+@@ -7687,6 +7784,7 @@
          g_exact.tests = g_exact.merged = g_exact.hazards = g_exact.refused = g_exact.zhazards = 0;
          g_exact.ns[0] = g_exact.ns[1] = 0;
      }
@@ -1136,7 +1136,7 @@
      if (!g_bench.configured || g_bench.done) return;
      ++g_vblanks;
      if (g_bench.capturing) bench_run();
-@@ -7700,6 +7798,7 @@
+@@ -7713,6 +7811,7 @@
  // the one slot still busy with the first half, so the second was never read again and the bottom half of the screen stayed at the first frame
  // of the effect. They land in the order they were started, so a newer read of the same bytes is never overwritten by an older one.
  struct PendingDownload {
@@ -1144,7 +1144,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t capacity = 0;
      std::uint8_t *memory = nullptr;
-@@ -7730,7 +7829,7 @@
+@@ -7743,7 +7842,7 @@
      }
  }
  
@@ -1153,7 +1153,7 @@
      collect_download();
      PendingDownload *slot = nullptr;
      for (PendingDownload &p : g_pending)
-@@ -7748,8 +7847,12 @@
+@@ -7761,8 +7860,12 @@
      flush_all();
      if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
      if (g_scale != 1) dispatch_linear(kResolve, bytes / 4, push_params({offset / 4}));
@@ -1168,7 +1168,7 @@
      wt::Scope s(wt::kCopy);
      WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
      wgpuCommandEncoderCopyBufferToBuffer(enc, g_scale == 1 ? g_vram : g_scratch, offset, pd.buffer, 0, bytes);
-@@ -7781,8 +7884,10 @@
+@@ -7794,8 +7897,10 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -1180,7 +1180,7 @@
      wt::Scope s(wt::kWait);
      const auto waiting = [&] {
          for (const PendingDownload &p : g_pending)
-@@ -7793,8 +7898,15 @@
+@@ -7806,8 +7911,15 @@
      if (diagnose && log_slow_readback(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count())) std::fprintf(stderr, "[readback] async frame %llu serial %u bytes %u: wait %.3f ms\n",
          static_cast<unsigned long long>(frame_count()), serial, target->bytes,
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
@@ -1196,7 +1196,7 @@
      return done;
  }
  
-@@ -8389,7 +8501,7 @@
+@@ -8402,7 +8514,7 @@
          const std::uint32_t param = display_params(g_last_src, current);
          push_display(g_last_src, current, param);
          const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -1205,7 +1205,7 @@
          const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
          const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
          wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
-@@ -8491,7 +8603,7 @@
+@@ -8504,7 +8616,7 @@
      const std::uint32_t param = display_params(src, current);
      push_display(src, current, param);
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -1214,7 +1214,7 @@
      const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
      const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
      post::drain();  // the last picture is presented before this one's acquire
-@@ -8701,7 +8813,7 @@
+@@ -8714,7 +8826,7 @@
      // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
      // window's size, the picture look and the Deinterlace choice of now
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);

@@ -141,6 +141,13 @@ bool g_scale_edges = true;  // PS2_SCALE_EDGES=0: upscaled 2D pieces drawn as tr
 
 std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1u) * g_field_words; }
 
+// Browser WebGPU reports nanoseconds. Native backends can return raw
+// ticks (e.g. 19.2 MHz on Intel DX12). Convert only the elapsed ticks.
+double g_ns_per_tick = 1.0;
+std::uint64_t elapsed_ns(const std::uint64_t *pair) {
+    return pair[1] > pair[0] ? static_cast<std::uint64_t>((pair[1] - pair[0]) * g_ns_per_tick + 0.5) : 0;
+}
+
 bool g_timestamps = false;
 std::uint32_t g_vendor_id = 0;  // PCI vendor id of the chosen adapter (0x8086 Intel), 0 when unknown
 WGPUQuerySet g_queries = nullptr;
@@ -4884,14 +4891,14 @@ void profile_submit(WGPUTextureView present_view) {
         for (std::uint32_t i = 0; t && i < n; ++i) {
             while (info < g_command_info.size() && g_command_info[info].index < i) ++info;
             std::fprintf(g_profile_out, "%llu %u %s %llu %u %u", static_cast<unsigned long long>(frame_count()), i, kEntryPoints[g_commands[i].pipeline],
-                         static_cast<unsigned long long>(t[i * 2 + 1] > t[i * 2] ? t[i * 2 + 1] - t[i * 2] : 0), g_commands[i].x, g_commands[i].y);
+                         static_cast<unsigned long long>(elapsed_ns(t + i * 2)), g_commands[i].x, g_commands[i].y);
             if (info < g_command_info.size() && g_command_info[info].index == i)
                 for (std::uint32_t v : g_command_info[info].values) std::fprintf(g_profile_out, " %u", v);
             std::fprintf(g_profile_out, "\n");
         }
         if (t && timed > n)
             std::fprintf(g_profile_out, "%llu %u present %llu %u %u %u %u %u %u\n", static_cast<unsigned long long>(frame_count()), n,
-                         static_cast<unsigned long long>(t[n * 2 + 1] > t[n * 2] ? t[n * 2 + 1] - t[n * 2] : 0), g_surface_width, g_surface_height, post::g_blit[0],
+                         static_cast<unsigned long long>(elapsed_ns(t + n * 2)), g_surface_width, g_surface_height, post::g_blit[0],
                          post::g_blit[1], post::g_blit[4], post::g_blit[7]);  // window size, picture size, blend of two fields, look
         wgpuBufferUnmap(g_profile_read);
     }
@@ -4982,7 +4989,7 @@ void submit(WGPUTextureView present_view = nullptr) {
             std::uint64_t t[2];
             std::memcpy(t, mapped, sizeof t);
             if (t[1] > t[0]) {
-                g_measured_ns += t[1] - t[0];
+                g_measured_ns += elapsed_ns(t);
                 ++g_measured;
             }
         }
@@ -6588,6 +6595,12 @@ bool init(Mode m, std::uint32_t wanted_scale) {
         ScaleSet stale;
         exchange_programs(stale, entry);
     }
+#ifndef __EMSCRIPTEN__
+    if (g_timestamps) {
+        g_ns_per_tick = wgpuQueueGetTimestampPeriod(g_queue);
+        std::fprintf(stderr, "[gpu] timestamp period %.6f ns\n", g_ns_per_tick);
+    }
+#endif
 
     if (const std::string spec = os::env("PS2_GPU_PROFILE"); !spec.empty()) {
         char path[512] = {};
