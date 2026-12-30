@@ -1,10 +1,10 @@
 # What the 22 PS2 ports already do
 
-**29 December 2026 · [Development roadmap](../ROADMAP.md) · [Patch index](game-patch-index.md) · [Source revisions](#source-revisions)**
+**29 December 2026, additions of 30 December · [Development roadmap](../ROADMAP.md) · [Patch index](game-patch-index.md) · [Source revisions](#source-revisions)**
 
 Start with the behavior a player could lose: starting without an audio driver, loading an old save at the right speed, finishing a race, steering with partial pressure or reading the instruments at night. Preserve a small test for each before moving code. This audit covers the public source of all 22 game profiles at [ps2nr 468d499](https://github.com/PipeKnight/ps2nr/blob/468d499a2585cedbecfcfee6181f5a1a58397d4a/README.md). It proposes reusable implementations and tests. Game adoption remains on hold.
 
-**Jump to:** [First checks](#first-checks) · [Shared services](#shared-services) · [WRC](#wrc) · [TOCA](#toca-race-driver) · [Tokyo Xtreme Racer](#tokyo-xtreme-racer) · [Other 13 games](#other-13-games) · [Verification](#verification)
+**Jump to:** [First checks](#first-checks) · [Found since 29 December](#found-since-29-december) · [Shared services](#shared-services) · [WRC](#wrc) · [TOCA](#toca-race-driver) · [Tokyo Xtreme Racer](#tokyo-xtreme-racer) · [Other 13 games](#other-13-games) · [Verification](#verification)
 
 ## What the comparison shows
 
@@ -27,6 +27,8 @@ An identical blob proves the patch text matches. Its effect depends on its base,
 
 ## First checks
 
+**Since this table was written**, ps2nr took three of its rows into the common base for all 22 profiles: cancelled IOP alarms (b7b52aa), the refresh rate after a quick load (e5ab99e) and the start without an audio driver (05ec451). Controllers are also refreshed after a disk load (196428e). The other rows are open.
+
 | Priority | Source evidence and difference | Acceptance before consolidation |
 |---|---|---|
 | P0 · Cancelled IOP alarms | Initial D, Kaido Battle 2, R: Racing, Rumble and The Fast and the Furious carry `alarm-cancel`. In [the public runtime](https://github.com/PipeKnight/ps2nr/blob/468d499a2585cedbecfcfee6181f5a1a58397d4a/runtime/src/iop/libs.cpp), cancellation marks an entry inactive, dispatch returns early for inactive entries and the map is serialized. The [revised regression](https://github.com/PipeKnight/the-fast-and-the-furious/blob/beeebd7e2437b05455839f6ae5c1a3c85e090aaf/patches/alarm-cancel.patch) checks the relevant state section and credits João Alano's earlier finding. | Run repeated set/cancel cycles. Bound the alarm table and saved bytes after expiry, retain unrelated active callbacks, round-trip a legacy state and check both cancellation calls. Confirm the test fails on the original code. |
@@ -37,6 +39,75 @@ An identical blob proves the patch text matches. Its effect depends on its base,
 | P1 · Cache completion | [TXR's bounded window run](https://github.com/PipeKnight/tokyo-xtreme-racer-3/blob/5c12600a7ee4a9016b086691834bc44d173e6a53/patches/ps2-native-recomp-txr-window-drain.patch) drains VU compilation before exit. [The base runner](https://github.com/PipeKnight/ps2nr/blob/468d499a2585cedbecfcfee6181f5a1a58397d4a/host/main.cpp) returns from windowed play before its headless drain. The TXR profiles leave this branch unchanged. | Run short windowed and headless preparations, record completed libraries, then repeat with a cold process. Force compiler failure and timeout; neither can mark the cache complete. |
 | P1 · VU discovery and warmup | Eight game patch sets mention `PS2_VU_PREPARE`. Only the [Fast and Furious profile](https://github.com/PipeKnight/ps2nr/blob/468d499a2585cedbecfcfee6181f5a1a58397d4a/profiles/the-fast-and-the-furious.diff) adds that exact option. [Kaido](https://github.com/PipeKnight/kaido-battle-2/blob/d4ee7dc16dc927037aa0ad5d7deaa2827ce5ea17/tools/vectors.py), [R: Racing](https://github.com/PipeKnight/r-racing-evolution/blob/190d2cee5e0a6c7295ff6cad76c9d546ea43133d/scripts/Vector-Programs.py) and [Rally Evolved](https://github.com/PipeKnight/wrc-rally-evolved/blob/7dc0e96379d98fa3b3f478260d4dc76d780c8a37/scripts/Vector-Programs.py) have discovery tools outside ps2nr. | Compare the expected, discovered, compiled and actually executed program sets. Check the translator's cache key, false positives, compilation cost, misses during driving and fallback on an unknown edition. |
 | P1 · Graphics path differences | TOCA 2's native restore and indexed feedback, TOCA 3's paint and presentation recovery, and TXR's camera and HUD guards need different tests. See the family tables. | Use the same state and inputs at 1× and supported higher scales. Capture both valid and deliberately ineligible draws. Check fallback on pipeline or allocation failure. |
+
+## Found since 29 December
+
+This section covers what the game projects found, fixed or rejected between 28 and 30 December 2026 and what is open in ps2nr at [196428e](https://github.com/PipeKnight/ps2nr/tree/196428e440a98c045c738f5f9bc708360ee2faf0). All patches named here are PipeKnight's own work under the MIT license of the game projects unless a row says otherwise. Many are not in a public release yet, so they are named by project, file and commit. The figures come from those projects. I have not repeated them on ps2nr.
+
+### For the common base
+
+| Finding | Source | In ps2nr | Test to carry over | Limits and next step |
+|---|---|---|---|---|
+| Sound returns after a lost device or a restarted sound server | Kaido Battle 2, `sound-device-back` (3423803). The idea follows a report by João Alano in `moesuito/gt4-staticrecomp` (32001af, MIT); no code taken. Includes R: Racing Evolution's fix for a crash on closing (9df4135). | Missing | `ps2sounddevicetest`, no device or game needed | Seen on Linux with SDL 2 and SDL 3 and under Wine. Real headphones on Windows and macOS are open. |
+| Frequent VIF commands read on a short path | Racing Battle, `vif-quick-commands` | Missing | `ps2vifquicktest`, 40,000 random lists, detects four built-in faults | 2 to 3 % fewer instructions there. Gains depend on the number of NOP and STCYCL commands. |
+| VU1 results need no clean-up when the processor already rounds and flushes like the console | `vu1-processor-cleanup`, `vu1-add-immediate-guard`, carried by nine projects | The three upstream patches they build on are present. These two are missing. | `ps2vucleanuptest`, `ps2vuroundtest`, `scripts/test_vu_codegen.py` | All five together: 1.5 to 5.7 % fewer instructions for a whole game. ps2nr already has part of that gain. Single pixels change, usually towards the exact interpreter, so pictures need review. |
+| Less waiting and fewer divisions in the drawing thread; no deadlock when Windows sends the window a message | Rumble Racing, `page-shifts`, `helper-wait` | Missing | Tile and picture comparison; `PS2_TEST_PRESENT_MESSAGE=1` | The deadlock was provoked under Wine. Whether a driver causes it is unknown. |
+| A frame's data written where the graphics chip can read it, without the largest copy | WRC II Extreme, `frame-place-test` (5a3951c) and an unfinished runtime patch | Missing | `ps2frameplacetest` compares every word on the machine at hand | Reported saving: 2 to 4 ms of processor time a picture. In work there; needs Direct3D 12 and Metal evidence and a fallback. |
+| Uploads change to ordinary memory when the card's own memory is slow | WRC (2001), `host-uploads` | Eleven profiles | `ps2uploadtest` | Linux and Vulkan only. Move from the profiles to the base. |
+| Direct3D 12 shaders kept on disk | The Fast and the Furious, `dxc-cache` (c80e7e8) | Missing | Damaged, cut and foreign cache files are ignored | Second start 11.1 to 1.9 s with a software card. No real Windows PC yet. Does not cover FXC. |
+| Other resolutions prepared after the first picture; Vulkan before the slow FXC compiler | Rally Evolved, `programs-later`, `old-compiler-last` | Missing. ps2nr skips unused scales on FXC, which moves the wait to the first change of scale. | Scale change during play | First picture 32.6 to 8.9 s with an empty driver cache on one busy machine. |
+| Vector programs found in the player's own disc and compiled before play | Kaido Battle 2, `tools/vectors.py` with `vu1-prepare-programs`; additions from R: Racing Evolution, Rally Evolved and Tourist Trophy | One profile has the option. The search is missing. | Compare found, compiled and used programs. Count the programs made, not the places asked for. | One search does not fit all: raw code without upload commands needs another reader. Without preparation another disc edition stutters or runs VU0 programs interpreted for ever. |
+| Threads woken on macOS instead of sleeping for 1 ms | Racing Battle, `mac-wake` (ff8f897, test branch) | Missing; the same waiting code is in `queue.cpp` | `ps2queuestresstest` | **Not ready.** A probe on 30 December still found lost wake-ups with small rings. Wait for that project's result. |
+| I/O processor runs blocks while a thread switch waits | Racing Battle, `iop-held-blocks` (501ac6f) | Missing | `ps2iopheldtest`, detects five built-in faults | 3 % in one game, nothing in two others, slower in none. Low priority. |
+| Full screen on X11 without a window manager | Enthusia, `fullscreen-guard` | Eight profiles have their own form | `ps2fullscreentest` | Small and general. Move to the base. |
+| The last bits of products, quotients and roots as on the console | Tourist Trophy, `ee-last-bits` (9ab1e10), written from a description of the behaviour; further forms in R: Racing Evolution | Missing | `ps2floattest`, console values from ps2autotests (ISC) | Repairs recorded drives that leave the road. Costs 0.5 % for the main processor alone, 4 to 6 % with VU0. Offer it as a choice of the profile, off by default, because saved replays may play differently. |
+| Voices that start again keep the right level | Tourist Trophy, `spu2-start-level` | Missing | Count voices that start again within 50 ms | Audible there only. Changes the quick save format. Choice of the profile. |
+
+### For the shared settings
+
+| Finding | Source | Next step |
+|---|---|---|
+| 16:9 switched in F1 while the game runs, kept in `keys.ini` | Enthusia, `picture-format` (0d604de) | The menu line, window shape and storage are general. The values that widen the camera belong in the adapter. |
+| 50 or 60 pictures a second for European discs | Bomberman Kart, `rate-choice`: the time words change with the rate. Kaido Battle 2, `start-sixty`: the game has its own 60 Hz mode. | One setting, two kinds of adapter. Films, replays and race clocks need a check in each game. Some games are 17 % slow at 50 Hz, others correct. |
+| VSync, waiting pictures, window size | Prepared by the Battle Gear 3 project for ps2nr | Shared from the start. Input lag has to be measured, not assumed from the queue length. |
+| Choice of the folder, with an existing installation found and moved safely | Prepared by the Fast and the Furious project | Goes into the shared setup. |
+| Trigger ranges | Measured: Kaido 8–52, Racing Battle 24–97 of 255. R: Racing Evolution ignores pressure altogether. | The engine takes the range from the profile. A game without a measurement keeps the full range. Never promise analog control because a game asks for pressure. |
+| D-pad steers beside the stick | WRC (2001), `pad-dpad-steers` | Optional, for games whose menus do not read the stick. |
+
+### For a shared setup and start program
+
+Each of these was found in several released games, which is why the setup belongs in one place.
+
+| Fault | Fix and test |
+|---|---|
+| The Windows program passes on a closed input; Python stops with error 50 or 6 | An empty input for every child, in Python and in the EXE. The test starts the real functions with an unusable input. Kaido Battle 2 (4139e38, 1a6b027). |
+| A second start opens a game without a memory card, or waits silently for up to 30 minutes | Refuse with a message and exit code 3. The setup lock says whether a setup or a game holds it. TOCA (8f30352), Enthusia (ce7df8e). A later engine option should retry for the card and then end, which closes the remaining gap. |
+| Closing the program leaves compilers and the game running | A Windows job object and a watcher for the whole process tree. An editor opened from F1 has to survive a normal end. WRC (2001), `tools/together.py` (92a5148) and its test. |
+| Closing while a library is unpacked blocks every later start | Unpack aside, check, then move. Repair an already damaged folder. Drift 2, `complete-downloads`. ps2nr's `scripts/fetch_lib.sh` and `fetch_wgpu.sh` need the same check. |
+| An EXE saved by a browser refuses to load itself | Read the bytes instead of loading the marked file. Rally Evolved (4436a1b). Test the finished EXE with the mark set. |
+| Nothing moves for minutes, so the setup looks hung | Count every file and program, show unseen play by picture number, report at least every few seconds. R: Racing Evolution (6bd3de5), Initial D (7733ea5). |
+| A failure gives no reason | The last lines say what went wrong and where the log is. |
+| An image that ends too early waits for ever in the game | Compare with the end of the last file, not with the size the disc states. Kaido Battle 2, `complete()`. |
+| Folders with brackets stop the Linux tools | Micromamba reads its package path as YAML. Open in all projects that use it. |
+| A new tool file is missing from a package | One list of tools, compared with the imports actually followed. Tourist Trophy (9c92ee9). |
+
+### Tried and left out
+
+Keep these results so that nobody repeats the work without a new reason.
+
+- A profile-guided build showed no gain on two slow cores. Its profile would also contain names from game code.
+- A short path in doubles for the main processor's sums and products is exact but slower on the round numbers games use.
+- Dropping triangles that cover no sample saved less than 1 % of the drawing thread.
+- `vu1-exact-madd` costs 14 to 16 % of the VU1 thread. It is justified only where a game shows gaps or flicker between layers.
+
+### Measuring
+
+- Count instructions with `perf stat`, without a window and over a difference of two run lengths. Counts for single threads moved by up to 26 % for the same change.
+- A window on a virtual screen spends about 90 ms a picture in presentation. Its speed says nothing.
+- Give each timed first start its own driver cache. A shared cache that is full makes starts fast or slow by chance.
+- `--window` with `--frames-dir` runs one thread. Use `PS2_THREADS=1` without a window to compare deferred depth reads.
+- `PS2_PAD_SCRIPT` presses buttons in real time. Use `--press`, `--axis` and `--rtc` for comparisons.
+- Linux figures do not carry over to Windows, where the tile and submit helpers are off by default.
 
 ## Shared services
 

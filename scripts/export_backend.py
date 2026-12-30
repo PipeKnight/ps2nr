@@ -44,13 +44,19 @@ def achievement_identity(game):
             f'#define PS2_RA_MATCH(id, name) ({rule})\n').encode("ascii")
 
 
-def export(game, revision, archive, expected=None):
+def export(game, revision, archive, expected=None, new_game=False):
     if not re.fullmatch(r"[a-z0-9-]+", game) or not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Expected a project slug and a full Git commit")
     archive.parent.mkdir(parents=True, exist_ok=True)
     overlay = f"profiles/{game}.diff"
     inputs = ["CMakeLists.txt", "LICENSE", "cmake", "host", "recomp", "runtime",
-              "scripts", "tests", "pcsx2-gs", "tools/ps2_disc_toolkit", overlay]
+              "scripts", "tests", "pcsx2-gs", "tools/ps2_disc_toolkit"]
+    # A game without a profile gets the engine as it is (docs/new-game.md). It has to be asked for, so that a misspelt name fails.
+    found = bool(subprocess.check_output(["git", "-C", ROOT, "ls-tree", revision, "--", overlay]))
+    if found == new_game:
+        raise ValueError(f"{game} already has a profile" if found else f"No profile for {game} at {revision}")
+    if found:
+        inputs.append(overlay)
     # Include the offline readers used by tests/synthetic, when present at
     # the pinned revision. Older exports must keep their original hashes.
     if subprocess.check_output(["git", "-C", ROOT, "ls-tree", revision, "--", "tools/qa"]):
@@ -73,10 +79,10 @@ def export(game, revision, archive, expected=None):
         patch = source / overlay
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         env["GIT_CEILING_DIRECTORIES"] = str(stage)
-        if patch.stat().st_size:
+        if found and patch.stat().st_size:
             subprocess.run(["git", "-c", "core.autocrlf=false", "apply", "--no-index",
                             "--whitespace=nowarn", patch], cwd=source, env=env, check=True)
-        patch.unlink()
+        patch.unlink(missing_ok=True)
         (source / "host/ra_game.hpp").write_bytes(achievement_identity(game))
         (source / "PIPEKNIGHT").write_bytes(f"{game}\n{revision}\n".encode())
         out = stage / "sdk.zip"
@@ -100,5 +106,6 @@ if __name__ == "__main__":
     parser.add_argument("revision")
     parser.add_argument("output", type=Path)
     parser.add_argument("--sha256")
+    parser.add_argument("--new-game", action="store_true", help="export the engine for a game that has no profile yet")
     args = parser.parse_args()
-    print(export(args.game, args.revision, args.output, args.sha256))
+    print(export(args.game, args.revision, args.output, args.sha256, args.new_game))

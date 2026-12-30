@@ -1,16 +1,45 @@
 # ps2nr development roadmap
 
-**29 December 2026 · Engineering plan**
+**29 December 2026, updated 30 December · Engineering plan**
 
-The goal is to make each new PS2 port inherit reliable PC controls, display settings, sound, saves and diagnostics. Game-specific work should concentrate on what only that game can tell us: which camera is active, how its engine reads a pedal or when a race begins.
+## The goal everything is measured by
+
+**When another PS2 game is added, its developer at once has a complete modern PC port, with all the shared settings for graphics, sound, controls, saves, performance, diagnostics and accessibility.**
+
+The [new-game acceptance test](docs/new-game.md) makes this checkable. Someone adds a game with nothing but its disc signature and an almost empty profile. The exported port then has the full set of shared settings and services, and each feature reports itself as working, unavailable with a reason, or needing a game adapter. WRC (2001) and WRC II Extreme, two new ports that still use the older engine, are the first trial cases. These are trial exports, not a switch.
+
+A change earns its place here if it moves that test, helps a weak computer or fixes something players notice. It has to work for games of any kind. Game-specific work should concentrate on what only that game can tell us: which camera is active, how its engine reads a pedal or when a race begins.
+
+| Milestone | What it gives the next new game |
+|---|---|
+| 0 · Baseline | Proof that a change for one game leaves the others alone, and a fair way to compare speed. Nothing a player sees. |
+| 1 · Consolidation | The fixes that now live in 22 separate profiles, without copying any. A short profile file and the capability report. |
+| 2 · Quality that recovers | Playable speed on weak computers without choosing settings, and less stutter at the first start |
+| 3 · PC experience | The settings a player expects in F1 and `keys.ini`, safe saves, and a setup and start program that no longer has to be copied |
+| 4 · Input and feedback | Controllers that feel right at once. The game adds the range of its pedals and, if it can, its telemetry. |
+| 5 · Wide picture and HUD | The mathematics and the switch for a true wide picture. The game adds which camera and which HUD. |
+| 6 · Debugging tools | Faults of a new game are easier to locate: a single picture replayed, a single function compared |
+| 7 · High refresh | Smooth motion for a game whose adapter exposes its camera. Otherwise "needs a game adapter". |
 
 The first three milestones establish a reproducible baseline, share code between WRC 3 and WRC 4 while preserving their differences, and make graphics quality recover after a slowdown. Game migrations are on hold. The milestones describe planned work and acceptance tests; the baseline section describes what was observed in the source.
 
-**Jump to:** [Baseline](#2-establish-what-exists) · [Reuse policy](#3-reuse-policy) · [Architecture](#4-architecture-four-layers-and-a-narrow-family-boundary) · [Milestones](#5-implementation-sequence-and-acceptance-tests) · [Verification](#7-verification-rollback-and-eventual-adoption)
+**Jump to:** [Goal](#the-goal-everything-is-measured-by) · [Progress](#progress) · [Baseline](#2-establish-what-exists) · [Reuse policy](#3-reuse-policy) · [Architecture](#4-architecture-four-layers-and-a-narrow-family-boundary) · [Milestones](#5-implementation-sequence-and-acceptance-tests) · [Verification](#7-verification-rollback-and-eventual-adoption)
 
 **Existing work:** [Feature audit of all 22 game repositories](docs/game-feature-audit.md) · [Index of the 564 distinct game patches](docs/game-patch-index.md). Check the source, profile gaps and regression cases before implementing a shared feature.
 
 **QA infrastructure starts in Milestone 0.** The [QA plan](docs/qa-plan.md) maps existing `ps2-qa` tools to the work below. Start with replay and performance comparisons, then add fault injection and visual checks. Each tool must detect a known bad case before it can decide whether a change passes.
+
+## Progress
+
+| Milestone | Done in `main` | Next |
+|---|---|---|
+| 0 | Reproducible exports of all 22 profiles, offline checks of recordings, cards, frame times and cached programs, run manifests and paired comparisons | Compare pictures, chip audio and card operations. First control runs with real scenes. |
+| 1 | Shared by all profiles: start without a sound driver, steady speed without sound, refresh rate and controllers after a quick load, cancelled IOP timers | The large groups of identical helpers, then the [audit's list for the common base](docs/game-feature-audit.md#for-the-common-base), then the profile schema with the capability report, then WRC 3 and 4 |
+| 2 | Not started | Observe-only GPU timing |
+| 3 | Not started here. Two game projects prepare VSync, waiting pictures and window size, and the choice of the installation folder. | Take both into the common settings |
+| 4 to 7 | Not started | |
+
+Five settings come before the rest of Milestone 3, because players asked for them: the installation folder, 16:9 without black bars, VSync with less input lag, resolution and picture rate. The last four belong in F1 and in `keys.ini`. The folder is chosen at the first start.
 
 ## 1. What to carry forward from Re-Amped
 
@@ -122,7 +151,7 @@ The declaration requests a provider. It cannot certify that a camera, RPM value 
 5. Investigate Rally Evolved, TOCA 2/3, TXR Zero/3, Drift/Drift 2/Kaido and the Tourist Trophy/Gran Turismo family separately. Shared branding is only a hypothesis. Require matching structures and behavior across editions before sharing hooks.
 6. Run the [disc-free regression cases](docs/qa-plan.md#2-milestones-1-to-4--regressions-without-game-data) against the exported profiles. Start with four-port replay, old TOCA state layouts, WRC tile bounds, FXC warmup and the tutorial entry check. Keep game-specific expectations in fixtures.
 
-**Exit:** All 22 SDKs export reproducibly. The pilots preserve expected pad packets, images, PCM, cycles, cards and menu behavior. Unknown editions and missing providers fail safely. A family fix has one implementation and distinct per-game tests.
+**Exit:** All 22 SDKs export reproducibly. An almost empty profile passes steps 1 to 4 and 7 of the [new-game test](docs/new-game.md#the-test). The pilots preserve expected pad packets, images, PCM, cycles, cards and menu behavior. Unknown editions and missing providers fail safely. A family fix has one implementation and distinct per-game tests.
 
 ### Milestone 2 — Make graphics quality recover automatically
 
@@ -143,9 +172,9 @@ The declaration requests a provider. It cannot certify that a camera, RPM value 
 3. **Pacing and VRR.** Separate guest fields, simulation steps, rendered pictures and actual presents in the UI and logs. Preserve each edition's timing, including 50 Hz and fractional NTSC where applicable. Test sync modes, focus changes and refresh rates from 60 through 240 Hz. A 162 FPS limit on a 165 Hz screen is an optional experiment when appropriate; it neither proves VRR engagement nor produces 162 distinct game states.
 4. **Audio.** Offer device choice, default-device changes, normal and low-latency buffers, gain, mute in background and controlled time stretching. Handle unplug, missing drivers, recovery and joined worker shutdown. Keep video and controllers usable without audio. Preserve guest channel modes where available. Separate engine, music and effects controls require access to individual streams. Measure latency and underruns locally; do not adopt Re-Amped's figures as targets.
 5. **Storage.** Extend card backups and recovery with single-writer protection, safe same-directory replacement, explicit flush and recovery tests on each OS. Keep settings, game saves, quick states and enhancements separate. Test disk-full, abrupt exit, partial writes, damaged states, concurrent writers, upgrade and rollback. Validate card slot count and edition compatibility before import. Keep PC-only values out of the PS2 save format.
-6. **Launcher and diagnostics.** Define a common library or CLI contract first. Validate supported ISO/BIN/CUE layouts, region, boot executable, truncation and actual CPU/GPU requirements. Preserve original media during conversion. Test Unicode paths, remembered and switched discs, command-line launch, progress, reuse, shortcuts, local icon handling and actionable errors. Keep the last two logs and an opt-in redacted diagnostic bundle. Never upload captures automatically.
+6. **Setup, launcher and diagnostics.** Every port carries its own copy of the setup today, so each fault has to be fixed many times. Build one kit from the [faults already solved in the games](docs/game-feature-audit.md#for-a-shared-setup-and-start-program): choice of the folder, progress in every long step, repair after an interruption, a refused second start, nothing left running, and packages for three systems. Define a common library or CLI contract first. Validate supported ISO/BIN/CUE layouts, region, boot executable, truncation and actual CPU/GPU requirements. Preserve original media during conversion. Test Unicode paths, remembered and switched discs, command-line launch, progress, reuse, shortcuts, local icon handling and actionable errors. Keep the last two logs and an opt-in redacted diagnostic bundle. Never upload captures automatically.
 
-**Exit:** A player can complete setup, change settings, recover from a display mistake, lose and regain a controller or sound device, save, update and reload without editing files. Test the packaged entry point. Reject any path that silently replaces a valid save or activates an unsupported feature.
+**Exit:** Steps 5 and 6 of the [new-game test](docs/new-game.md#the-test) pass. A player can complete setup, change settings, recover from a display mistake, lose and regain a controller or sound device, save, update and reload without editing files. Test the packaged entry point. Reject any path that silently replaces a valid save or activates an unsupported feature.
 
 ### Milestone 4 — Share input, racing feedback and prompts
 
