@@ -1773,8 +1773,6 @@ void set_audio_sink(std::function<void(const std::int16_t *, std::size_t)> sink)
 
 #ifdef _WIN32
 extern "C" {
-void *__stdcall GetModuleHandleW(const wchar_t *);
-void *__stdcall GetProcAddress(void *, const char *);
 void *__stdcall GetCurrentThread();
 int __cdecl _close(int);
 }
@@ -1876,8 +1874,8 @@ void enter_thread(Thread thread) {
 #ifdef _WIN32
     // SetThreadDescription (Windows 10 1607 on) names the thread for debuggers and profilers; looked up so older systems still start
     using SetDescription = long(__stdcall *)(void *, const wchar_t *);
-    if (void *kernel = GetModuleHandleW(L"kernel32.dll"))
-        if (const auto set = reinterpret_cast<SetDescription>(GetProcAddress(kernel, "SetThreadDescription"))) {
+    if (const HMODULE kernel = GetModuleHandleW(L"kernel32.dll"))  // windows.h comes with live_build.hpp
+        if (const auto set = reinterpret_cast<SetDescription>(reinterpret_cast<void *>(GetProcAddress(kernel, "SetThreadDescription")))) {
             wchar_t wide[32];
             std::size_t i = 0;
             for (; info.system[i] && i < 31; ++i) wide[i] = static_cast<unsigned char>(info.system[i]);
