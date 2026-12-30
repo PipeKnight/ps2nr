@@ -36,9 +36,12 @@ void check(bool ok, const char *what) {
     std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
 }
 
+// What is in the file by now, with every line end as \n: Windows writes \r\n through stderr.
 std::string text_of(const std::filesystem::path &path) {
     std::ifstream in(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), {}};
+    std::string text{std::istreambuf_iterator<char>(in), {}};
+    std::erase(text, '\r');
+    return text;
 }
 }  // namespace
 
@@ -52,6 +55,15 @@ int main(int argc, char **argv) {
         std::printf("FAIL no compiler: %s\n", text_of(log).c_str());
         return 1;
     }
+
+    // The control: a held stderr makes another thread's line wait. Without that the check below would find nothing.
+    hold(stderr);
+    std::thread writer([] { std::fprintf(stderr, "control line\n"); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const bool early = text_of(log).find("control line\n") != std::string::npos;
+    release(stderr);
+    writer.join();
+    check(!early && text_of(log).ends_with("control line\n"), "a held stderr makes a writer wait");
 
     std::vector<std::uint8_t> code(16384);
     for (std::size_t at = 0; at < code.size(); at += 8) {
