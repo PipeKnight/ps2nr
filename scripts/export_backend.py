@@ -11,7 +11,8 @@ import tarfile
 import tempfile
 import zipfile
 
-from game_profile import load, parse
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # also when imported as scripts.export_backend (.github/check_sdks.py)
+from game_profile import load, parse  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
