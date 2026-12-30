@@ -21,7 +21,7 @@ A change earns its place here if it moves that test, helps a weak computer or fi
 | 6 · Debugging tools | Faults of a new game are easier to locate: a single picture replayed, a single function compared |
 | 7 · High refresh | Smooth motion for a game whose adapter exposes its camera. Otherwise "needs a game adapter". |
 
-The first three milestones establish a reproducible baseline, share code between WRC 3 and WRC 4 while preserving their differences, and make graphics quality recover after a slowdown. The released games move later, in [three waves](#when-the-games-move). The milestones describe planned work and acceptance tests; the baseline section describes what was observed in the source.
+The first three milestones establish a reproducible baseline, share code between WRC 3 and WRC 4 while preserving their differences, and make graphics quality recover after a slowdown. The released games move one group after another, [Auto Modellista and Tourist Trophy first](#when-the-games-move). The milestones describe planned work and acceptance tests; the baseline section describes what was observed in the source.
 
 **Jump to:** [Goal](#the-goal-everything-is-measured-by) · [Progress](#progress) · [When the games move](#when-the-games-move) · [Baseline](#2-establish-what-exists) · [Reuse policy](#3-reuse-policy) · [Architecture](#4-architecture-four-layers-and-a-narrow-family-boundary) · [Milestones](#5-implementation-sequence-and-acceptance-tests) · [Verification](#7-verification-rollback-and-eventual-adoption)
 
@@ -47,6 +47,7 @@ Five settings come before the rest of Milestone 3, because players asked for the
 
 | Wave | Games | Begins when |
 |---|---|---|
+| First | Auto Modellista and Tourist Trophy | The comparison with their present version on the server is passed: not slower, the same picture, and the conditions below. They do not wait for Milestone 1. |
 | 1 · Trial | WRC (2001) and WRC II Extreme. They are unreleased, so no player can be hurt. | Milestone 1 is done |
 | 2 · Pilot | WRC 3 and WRC 4 | Wave 1 has worked, and the parts of Milestone 3 that players notice are done: settings in F1 and `keys.ini`, sound and saves |
 | 3 · The others | By families: Tokyo Xtreme Racer with Kaido, then TOCA, then the rest | The pilot has been out for one to two weeks without serious complaints |
