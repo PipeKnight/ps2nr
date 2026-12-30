@@ -33,8 +33,8 @@ The first three milestones establish a reproducible baseline, share code between
 
 | Milestone | Done in `main` | Next |
 |---|---|---|
-| 0 | Reproducible exports of all 22 profiles, offline checks of recordings, cards, frame times and cached programs, run manifests and paired comparisons | [Tests on GitHub first](docs/qa-plan.md#continuous-integration): Windows, built SDKs, sanitizers, pictures without a graphics card. Then compare pictures, chip audio and card operations of real scenes. |
-| 1 | Shared by all profiles: start without a sound driver, steady speed without sound, refresh rate and controllers after a quick load, cancelled IOP timers | The large groups of identical helpers, then the [audit's list for the common base](docs/game-feature-audit.md#for-the-common-base), then the profile schema with the capability report, then WRC 3 and 4 |
+| 0 | Reproducible exports of all 22 profiles, offline checks of recordings, cards, frame times and cached programs, run manifests and paired comparisons. All tests without a disc run on Windows, Linux and macOS, and inside each of the 22 exported SDKs. | [More tests on GitHub](docs/qa-plan.md#continuous-integration): sanitizers, and pictures without a graphics card. Then compare pictures, chip audio and card operations of real scenes. |
+| 1 | Shared by all profiles: start without a sound driver, steady speed without sound, refresh rate and controllers after a quick load, cancelled IOP timers, and saving the memory card in the background. `scripts/profile_trees.py` moves shared code from the games into the engine without changing a game. | The other large groups of identical helpers, then the [audit's list for the common base](docs/game-feature-audit.md#for-the-common-base), then the profile schema with the capability report, then WRC 3 and 4 |
 | 2 | Not started | Observe-only GPU timing |
 | 3 | Not started here. Two game projects prepare VSync, waiting pictures and window size, and the choice of the installation folder. | Take both into the common settings |
 | 4 to 7 | Not started | |
