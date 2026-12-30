@@ -73,6 +73,14 @@ if(WIN32)
     endif()
 endif()
 
+# For CI and for work on the engine, off for players: another compiler may warn about something else. Unused names stay warnings.
+option(PS2_WARNINGS_AS_ERRORS "Fail the build on a warning in our C++ code" OFF)
+if(PS2_WARNINGS_AS_ERRORS)
+    foreach(flag -Werror -Wno-error=unused -Wno-error=unused-parameter -Wno-error=inconsistent-dllimport -Wno-error=deprecated-declarations)
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:${flag}>)
+    endforeach()
+endif()
+
 if(EMSCRIPTEN)
     add_compile_options(-msimd128 -mtail-call -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0 -pthread)
     add_link_options(-msimd128 -mtail-call -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0 -pthread)

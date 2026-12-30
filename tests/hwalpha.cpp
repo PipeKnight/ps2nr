@@ -541,7 +541,7 @@ int main(int argc, char **argv) {
     const std::vector<Row> rows = make_rows();
     std::map<std::string, Stat> by_family;
     Stat total;
-    std::printf("| family | row | frames | shapes on card | pixels changed | exact %% | within 1 | within 8 | further | worst | alpha exact %% | depth exact / within 64% | draws (two-pass shapes) |\n");
+    std::printf("| family | row | frames | shapes on card | pixels changed | exact %% | within 1 | within 8 | further | worst | alpha exact %% | depth exact / within 64%% | draws (two-pass shapes) |\n");
     std::printf("|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     for (const Row &row : rows) {
         if (!only_family.empty() && ("," + only_family + ",").find("," + row.cfg.family + ",") == std::string::npos) continue;
@@ -568,7 +568,7 @@ int main(int argc, char **argv) {
         by_family[row.cfg.family].add(st);
         total.add(st);
     }
-    std::printf("\n| family | frames | shapes on card | pixels changed | exact %% | within 1 | within 8 | further | alpha exact %% | depth exact / within 64% |\n|---|---|---|---|---|---|---|---|---|---|\n");
+    std::printf("\n| family | frames | shapes on card | pixels changed | exact %% | within 1 | within 8 | further | alpha exact %% | depth exact / within 64%% |\n|---|---|---|---|---|---|---|---|---|---|\n");
     for (const auto &[f, st] : by_family)
         std::printf("| %s | %llu | %s | %llu | %s | %s | %s | %s | %s | %s |\n", f.c_str(), static_cast<unsigned long long>(st.cases), pct(st.shapes_card, st.shapes).c_str(),
                     static_cast<unsigned long long>(st.touched), pct(st.exact, st.touched).c_str(), pct(st.d1, st.touched).c_str(), pct(st.d8, st.touched).c_str(),

@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -365,6 +365,16 @@
+@@ -373,6 +373,16 @@
          target_link_libraries(ps2savetest PRIVATE synchronization)
      endif()
      # which graphics chips get the draw program without wgpu's run-time checks by default (no game, no graphics): ninja ps2trustedtest
@@ -17,7 +17,7 @@
      add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
      target_include_directories(ps2trustedtest PRIVATE runtime/src)
      # triangle texel read bounds (runtime/src/gs/gpu/texel_bounds.hpp) against random UV and STQ triangles sampled like gs.wgsl: ninja ps2triangletexeltest
-@@ -1251,7 +1261,11 @@
+@@ -1259,7 +1269,11 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest

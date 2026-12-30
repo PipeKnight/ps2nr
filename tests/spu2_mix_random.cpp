@@ -177,7 +177,7 @@ bool check_rewind(bool transient) {
             }
         }
         // As a state file answers it: some profiles tell their older layouts apart by the tag that follows. The engine does not ask.
-        bool tag_at(std::size_t ahead, const char *name) const {
+        bool tag_at(std::size_t ahead, const char *name) const override {
             char tag[8]{};
             std::strncpy(tag, name, sizeof tag);
             return offset + ahead + sizeof tag <= data.size() && std::memcmp(data.data() + offset + ahead, tag, sizeof tag) == 0;

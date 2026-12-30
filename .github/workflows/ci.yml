@@ -8,7 +8,7 @@ name: ci
 #   sdk       exported SDKs built and tested: one of each family on a push, all of them in the nightly run
 #   web       the browser build compiles
 # A game may take only a commit whose nightly run (or a run started by hand with "full") is green: CONTRIBUTING.md.
-# No warnings-as-errors yet: only a failed build or a failed test fails a run.
+# A compiler warning in the engine or a test program fails the tests jobs, except for unused names (PS2_WARNINGS_AS_ERRORS in CMakeLists.txt).
 on:
   push:
     branches: [main, 'test/**']
@@ -183,7 +183,7 @@ jobs:
           fi
           . scripts/cxx.sh
           "$cxx_bin" --version | head -n 1
-          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2_REQUIRE_SDL2=ON "${cxx_flags[@]}"
+          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2_REQUIRE_SDL2=ON -DPS2_WARNINGS_AS_ERRORS=ON "${cxx_flags[@]}"
           PY=$(command -v python3 || command -v python)
           extra=
           [ "$FULL" != true ] || [[ "$GROUPS_HERE" != *push* ]] || extra="--group nightly"

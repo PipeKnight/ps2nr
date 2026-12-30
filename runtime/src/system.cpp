@@ -1828,6 +1828,8 @@ LiveLibrary g_live[kMaxLive];
 std::atomic<int> g_live_count{0};
 std::mutex g_live_mutex;  // only between two loaders; the report reads without it
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winfinite-recursion"  // that is what it is for
 [[gnu::noinline]] int recurse(int depth) {
     // A frame this big is probed from the top down, so the overflow is found while most of a page is still left (under Wine the
     // handler has no room at all when the last bytes are used up one small frame after the other).
@@ -1835,6 +1837,7 @@ std::mutex g_live_mutex;  // only between two loaders; the report reads without 
     pad[0] = static_cast<char>(depth);
     return recurse(depth + 1) + pad[0];
 }
+#pragma clang diagnostic pop
 
 [[noreturn]] void fail(Kind kind) {
     switch (kind) {
