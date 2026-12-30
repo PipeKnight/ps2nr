@@ -81,7 +81,7 @@ class Source(unittest.TestCase):
         if not cxx:
             self.skipTest("no C++ compiler")
         known = features(LIST)
-        body = text(report(ROOT, known, "racing"), known, 'A "Game" \u2013 \\ 100%', [{"serial": "SLES-00000", "boot": "SLES_000.00", "tested": []}])
+        body = text(report(ROOT, known, "racing"), known, 'A "Game" \u2013 \\ 100%', [{"serial": "SLES-00000", "boot": "SLES_000.00", "also": [], "tested": []}])
         (self.dir / "capabilities.hpp").write_text(header(body), encoding="utf-8", newline="\n")
         (self.dir / "p.cpp").write_text('#include <cstdio>\n#include "capabilities.hpp"\nint main() { std::fputs(PS2_CAPABILITIES, stdout); }\n')
         subprocess.run([cxx, self.dir / "p.cpp", "-o", self.dir / "p.exe"], check=True)

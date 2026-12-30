@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -459,6 +459,10 @@
+@@ -466,6 +466,10 @@
          add_executable(ps2mipmaptest EXCLUDE_FROM_ALL tests/mipmap.cpp)
          target_include_directories(ps2mipmaptest PRIVATE runtime/src)
          target_link_libraries(ps2mipmaptest PRIVATE ps2runtime)
@@ -11,7 +11,7 @@
          # the smooth texture filter's two cuts in the software reference (--chip: and the draw program), no game data: ninja ps2bilinearcuttest
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
-@@ -1260,6 +1264,7 @@
+@@ -1267,6 +1271,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)

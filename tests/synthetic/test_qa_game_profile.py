@@ -18,7 +18,7 @@ DISC = '[[disc]]\nserial = "SLES-00000"\n'
 class Schema(unittest.TestCase):
     def test_an_almost_empty_profile_is_enough(self):
         got = parse(SMALL + DISC, "example-game")
-        self.assertEqual(got["discs"], [{"serial": "SLES-00000", "boot": "SLES_000.00", "tested": []}])
+        self.assertEqual(got["discs"], [{"serial": "SLES-00000", "boot": "SLES_000.00", "also": [], "tested": []}])
         self.assertEqual((got["genre"], got["achievement_id"], got["achievement_names"]), ("", 0, ["examplegame"]))
         self.assertEqual(parse(SMALL, "example-game")["discs"], [])
 
@@ -43,6 +43,8 @@ class Schema(unittest.TestCase):
             "has to look like": SMALL + DISC.replace("-", "_"),
             "serial = ''": SMALL + "[[disc]]\n",
             "is no name of a program": SMALL + DISC + 'boot = "../SLES_000.00"\n',
+            "'a/b' is no name": SMALL + DISC + 'also = ["a/b"]\n',
+            "MAIN.ELF is already disc 1": SMALL + DISC + 'also = ["MAIN.ELF", "MAIN.ELF"]\n',
             "each once": SMALL + DISC + 'tested = ["1.00", "1.00"]\n',
             "lists versions such as": SMALL + DISC + "tested = [1.0]\n",
             "unknown field 'region'": SMALL + DISC + 'region = "PAL"\n',

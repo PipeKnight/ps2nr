@@ -24,3 +24,4 @@ serial = "SLPM-74211"
 
 [[disc]]
 serial = "PBPX-95506"
+tested = ["1.01"]

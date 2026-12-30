@@ -8,6 +8,7 @@ id = 20775
 
 [[disc]]
 serial = "SLUS-21394"
+also = ["LOADER.00"]  # the language menu of a two-language disc; it starts the same program
 tested = ["1.00"]
 
 [[disc]]

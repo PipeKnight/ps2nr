@@ -252,6 +252,13 @@ if(NOT EMSCRIPTEN)
     # dispatch() into a code window keeps no stack per jump (issue #114): made-up window and program code jumping to each other a
     # million times on the emulation thread's 64 MB stack, no game needed: ninja ps2dispatchstacktest
     add_executable(ps2dispatchstacktest EXCLUDE_FROM_ALL tests/dispatch_stack.cpp)
+    # ps2run --check-disc with made-up images: tests/disc_check.py
+    add_executable(ps2disccheck EXCLUDE_FROM_ALL tests/disc_check.cpp)
+    target_include_directories(ps2disccheck PRIVATE host)
+    target_link_libraries(ps2disccheck PRIVATE ps2runtime)
+    if(WIN32)
+        target_link_libraries(ps2disccheck PRIVATE synchronization)
+    endif()
     target_link_libraries(ps2dispatchstacktest PRIVATE ps2runtime Threads::Threads)
     add_executable(ps2snapshottest EXCLUDE_FROM_ALL tests/snapshot.cpp tests/snapshot_gs.cpp tests/snapshot_iop.cpp)
     target_include_directories(ps2snapshottest PRIVATE runtime/src)

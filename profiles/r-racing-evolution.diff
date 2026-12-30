@@ -20,7 +20,7 @@
              string(REPLACE ":" ";" pair "${entry}")
              list(GET pair 0 hdr)
              list(GET pair 1 sym)
-@@ -373,6 +373,23 @@
+@@ -380,6 +380,23 @@
          target_link_libraries(ps2savetest PRIVATE synchronization)
      endif()
      # which graphics chips get the draw program without wgpu's run-time checks by default (no game, no graphics): ninja ps2trustedtest
@@ -44,7 +44,7 @@
      add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
      target_include_directories(ps2trustedtest PRIVATE runtime/src)
      # triangle texel read bounds (runtime/src/gs/gpu/texel_bounds.hpp) against random UV and STQ triangles sampled like gs.wgsl: ninja ps2triangletexeltest
-@@ -1260,6 +1277,7 @@
+@@ -1267,6 +1284,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -444,7 +444,7 @@
  // line it is about is ignored, the rest still counts.
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -781,6 +781,10 @@
+@@ -783,6 +783,10 @@
          argc = wide_argc;
          argv = utf8_argv.data();
      }

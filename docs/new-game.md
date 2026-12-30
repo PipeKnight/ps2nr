@@ -33,7 +33,7 @@ From that alone, all of the following has to hold.
 
 Two numbers go into every report: how many features work without an adapter, and how many lines of game-specific code step 8 needed. The first should rise, the second should fall.
 
-**Status.** Step 1 works: `python scripts/export_backend.py GAME FULL_COMMIT OUTPUT.zip --profile GAME.toml` exports the engine from such a file, and `scripts/game_profile.py` checks it. Steps 3 and 4 have begun: every export carries its capability report, each line says which test proves it, and a line without a test says why. The runner does not yet look at the computer it runs on, so "with a graphics card" is a condition and no finding. Steps 2 and 5 to 7 are not automated yet. They follow in the rest of Milestone 1 and with the shared settings and setup (Milestone 3). Step 8 has not been run.
+**Status.** Step 1 works: `python scripts/export_backend.py GAME FULL_COMMIT OUTPUT.zip --profile GAME.toml` exports the engine from such a file, and `scripts/game_profile.py` checks it. Steps 3 and 4 have begun: every export carries its capability report, each line says which test proves it, and a line without a test says why. The runner does not yet look at the computer it runs on, so "with a graphics card" is a condition and no finding. Step 2 works for the disc itself: `ps2run --check-disc IMAGE` answers in one line, with the exit code 0 or 1 for a setup, and a start from the image writes the same sentence into the log. It names the disc and refuses nothing by itself. It compares the names, the version and the length, and does not read the whole image, so a damaged file inside is not found. That an untried edition gets no hooks by address still rests on the code of each game. Steps 5 to 7 are not automated yet. They follow in the rest of Milestone 1 and with the shared settings and setup (Milestone 3). Step 8 has not been run.
 
 **Trial games.** WRC (2001) and WRC II Extreme are new ports that still use the older engine. They are the natural cases for step 8: one starts from an ordinary boot program, the other unpacks its program into memory. I use them for trial exports only. Neither game is switched to ps2nr, and the released games stay where they are. Because both are racing games of one series, a game of another kind has to follow before I call the goal reached.
 
@@ -82,6 +82,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | The F1 menu can be used with a controller | Working | no test: the page of keys has a test, the way through the menu has none |
 | High contrast, languages, less flashing | Unavailable: the engine has none of them yet |  |
 | RetroAchievements | Working: with an account and a build with achievements | no test: needs an account |
+| Says which disc is in the image, and whether it is another game or was cut short | Working | `tests/disc_check.py` |
 | Setup with disc check, choice of folder, progress, repair and updates | Unavailable: each port has its own copy |  |
 <!-- end -->
 

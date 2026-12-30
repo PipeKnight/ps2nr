@@ -75,7 +75,7 @@ def text(lines, known, title, discs):
     count = {s: sum(l[1] == s for l in lines) for s in ("working", "unavailable", "needs a game adapter")}
     proved = sum(l[1] == "working" and not l[3].startswith("no test") for l in lines)
     out = [f"game\t{title}"]
-    out += [f"disc\t{d['serial']}\t{d['boot']}\t{'played: ' + ', '.join(d['tested']) if d['tested'] else 'recognised, not played'}" for d in discs]
+    out += [f"disc\t{d['serial']}\t{', '.join([d['boot'], *d['also']])}\t{'played: ' + ', '.join(d['tested']) if d['tested'] else 'recognised, not played'}" for d in discs]
     out += ["\t".join(("feature", l[0], l[1], names[l[0]], l[2], l[3])) for l in lines]
     out.append(f"sum\t{count['working']} working, {proved} of them with a test\t{count['unavailable']} unavailable\t{count['needs a game adapter']} need a game adapter")
     return "\n".join(out) + "\n"

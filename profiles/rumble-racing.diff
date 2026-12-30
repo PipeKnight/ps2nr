@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -373,6 +373,13 @@
+@@ -380,6 +380,13 @@
          target_link_libraries(ps2savetest PRIVATE synchronization)
      endif()
      # which graphics chips get the draw program without wgpu's run-time checks by default (no game, no graphics): ninja ps2trustedtest
@@ -14,7 +14,7 @@
      add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
      target_include_directories(ps2trustedtest PRIVATE runtime/src)
      # triangle texel read bounds (runtime/src/gs/gpu/texel_bounds.hpp) against random UV and STQ triangles sampled like gs.wgsl: ninja ps2triangletexeltest
-@@ -459,10 +466,17 @@
+@@ -466,10 +473,17 @@
          add_executable(ps2mipmaptest EXCLUDE_FROM_ALL tests/mipmap.cpp)
          target_include_directories(ps2mipmaptest PRIVATE runtime/src)
          target_link_libraries(ps2mipmaptest PRIVATE ps2runtime)
@@ -32,7 +32,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1059,6 +1073,13 @@
+@@ -1066,6 +1080,13 @@
      endif()
      # the depth round trip (issue #122) sent back through VIF1 and GIF chains while VU1 kicks, in every thread mode:
      # ninja ps2depthtriptest, then PS2_DEPTH_TRIP=1 ps2depthtriptest vif (without "vif" it prints the lines tests/depth_trip.py compares)
@@ -46,7 +46,7 @@
      add_executable(ps2depthtriptest EXCLUDE_FROM_ALL tests/depth_trip.cpp)
      target_include_directories(ps2depthtriptest PRIVATE runtime/src)
      target_link_libraries(ps2depthtriptest PRIVATE ps2runtime)
-@@ -1260,6 +1281,7 @@
+@@ -1267,6 +1288,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -4595,7 +4595,7 @@
  // is installed, gives it what a crash needs on its own thread (a second stack for a stack overflow).
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -1054,7 +1054,10 @@
+@@ -1073,7 +1073,10 @@
              std::string cache = setting == "1" || setting == "on" ? std::string() : setting;
              if (cache.empty() && use_self_bundle) cache = ps2::disc::ensure_bundle_live_cache("vu1-live");  // libraries packed with the game
              if (cache.empty()) cache = ps2::os::utf8(data_dir / "vu1-live");

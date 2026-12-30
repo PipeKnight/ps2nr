@@ -181,6 +181,7 @@ push  tests/codegen_vu0_flags.py --recompiler {eerecomp}
 push  tests/codegen_vu0_known.py --recompiler {eerecomp}
 push  tests/codegen_vu_integer.py --recompiler {eerecomp} --compiler {cxx} --work {work}/new
 push  tests/toggle_slot.py --recompiler {eerecomp}
+push  tests/disc_check.py --program {bin}/ps2disccheck
 push  @seconds=900 tests/disc_boot.py --recompiler {eerecomp} --runtime {runtime} --cxx {cxx}
 push  tests/fpu_half_damage.py {cxx}
 push  @seconds=900 tests/float_fuzz.py --eerecomp {eerecomp}

@@ -17,6 +17,7 @@
 
 #include "big_stack_thread.hpp"
 #include "capabilities.hpp"
+#include "disc_check.hpp"
 #ifdef PS2_WINDOW
 #include "window.hpp"
 #endif
@@ -806,6 +807,14 @@ int main(int argc, char **argv) {
         std::fflush(stdout);
         return report.empty() ? 1 : 0;
     }
+    if (argc == 3 && std::string(argv[1]) == "--check-disc") {  // is this image for this build? One line: verdict, serial, version, a sentence
+        ps2::host::DiscCheck found;
+        if (ps2::disc::open(argv[2])) found = ps2::host::check_disc(ps2::host::known_game(PS2_CAPABILITIES));
+        else found.text = "The image cannot be opened.";
+        std::printf("%s\t%s\t%s\t%s\n", ps2::host::verdict_name(found.verdict), found.serial.c_str(), found.version.c_str(), found.text.c_str());
+        std::fflush(stdout);
+        return ps2::host::usable(found.verdict) ? 0 : 1;
+    }
     const bool from_disc = use_self_bundle || argv[1][0] == '-';
     std::string program = from_disc ? std::string() : argv[1];
     if (use_self_bundle) {
@@ -971,6 +980,9 @@ int main(int argc, char **argv) {
             std::fprintf(stderr, "[elf] cannot open disc image %s\n", ps2::g_options.disc_path.c_str());
             return 1;
         }
+        // Said, not enforced: whether another disc may be tried is for the setup to decide (--check-disc).
+        if (const auto game = ps2::host::known_game(PS2_CAPABILITIES); !game.discs.empty())
+            std::fprintf(stderr, "[disc] %s\n", ps2::host::check_disc(game).text.c_str());
         std::string why;
         if (!ps2::disc::read_boot_elf(program, disc_elf, why)) {
             std::fprintf(stderr, "[elf] %s\n", why.c_str());

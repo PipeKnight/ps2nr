@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -373,6 +373,13 @@
+@@ -380,6 +380,13 @@
          target_link_libraries(ps2savetest PRIVATE synchronization)
      endif()
      # which graphics chips get the draw program without wgpu's run-time checks by default (no game, no graphics): ninja ps2trustedtest
@@ -14,7 +14,7 @@
      add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
      target_include_directories(ps2trustedtest PRIVATE runtime/src)
      # triangle texel read bounds (runtime/src/gs/gpu/texel_bounds.hpp) against random UV and STQ triangles sampled like gs.wgsl: ninja ps2triangletexeltest
-@@ -435,7 +442,7 @@
+@@ -442,7 +449,7 @@
          list(APPEND PS2_HW_SOURCES "${PS2_HW_WGSL}" "${PS2_HW_SYNC_WGSL}" "${PS2_CACHE_WGSL}")
      endif()
      if(NOT PS2_PREBUILT)
@@ -23,7 +23,7 @@
      endif()
      target_compile_definitions(ps2runtime ${PS2_API} PS2_GPU)
      if(EMSCRIPTEN)
-@@ -463,6 +470,9 @@
+@@ -470,6 +477,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -33,7 +33,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1132,6 +1142,12 @@
+@@ -1139,6 +1149,12 @@
      endif()
      # when uploads have become too slow for the usual way, no game data and no card: ninja ps2uploadtest
      add_executable(ps2uploadtest EXCLUDE_FROM_ALL tests/slow_uploads.cpp)
@@ -46,7 +46,7 @@
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1260,6 +1276,7 @@
+@@ -1267,6 +1283,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -203,7 +203,7 @@
  #include "ps2/crash.hpp"
  #include "ps2/disc.hpp"
  #include "ps2/disc_bundle.hpp"
-@@ -708,6 +709,7 @@
+@@ -710,6 +711,7 @@
      const std::string pictures = ps2::g_options.frames_dir;
      ps2::g_options.frames_dir.clear();  // the emulation thread must not read the picture back itself
      ps2::g_options.sync_pictures = true;
@@ -211,7 +211,7 @@
      ps2::start_render_thread();
      if (!std::getenv("PS2_NO_VU_THREAD")) {
          ps2::start_vu_thread();
-@@ -732,6 +734,7 @@
+@@ -734,6 +736,7 @@
      while (!done.load())
          if (ps2::render_pending(false, pictures.empty() ? none : save, nullptr, 8.0) == ps2::Rendered::idle) ps2::wait_render_work(4);
      emulation.join();
@@ -219,7 +219,7 @@
  #ifdef PS2_GS_PCSX2
      ps2::gs::close_backend();
  #endif
-@@ -1067,6 +1070,7 @@
+@@ -1086,6 +1089,7 @@
              if (cache.empty() && use_self_bundle) cache = ps2::disc::ensure_bundle_live_cache("iop-live");
              if (cache.empty()) cache = ps2::os::utf8(data_dir / "iop-live");
              while_window_open(window, [&] { ps2::iop::live::start(cache); });

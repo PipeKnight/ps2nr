@@ -202,6 +202,12 @@ untested = "needs an account"
 with = "an account and a build with achievements"
 
 [[feature]]
+id = "setup.recognise"
+name = "Says which disc is in the image, and whether it is another game or was cut short"
+found = ["host/disc_check.hpp", "check_disc"]
+test = "tests/disc_check.py"
+
+[[feature]]
 id = "setup.kit"
 name = "Setup with disc check, choice of folder, progress, repair and updates"
 missing = "each port has its own copy"

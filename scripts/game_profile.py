@@ -17,6 +17,7 @@ stays in profiles/GAME.diff. An almost empty profile is enough:
     [[disc]]                         # one for each edition
     serial = "SLES-00000"
     boot = "SLES_000.00"             # optional: the boot program's name where it does not follow from the serial
+    also = ["LOADER.00"]             # optional: further programs that start the same edition, such as the language menu of a repacked disc
     tested = ["1.00"]                # optional: versions that were really played. Without it the edition is recognised, nothing more.
 """
 from pathlib import Path
@@ -28,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GENRES = {"racing"}
 FIELDS = {"schema": int, "game": str, "title": str, "genre": str, "achievements": dict, "disc": list}
 ACHIEVEMENTS = {"id": int, "names": list}
-DISC = {"serial": str, "boot": str, "tested": list}
+DISC = {"serial": str, "boot": str, "also": list, "tested": list}
 
 
 class ProfileError(ValueError):
@@ -90,16 +91,18 @@ def parse(text, name):
         if not re.fullmatch(r"[A-Z]{4}-[0-9]{5}", serial):
             raise ProfileError(f"{here}: serial = {serial!r} has to look like SLES-51191")
         boot = disc.get("boot", boot_of(serial))
-        if not re.fullmatch(r"[A-Z0-9_.]{1,31}", boot):
-            raise ProfileError(f"{here}: boot = {boot!r} is no name of a program on a disc")
+        also = disc.get("also", [])
+        for name in boot, *also:
+            if not isinstance(name, str) or not re.fullmatch(r"[A-Z0-9_.]{1,31}", name):
+                raise ProfileError(f"{here}: {name!r} is no name of a program on a disc")
         tested = disc.get("tested", [])
         if not all(isinstance(v, str) and re.fullmatch(r"[0-9]\.[0-9]{2}", v) for v in tested) or len(set(tested)) != len(tested):
             raise ProfileError(f"{here}: tested lists versions such as \"1.00\", each once")
-        for what in serial, boot:
+        for what in serial, boot, *also:
             if what in seen:
                 raise ProfileError(f"{here}: {what} is already disc {seen[what]}")
-        seen[serial] = seen[boot] = at
-        discs.append({"serial": serial, "boot": boot, "tested": tested})
+            seen[what] = at
+        discs.append({"serial": serial, "boot": boot, "also": also, "tested": tested})
     return {"game": game, "title": raw["title"], "genre": genre, "achievement_id": mine.get("id", 0), "achievement_names": names, "discs": discs}
 
 

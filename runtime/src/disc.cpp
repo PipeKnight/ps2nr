@@ -340,5 +340,12 @@ bool read_boot_elf(std::string &program, std::vector<std::uint8_t> &elf, std::st
 
 std::uint32_t layer1_start() { return g_layer1; }
 std::uint64_t sector_count() { return g_size / kSector; }
+std::uint64_t image_size() { return g_size; }
+std::uint64_t files_end() {
+    std::uint64_t end = 0;
+    for (const auto *index : {&g_index, &g_index1})
+        for (const auto &[path, entry] : *index) end = std::max(end, std::uint64_t{entry.sector} * kSector + entry.size);
+    return end;
+}
 
 }

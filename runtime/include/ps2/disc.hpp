@@ -32,6 +32,8 @@ std::optional<Entry> find(const std::string &path);  // layer 0's file system fi
 std::optional<Entry> find(const std::string &path, int layer);  // sceCdLayerSearchFile: layer 1's entry when it has one
 std::uint32_t layer1_start();
 std::uint64_t sector_count();
+std::uint64_t image_size();  // in bytes
+std::uint64_t files_end();   // where the last file or folder of the file system ends, in bytes: behind the image's end when that was cut short
 
 // Read SYSTEM.CNF's BOOT2 file from the open ISO without extracting it. Returns its guest path and exact ELF bytes.
 // Host allocation limits: 64 KiB for SYSTEM.CNF and 128 MiB for the ELF (including non-loadable/debug data).

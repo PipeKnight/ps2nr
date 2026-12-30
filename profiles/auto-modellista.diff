@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -366,6 +366,10 @@
+@@ -373,6 +373,10 @@
      target_include_directories(ps2exitbackgroundtest PRIVATE runtime/include)
      target_link_libraries(ps2exitbackgroundtest PRIVATE pthread)
      # the memory card file and save state writes, no game needed: ninja ps2savetest
@@ -11,7 +11,7 @@
      add_executable(ps2savetest EXCLUDE_FROM_ALL tests/save_files.cpp)
      target_include_directories(ps2savetest PRIVATE runtime/src)
      target_link_libraries(ps2savetest PRIVATE ps2runtime)
-@@ -1130,8 +1134,6 @@
+@@ -1137,8 +1141,6 @@
      if(WIN32)
          target_link_libraries(ps2vifdefertest PRIVATE synchronization)
      endif()
@@ -20,7 +20,7 @@
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1148,7 +1150,12 @@
+@@ -1155,7 +1157,12 @@
      # a unit that crashed the compiler is built with lower optimisation (scripts/build_units.sh); no list, no change
      include("${CMAKE_SOURCE_DIR}/cmake/lowopt.cmake")
      ps2_lowopt_apply(ps2game)
@@ -34,7 +34,7 @@
      target_link_libraries(ps2game PUBLIC ps2runtime)
      target_compile_options(ps2game PRIVATE -Wno-unused-label -Wno-unused-variable)
  
-@@ -1259,6 +1266,8 @@
+@@ -1266,6 +1273,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -43,7 +43,7 @@
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
          target_include_directories(ps2padtest PRIVATE runtime/src)
          target_link_libraries(ps2padtest PRIVATE ps2runtime SDL2::SDL2)
-@@ -1291,6 +1300,33 @@
+@@ -1298,6 +1307,33 @@
      endif()
  endif()
  
@@ -620,7 +620,7 @@
  #include "crash.hpp"
  #include "ps2/crash.hpp"
  #include "ps2/disc.hpp"
-@@ -123,7 +124,8 @@
+@@ -125,7 +126,8 @@
                   "              [--disc image.iso] [--memcard card.ps2] [--pal | --ntsc] [--trace-syscalls] [--trace-io] [--trace-threads]\n"
                   "              [--trace-iop] [--trace-iop-hle] [--frames-dir dir] [--frame-every n] [--frame-at n]...\n"
                   "              [--press frame:button[+button][:frames]]... [--window] [--fullscreen]\n"
@@ -630,7 +630,7 @@
                   "              [--record file] [--no-record] [--replay file [--replay-continue]] [--rtc seconds] [--game-dir dir]\n");
      return 2;
  }
-@@ -871,6 +873,13 @@
+@@ -887,6 +889,13 @@
      std::string load_path, given_game_dir;
      bool no_record = false, patches_given = false;
      ps2::g_options.disc_program = from_disc;
@@ -644,7 +644,7 @@
      for (int i = 0; i < argc; ++i) {
          const std::string a = argv[i];
          ps2::g_options.command_line += (i ? " " : "") + (a.find_first_of(" \t") == std::string::npos ? a : "\"" + a + "\"");
-@@ -893,7 +902,24 @@
+@@ -909,7 +918,24 @@
          }
          else if (a == "--misses" && i + 1 < argc) ps2::g_options.misses_path = argv[++i];
          else if (a == "--trace-syscalls") ps2::g_options.trace_syscalls = true;
@@ -670,7 +670,7 @@
          else if (a == "--language" && i + 1 < argc) {
              // the language the console is set to, which multi-language discs (Urban Reign PAL: en fr de es it) show their text in
              ps2::g_options.language = language_number(argv[++i]);
-@@ -947,6 +973,7 @@
+@@ -963,6 +989,7 @@
          else return usage();
      }
      // A 16:9 picture that comes with a patch list but with no words of its own to switch is built into the game (Options::widescreen_built).
