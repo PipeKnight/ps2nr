@@ -76,7 +76,7 @@ def window_runs(runner, program, folder):
     for thread in {}, {'PS2_ONE_THREAD': '1'}:
         for drain, live, fails in ('1', '0', True), ('0', '0', False), ('1', '1', False):
             env = dict(os.environ, PS2_GS='cpu', PS2_EE_LIVE='0', PS2_VU_LIVE=live, PS2_VU_LIVE_DRAIN=drain, SDL_AUDIODRIVER='dummy',
-                       SDL_VIDEODRIVER='dummy', **thread)
+                       SDL_VIDEODRIVER='dummy', PS2_SDL_RENDERER='1', **thread)  # through SDL: the dummy driver has no Metal window on a Mac
             run = subprocess.run([runner, program, '--window', '--no-record', '--frames', '10', '--quick-dir', folder], env=env, capture_output=True,
                                  text=True, errors='replace', timeout=120)
             told = '[vu-live] window run did not finish compiling the queued programs' in run.stderr
