@@ -5402,7 +5402,19 @@
              static std::uint64_t sampled = 0;
              static const bool check_vs_interpreter = std::getenv("PS2_VU_CHECK") != nullptr;
              static bool checking = false;
-@@ -2336,6 +2364,10 @@
+@@ -2268,10 +2296,7 @@
+     UpperOut out;
+     static std::uint64_t total = 0, calls = 0;
+     static const bool count = std::getenv("PS2_VU_COUNT") != nullptr;
+-    // A compiled JR/JALR dispatches its destination as a new entry. During
+-    // warm-up, discover those entries even while their caller is interpreted.
+-    static const bool record_jumps = !ps2::os::env("PS2_VU_RECORD").empty() || static_cast<bool>(g_options.on_vu_program) ||
+-                                     (live::active() && ps2::os::env("PS2_VU_LIVE_DRAIN") == "1");
++    static const bool record_jumps = !ps2::os::env("PS2_VU_RECORD").empty() || static_cast<bool>(g_options.on_vu_program);
+     if (count && ++calls % 20000 == 0) std::fprintf(stderr, "[vu1] %llu calls, %llu instructions\n", (unsigned long long)calls, (unsigned long long)total);
+     BranchView view;
+     const std::uint32_t limit = step_limit(n);
+@@ -2339,6 +2364,10 @@
          } else {
              bool branch = false;
              std::uint32_t target = npc;
@@ -5413,7 +5425,7 @@
              lower(u, lo, current, target, branch);
              if (branch) npc = target;
              if (branch && record_jumps && n == 1 && ((lo >> 25) == 0x24u || (lo >> 25) == 0x25u)) lookup(target);
-@@ -2431,6 +2463,7 @@
+@@ -2434,6 +2463,7 @@
  }
  
  void run_reference(int n, std::uint32_t address) {
@@ -5421,7 +5433,7 @@
      Unit u = unit_of(n);
      Vu0Regs &r = *u.regs;
      if (g_scan[n]) scan_flags(n, u.code, u.code_mask + 1);
-@@ -2484,6 +2517,10 @@
+@@ -2487,6 +2517,10 @@
              r.i = lo;
          } else {
              std::uint32_t target = npc;
@@ -5432,7 +5444,7 @@
              lower(u, lo, current, target, branch);
              if (branch) npc = target;
              if (branch && n == 0 && pc == ((current + 8u) & u.code_mask) && !ending) {
-@@ -2592,7 +2629,7 @@
+@@ -2595,7 +2629,7 @@
  
  void state(ps2::state::Stream &s) {
      s.tag("vu");

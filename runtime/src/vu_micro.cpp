@@ -2268,7 +2268,10 @@ void run_fast(int n, std::uint32_t address, const vuops::FlagPipe *initial_pipe,
     UpperOut out;
     static std::uint64_t total = 0, calls = 0;
     static const bool count = std::getenv("PS2_VU_COUNT") != nullptr;
-    static const bool record_jumps = !ps2::os::env("PS2_VU_RECORD").empty() || static_cast<bool>(g_options.on_vu_program);
+    // A compiled JR/JALR dispatches its destination as a new entry. During
+    // warm-up, discover those entries even while their caller is interpreted.
+    static const bool record_jumps = !ps2::os::env("PS2_VU_RECORD").empty() || static_cast<bool>(g_options.on_vu_program) ||
+                                     (live::active() && ps2::os::env("PS2_VU_LIVE_DRAIN") == "1");
     if (count && ++calls % 20000 == 0) std::fprintf(stderr, "[vu1] %llu calls, %llu instructions\n", (unsigned long long)calls, (unsigned long long)total);
     BranchView view;
     const std::uint32_t limit = step_limit(n);

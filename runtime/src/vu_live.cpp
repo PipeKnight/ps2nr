@@ -87,7 +87,7 @@ struct State {
     bool with_targets = false;
     bool stopping = false;
     bool end_asked = false;  // stop_at_run_end was called (the thread that ends the run)
-    bool worker = false;
+    std::atomic<bool> worker{false};  // active() also reads this outside the queue lock
     bool busy = false;
     std::atomic<bool> working{false};  // the worker makes a library (set under mutex)
     bool building = false;
@@ -280,6 +280,10 @@ void worker() {
         Timing timing;
         std::size_t programs = 0;
         const bool ok = build(batch, id, timing, programs);
+        // The window can call _Exit as soon as drain() returns. Publish
+        // the complete diagnostic line before waking that waiter.
+        if (ok)
+            say("%zu new vector programs compiled in %.1f s (%zu with jump targets; generate %.1f, compile %.1f, link %.1f), switched in", batch.size(), seconds_since(began), programs, timing.generate, timing.compile, timing.link);
         {
             std::lock_guard lock(g->mutex);
             g->building = false;
@@ -292,7 +296,6 @@ void worker() {
         }
         if (ok) {
             g->failures = 0;
-            say("%zu new vector programs compiled in %.1f s (%zu with jump targets; generate %.1f, compile %.1f, link %.1f), switched in", batch.size(), seconds_since(began), programs, timing.generate, timing.compile, timing.link);
         } else if (++g->failures >= 2) {
             say("building failed twice: no more vector programs are built; the interpreter runs the rest (a log is in %s)", ps2::os::utf8(g->cache).c_str());
             std::lock_guard lock(g->mutex);
@@ -395,10 +398,18 @@ bool active() { return g && g->worker; }
 bool drain() {
     if (!g) return false;
     std::unique_lock lock(g->mutex);
-    const bool ready = g->idle.wait_for(lock, std::chrono::seconds(90), [] {
-        return !g->worker || (!g->building && g->pending.empty());
-    });
-    return ready && g->worker && !g->build_failed;
+    // A cold race can enqueue several expensive batches. Bound each wait
+    // separately so finishing a batch renews the stall deadline.
+    while (g->worker && (g->building || !g->pending.empty())) {
+        const auto remaining = g->pending.size();
+        if (!g->idle.wait_for(lock, std::chrono::minutes(10), [remaining] {
+                return !g->worker || (!g->building && g->pending.empty()) || g->pending.size() < remaining;
+            })) {
+            say("timed out waiting for the vector compiler, %zu programs pending", remaining);
+            return false;
+        }
+    }
+    return g->worker && !g->build_failed;
 }
 
 void note_call(std::uint64_t key, int unit) {

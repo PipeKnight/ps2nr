@@ -63,6 +63,7 @@ push  @sanitized=nightly ps2vucleanuptest
 push  ps2vucliptest quick
 nightly @seconds=1200 ps2vucliptest
 push  ps2vuroundtest
+push  ps2vulivetest {work}
 push  ps2vuefutest
 push  ps2decodecachetest
 push  ps2viftest

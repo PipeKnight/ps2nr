@@ -787,6 +787,12 @@ if(NOT EMSCRIPTEN)
     if(WIN32)
         target_link_libraries(ps2ipuoutendtest PRIVATE synchronization)
     endif()
+    # a vector program compiled in the background, and what drain() waits for, no game needed: ninja ps2vulivetest, run it with an empty folder
+    add_executable(ps2vulivetest EXCLUDE_FROM_ALL tests/vu_live_drain.cpp)
+    target_link_libraries(ps2vulivetest PRIVATE ps2runtime)
+    if(WIN32)
+        target_link_libraries(ps2vulivetest PRIVATE synchronization)
+    endif()
     # two faults on purpose, for a build with AddressSanitizer and UBSan (tests/suite.py --sanitized): ninja ps2sanitizertest
     add_executable(ps2sanitizertest EXCLUDE_FROM_ALL tests/sanitizer_faults.cpp)
     target_link_libraries(ps2sanitizertest PRIVATE ps2runtime)
