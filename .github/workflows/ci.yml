@@ -61,7 +61,7 @@ jobs:
           fi
           if [ "$FULL" = true ]; then sdks=$(basename -s .diff profiles/*.diff)
           # one of each family: WRC, Genki's street races, Codemasters, a game with an engine of its own
-          else sdks="wrc-4 tokyo-xtreme-racer-3 toca-race-driver-3 rumble-racing"; fi
+          else sdks="auto-modellista tourist-trophy wrc-4 tokyo-xtreme-racer-3 toca-race-driver-3 rumble-racing"; fi  # the first two move first
           echo "needed=$needed" >> "$GITHUB_OUTPUT"
           echo "sdks=$(printf '%s\n' $sdks | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
