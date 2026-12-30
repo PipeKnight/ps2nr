@@ -71,6 +71,7 @@ push  ps2viflostcompiledtest
 push  ps2vifreadbacktest
 push  ps2vifunpacktest
 push  ps2vifdefertest
+push  ps2uploadtest
 push  ps2vifdefertest off
 push  ps2path1signaltest
 push  ps2gifrunawaytest

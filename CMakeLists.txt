@@ -1090,6 +1090,8 @@ if(NOT EMSCRIPTEN)
     if(WIN32)
         target_link_libraries(ps2vifdefertest PRIVATE synchronization)
     endif()
+    # when uploads have become too slow for the usual way, no game data and no card: ninja ps2uploadtest
+    add_executable(ps2uploadtest EXCLUDE_FROM_ALL tests/slow_uploads.cpp)
     # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
     add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
     target_link_libraries(ps2mmitest PRIVATE ps2runtime)
