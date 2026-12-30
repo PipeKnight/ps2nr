@@ -753,6 +753,12 @@ static void pace_release() {
 
 void service(Cpu &c) {
     if (g_in_handler) return;
+    // A handler can wake a thread at EI but the guest may issue another
+    // DI before the next dispatch boundary. Do not hand a running thread's
+    // masked Status to that waiter. TT's sound worker would skip its lock
+    // and spin forever, starving the owner in the cache flush loop.
+    // Leave the wakeup pending; explicit blocking syscalls switch directly.
+    if (c.pc != kIdle && !interrupts_enabled()) return;
     if (g_pace_busy_on && g_current) [[unlikely]] g_pace_busy.ran(g_current);
     run_alarms(c);
     if (interrupts_enabled()) {

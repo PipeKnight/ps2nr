@@ -8,6 +8,7 @@
 #include "kernel.hpp"
 #include "ps2/cpu.hpp"
 #include "ps2/generated.hpp"
+#include "ps2/memory.hpp"
 #include "ps2/system.hpp"
 
 #include <cstdio>
@@ -82,6 +83,28 @@ int main() {
     check(!channel_pending(2), "where the handler runs");
     syscall_with(0x16, 2);
     check((c.pc & ps2::kUnwind) == 0, "with nothing pending a system call returns as before");
+
+    // A pending iWakeupThread may race with DI before the next dispatch.
+    ps2::kernel::reset();
+    ps2::kernel::start_main_thread(kCaller, 0, 0, 0);
+    syscall_with(0x29, 1, 14);  // ChangeThreadPriority
+    constexpr unsigned spec = 0x180000;
+    ps2::st32(spec + 4, kCaller + 0x100);
+    ps2::st32(spec + 8, 0x190000);
+    ps2::st32(spec + 12, 0x4000);
+    ps2::st32(spec + 20, 13);
+    syscall_with(0x20, spec);  // CreateThread
+    const auto worker = c.r[2].w[0];
+    syscall_with(0x22, worker);  // StartThread
+    check(ps2::kernel::current_thread() == int(worker), "higher-priority worker starts");
+    syscall_with(0x32, 0);  // SleepThread
+    syscall_with(0x34, worker);  // iWakeupThread
+    ps2::set_interrupts(c, false);
+    ps2::kernel::service(c);
+    check(ps2::kernel::current_thread() == 1, "DI protects the lock owner from preemption");
+    ps2::set_interrupts(c, true);
+    ps2::kernel::service(c);
+    check(ps2::kernel::current_thread() == int(worker), "EI releases the pending wakeup");
 
     std::printf("ei pending: %d failed\n", failed);
     return failed ? 1 : 0;
