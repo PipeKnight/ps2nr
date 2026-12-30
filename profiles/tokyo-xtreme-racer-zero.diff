@@ -2173,7 +2173,7 @@
  
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1206,7 +1206,10 @@
+@@ -1232,7 +1232,10 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest

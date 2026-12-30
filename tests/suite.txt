@@ -76,6 +76,7 @@ push  ps2uploadtest
 push  ps2vifdefertest off
 push  ps2path1signaltest
 push  ps2gifrunawaytest
+push  ps2path3heldtest
 
 # --- the IOP, its modules, the disc and the cards
 push  ps2thbasetest
