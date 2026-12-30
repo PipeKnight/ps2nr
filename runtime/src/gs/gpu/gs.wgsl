@@ -1626,6 +1626,11 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             let t1 = vertex_tex(p, 1u);
             let t2 = vertex_tex(p, 2u);
             var t = weighted4(t0, t1, t2, w0, w1, w2);
+            if (has(s, F_FST)) {
+                // to 1/4096 texel: a hair below a whole texel reads the one before it (raster.cpp, triangle)
+                t.x = floor(t.x * 256.0 + 0.5) / 256.0;
+                t.y = floor(t.y * 256.0 + 0.5) / 256.0;
+            }
             t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
             at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
         }

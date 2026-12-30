@@ -516,7 +516,14 @@ void triangle(const Setup &s, const Vertex *v) {
             const float w0 = e0 * inv;
             const float w1 = e1 * inv;
             const float w2 = 1.0f - w0 - w1;
-            plot(s, x, y, lerp3(a0, a1, a2, w0, w1, w2));
+            Attr at = lerp3(a0, a1, a2, w0, w1, w2);
+            if (s.fst) {
+                // The weights add up to 1 only nearly, so a row that starts at texel 112 came out as 111.99999 and read the texel
+                // before it: dots from the neighbour on the texture sheet along a piece's first row or column. Round to 1/4096 texel.
+                at.s = std::floor(at.s * 256.0f + 0.5f) / 256.0f;
+                at.t = std::floor(at.t * 256.0f + 0.5f) / 256.0f;
+            }
+            plot(s, x, y, at);
         }
     }
 }

@@ -427,8 +427,9 @@ fn shade(in: VOut, bounds: vec2<u32>) -> Shaded {
         var u: f32;
         var vv: f32;
         if ((flags & F_FST) != 0u) {
-            u = st.x / 16.0;
-            vv = st.y / 16.0;
+            // to 1/4096 texel: a hair below a whole texel reads the one before it (raster.cpp, triangle)
+            u = floor(st.x * 256.0 + 0.5) / 4096.0;
+            vv = floor(st.y * 256.0 + 0.5) / 4096.0;
         } else {
             var q = st.z;
             if (q == 0.0) {

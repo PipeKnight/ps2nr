@@ -76,6 +76,7 @@ push  ps2uploadtest
 push  ps2vifdefertest off
 push  ps2path1signaltest
 push  ps2gifrunawaytest
+push  ps2texelroundtest
 push  ps2decodeindextest
 push  ps2vifpiecestest
 push  ps2path3heldtest

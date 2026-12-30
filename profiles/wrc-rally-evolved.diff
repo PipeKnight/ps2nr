@@ -2635,15 +2635,15 @@
              // The finer samples of the last native pixel row and column lie past its corner (x + 1/SCALE ...), where a 2D piece's
              // texture coordinates run on beyond the texels the console reads: the neighbour on the texture sheet (another letter,
              // another icon, the sheet's border) shows as a thin line along the piece's right and bottom edges, filtered or not (lines
-@@ -1627,6 +1941,7 @@
-             let t2 = vertex_tex(p, 2u);
-             var t = weighted4(t0, t1, t2, w0, w1, w2);
+@@ -1632,6 +1946,7 @@
+                 t.y = floor(t.y * 256.0 + 0.5) / 256.0;
+             }
              t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
 +            axis = af_axis(s, tz, t, t0, t1, t2, vec2<f32>(y2 - y0, y0 - y1) * inv, vec2<f32>(x0 - x2, x1 - x0) * inv);
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
          }
          case 1u {
-@@ -1667,7 +1982,14 @@
+@@ -1672,7 +1987,14 @@
              let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
              let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
              // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
@@ -2659,7 +2659,7 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
-@@ -1698,6 +2020,14 @@
+@@ -1703,6 +2025,14 @@
                  ux = clamp(ux, ax, max(ax, ceil(max(x0, x0 + dx)) - 1.0));
                  uy = clamp(uy, ay, max(ay, ceil(max(y0, y0 + dy)) - 1.0));
              }
@@ -2674,7 +2674,7 @@
              var tx = 0.0;
              var ty = 0.0;
              if (dx != 0.0) {
-@@ -1768,16 +2098,77 @@
+@@ -1773,16 +2103,77 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
          }
      }
@@ -2753,7 +2753,7 @@
      let x = i & ((1u << s.tw) - 1u);
      // prm(3u) is the starting texel row (0 for full/cached decodes; >= 0 for partial-row picture decodes).
      let y = prm(3u) + (i >> s.tw);
-@@ -1880,6 +2271,7 @@
+@@ -1885,6 +2276,7 @@
          // more than the reads (draw program 5 to 6 % faster in the God of War fights).
          let si = data[p];
          var s = load_setup(setups + si * SETUP_WORDS);
@@ -2898,7 +2898,7 @@
      switch (s.tpsm) {
      case PSMCT32: case PSMZ32: return raw;
      case PSMCT24: case PSMZ24: return (raw & 0xFFFFFFu) | (((s.aem && !(raw & 0xFFFFFFu)) ? 0u : s.ta0) << 24);
-@@ -567,10 +576,32 @@
+@@ -574,10 +583,32 @@
  
  Probe g_probe;
  
@@ -3176,7 +3176,7 @@
      add_executable(ps2floatfuzz EXCLUDE_FROM_ALL tests/float_fuzz.cpp)
      target_include_directories(ps2floatfuzz PRIVATE runtime/include)
      find_package(Threads REQUIRED)
-@@ -1242,7 +1247,10 @@
+@@ -1249,7 +1254,10 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest

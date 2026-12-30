@@ -810,6 +810,13 @@ if(NOT EMSCRIPTEN)
     if(WIN32)
         target_link_libraries(ps2vifpiecestest PRIVATE synchronization)
     endif()
+    # a 2D piece of two triangles shows its own texels (software renderer), no game needed: ninja ps2texelroundtest
+    add_executable(ps2texelroundtest EXCLUDE_FROM_ALL tests/texel_round.cpp)
+    target_include_directories(ps2texelroundtest PRIVATE runtime/include runtime/src)
+    target_link_libraries(ps2texelroundtest PRIVATE ps2runtime)
+    if(WIN32)
+        target_link_libraries(ps2texelroundtest PRIVATE synchronization)
+    endif()
     # two faults on purpose, for a build with AddressSanitizer and UBSan (tests/suite.py --sanitized): ninja ps2sanitizertest
     add_executable(ps2sanitizertest EXCLUDE_FROM_ALL tests/sanitizer_faults.cpp)
     target_link_libraries(ps2sanitizertest PRIVATE ps2runtime)
