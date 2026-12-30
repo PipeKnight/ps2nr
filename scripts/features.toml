@@ -100,7 +100,7 @@ missing = "only PS2_PRESENT_MODE and PS2_FRAME_LATENCY, not in F1"
 [[feature]]
 id = "display.wide"
 name = "16:9 without stretching or black bars"
-found = ["runtime/include/ps2/wide.hpp", "aspect"]
+found = ["runtime/include/ps2/wide_game.hpp", "adapter = true"]
 untested = "the camera is the game's"
 adapter = "where its camera is"
 

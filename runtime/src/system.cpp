@@ -1,3 +1,4 @@
+#include "ps2/wide.hpp"
 #include "dmac.hpp"
 #include "dispatch_cache.hpp"
 #include "gs/gif.hpp"
@@ -405,6 +406,7 @@ void start_vblank_interrupts() {
 
 void vblank() {
     ++g_frames;
+    wide::tick(g_ram, kRamSize);
     if (snapshot::speculating()) {
         // Continue with the pads latched on the real frame. Never consume a
         // future replay input, poll the window, flush a card or tick a recorder.

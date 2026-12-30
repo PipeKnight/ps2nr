@@ -16,11 +16,11 @@
          # are embedded in the runner as well.
          target_sources(ps2runtime PRIVATE recomp/eerecomp_gen.cpp recomp/codegen.cpp recomp/analysis.cpp recomp/elf.cpp recomp/snr2.cpp)
 -        foreach(entry "cpu:Cpu" "fpu:Fpu" "vu:Vu" "vu_ops:VuOps" "memory:Memory" "mmi:Mmi" "generated:Generated" "ee_live_abi:EeLiveAbi")
-+        foreach(entry "cpu:Cpu" "fpu:Fpu" "vu:Vu" "vu_ops:VuOps" "memory:Memory" "mmi:Mmi" "generated:Generated" "ee_live_abi:EeLiveAbi" "wide:Wide")
++        foreach(entry "cpu:Cpu" "fpu:Fpu" "vu:Vu" "vu_ops:VuOps" "memory:Memory" "mmi:Mmi" "generated:Generated" "ee_live_abi:EeLiveAbi" "wide:Wide" "wide_game:WideGame")
              string(REPLACE ":" ";" pair "${entry}")
              list(GET pair 0 hdr)
              list(GET pair 1 sym)
-@@ -380,6 +380,23 @@
+@@ -383,6 +383,23 @@
          target_link_libraries(ps2savetest PRIVATE synchronization)
      endif()
      # which graphics chips get the draw program without wgpu's run-time checks by default (no game, no graphics): ninja ps2trustedtest
@@ -44,7 +44,7 @@
      add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
      target_include_directories(ps2trustedtest PRIVATE runtime/src)
      # triangle texel read bounds (runtime/src/gs/gpu/texel_bounds.hpp) against random UV and STQ triangles sampled like gs.wgsl: ninja ps2triangletexeltest
-@@ -1267,6 +1284,7 @@
+@@ -1270,6 +1287,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -2899,117 +2899,6 @@
 +    return static_cast<std::int32_t>((product + (product < 0 ? -unity/2 : unity/2)) / unity);
 +}
 +}  // namespace ps2::mix
---- /dev/null
-+++ b/runtime/include/ps2/wide.hpp
-@@ -0,0 +1,108 @@
-+#pragma once
-+#include <atomic>
-+#include <cstdint>
-+#include <cstdlib>
-+#include <cstring>
-+
-+namespace ps2::wide {
-+constexpr float original = 4.f / 3.f;
-+
-+inline bool enabled() {
-+    static const bool on = [] {
-+        const char *value = std::getenv("PS2_WIDE_CAMERA");
-+        return value && std::strcmp(value, "1") == 0;
-+    }();
-+    return on;
-+}
-+
-+// The window, EE and renderer may all run on different threads.
-+inline std::atomic<float> target{original};
-+inline std::atomic<float> active{original};
-+inline unsigned remaining = 0; // EE thread only
-+
-+inline void resize(int width, int height) {
-+    if (!enabled() || width <= 0 || height <= 0) return;
-+    const float ratio = static_cast<float>(width) / height;
-+    target.store(ratio < original ? original : ratio > 32.f / 9.f ? 32.f / 9.f : ratio, std::memory_order_relaxed);
-+}
-+
-+inline void tick() {
-+    // Allow interlaced fields and a short gap between camera updates.
-+    if (remaining && !--remaining) active.store(original, std::memory_order_relaxed);
-+}
-+
-+inline float aspect(bool legacy) {
-+    if (!enabled()) return legacy ? 16.f / 9.f : original;
-+    return active.load(std::memory_order_relaxed);
-+}
-+
-+inline float scalar(std::uint32_t bits) {
-+    float x;
-+    std::memcpy(&x, &bits, sizeof(x));
-+    return x;
-+}
-+
-+// Adjust the temporary projection registers before clipping and culling.
-+// Both consumers reload the original matrix, so the scale never compounds.
-+template<class Reg>
-+inline void project(Reg *vf) {
-+    if (!enabled()) return;
-+    const float ratio = target.load(std::memory_order_relaxed);
-+    const float x = scalar(vf[28].w[0]), y = scalar(vf[29].w[1]);
-+    if (ratio <= original || scalar(vf[30].w[3]) != -1.f || scalar(vf[31].w[3]) != 0.f ||
-+        !(scalar(vf[31].w[2]) < 0.f && x > 0.f && y > 0.f && x < 128.f && y < 128.f)) return;
-+    const float corrected = x * (original / ratio);
-+    std::memcpy(&vf[28].w[0], &corrected, sizeof(corrected));
-+    remaining = 5;
-+    active.store(ratio, std::memory_order_relaxed);
-+}
-+
-+// R: Racing draws the 2D race instruments as textured, fixed-UV strips
-+// and sprites in context 2 with the depth comparison set to ALWAYS.
-+template<class Vertex>
-+inline bool instruments(Vertex *out, const Vertex *in, int count, unsigned attr,
-+                        std::uint64_t xyoffset, std::uint64_t test, std::uint64_t frame) {
-+    const auto kind = attr & 7u;
-+    if ((kind != 4 && kind != 6) || (attr & 0x350u) != 0x350u ||
-+        ((test >> 16) & 7u) != 3u || ((frame >> 16) & 63u) != 8u) return false;
-+    const float ratio = active.load(std::memory_order_relaxed);
-+    if (ratio <= original) return false;
-+    const int center = static_cast<int>(xyoffset & 65535u) + 256 * 16;
-+    for (int i = 0; i < count; ++i) {
-+        out[i] = in[i];
-+        const float corrected = center + (static_cast<int>(in[i].x) - center) * (original / ratio);
-+        out[i].x = static_cast<unsigned>(corrected + 0.5f);
-+    }
-+    return true;
-+}
-+}  // namespace ps2::wide
-+
-+// How far the chase camera stands from the car. The generated code scales the
-+// offset each time the game copies it, never the game's own value, so a
-+// change shows at once, never adds up and is not part of a save state.
-+namespace ps2::chase {
-+constexpr float steps[] = {1.f, 1.35f, 1.7f};  // standard, farther, farthest
-+
-+inline float from_environment() {
-+    const char *value = std::getenv("PS2_CAMERA_DISTANCE");
-+    if (!value) return steps[0];
-+    if (!std::strcmp(value, "farther")) return steps[1];
-+    if (!std::strcmp(value, "farthest")) return steps[2];
-+    const float number = static_cast<float>(std::atof(value));  // for comparisons: any factor from 1 to 3
-+    return number > 1.f && number <= 3.f ? number : steps[0];
-+}
-+
-+inline std::atomic<float> factor{from_environment()};
-+
-+inline bool moved() { return factor.load(std::memory_order_relaxed) != 1.f; }
-+
-+inline std::uint32_t scaled(std::uint32_t bits) {
-+    const float by = factor.load(std::memory_order_relaxed);
-+    if (by == 1.f) return bits;
-+    float x;
-+    std::memcpy(&x, &bits, sizeof(x));
-+    x *= by;
-+    std::memcpy(&bits, &x, sizeof(x));
-+    return bits;
-+}
-+}  // namespace ps2::chase
 --- a/runtime/src/ee_live.cpp
 +++ b/runtime/src/ee_live.cpp
 @@ -59,7 +59,7 @@
@@ -3017,7 +2906,7 @@
  // The headers the generated code includes, embedded in the runner (cmake/embed.cmake) so the library is compiled against exactly the
  // layouts this runner has, whatever sits next to it.
 -extern const char kLiveHdrCpu[], kLiveHdrFpu[], kLiveHdrVu[], kLiveHdrMemory[], kLiveHdrMmi[], kLiveHdrGenerated[], kLiveHdrEeLiveAbi[];
-+extern const char kLiveHdrCpu[], kLiveHdrFpu[], kLiveHdrVu[], kLiveHdrMemory[], kLiveHdrMmi[], kLiveHdrGenerated[], kLiveHdrEeLiveAbi[], kLiveHdrWide[];
++extern const char kLiveHdrCpu[], kLiveHdrFpu[], kLiveHdrVu[], kLiveHdrMemory[], kLiveHdrMmi[], kLiveHdrGenerated[], kLiveHdrEeLiveAbi[], kLiveHdrWide[], kLiveHdrWideGame[];
  
  namespace lb = ::ps2::live;
  namespace fs = std::filesystem;
@@ -3026,7 +2915,7 @@
      {
          std::lock_guard lock(g->prep_mutex);
 -        if (error || !(g->headers = g->headers || lb::write_headers(g->cache / "include", {{"cpu.hpp", kLiveHdrCpu}, {"fpu.hpp", kLiveHdrFpu}, {"vu.hpp", kLiveHdrVu}, {"memory.hpp", kLiveHdrMemory}, {"mmi.hpp", kLiveHdrMmi}, {"generated.hpp", kLiveHdrGenerated}, {"ee_live_abi.hpp", kLiveHdrEeLiveAbi}}))) {
-+        if (error || !(g->headers = g->headers || lb::write_headers(g->cache / "include", {{"cpu.hpp", kLiveHdrCpu}, {"fpu.hpp", kLiveHdrFpu}, {"vu.hpp", kLiveHdrVu}, {"memory.hpp", kLiveHdrMemory}, {"mmi.hpp", kLiveHdrMmi}, {"generated.hpp", kLiveHdrGenerated}, {"ee_live_abi.hpp", kLiveHdrEeLiveAbi}, {"wide.hpp", kLiveHdrWide}}))) {
++        if (error || !(g->headers = g->headers || lb::write_headers(g->cache / "include", {{"cpu.hpp", kLiveHdrCpu}, {"fpu.hpp", kLiveHdrFpu}, {"vu.hpp", kLiveHdrVu}, {"memory.hpp", kLiveHdrMemory}, {"mmi.hpp", kLiveHdrMmi}, {"generated.hpp", kLiveHdrGenerated}, {"ee_live_abi.hpp", kLiveHdrEeLiveAbi}, {"wide.hpp", kLiveHdrWide}, {"wide_game.hpp", kLiveHdrWideGame}}))) {
              b.why = "cannot write into " + ps2::os::utf8(g->cache);
              return b;
          }
@@ -3035,7 +2924,7 @@
      std::uint64_t h = 0xCBF29CE484222325ull;
      h = lb::fnv(h, kGeneratorVersion, std::strlen(kGeneratorVersion));
 -    for (const char *text : {kLiveHdrCpu, kLiveHdrFpu, kLiveHdrVu, kLiveHdrMemory, kLiveHdrMmi, kLiveHdrGenerated, kLiveHdrEeLiveAbi})
-+    for (const char *text : {kLiveHdrCpu, kLiveHdrFpu, kLiveHdrVu, kLiveHdrMemory, kLiveHdrMmi, kLiveHdrGenerated, kLiveHdrEeLiveAbi, kLiveHdrWide})
++    for (const char *text : {kLiveHdrCpu, kLiveHdrFpu, kLiveHdrVu, kLiveHdrMemory, kLiveHdrMmi, kLiveHdrGenerated, kLiveHdrEeLiveAbi, kLiveHdrWide, kLiveHdrWideGame})
          h = lb::fnv(h, text, std::strlen(text));
      for (const std::string &f : g->flags)
          if (f.rfind("-O", 0) != 0) h = lb::fnv(h, f.data(), f.size() + 1);   // the level of optimisation does not change what a library computes
@@ -3064,14 +2953,13 @@
      var sum = vec3<f32>(0.0);
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -1,3 +1,6 @@
+@@ -1,3 +1,5 @@
 +#include <cstdint>
 +namespace ps2::gs::trace { extern std::uint64_t g_frame; }
-+#include "ps2/wide.hpp"
+ #include "ps2/wide.hpp"
  #include "decode_index.hpp"
  #include "gpu.hpp"
- #include "hwdraw.hpp"
-@@ -1224,6 +1227,13 @@
+@@ -1225,6 +1227,13 @@
  // (and float rounding for triangles). Whole texture when it cannot be said: lines/points, region repeat, mixed/zero Q, non-finite/huge coords,
  // or upscaled triangles (at g_scale > 1, clamped sub-pixel samples on upright rectangle halves can evaluate slightly outside the triangle's
  // three corners, which on a minified large texture can exceed the fixed 2-texel margin).
@@ -3085,7 +2973,7 @@
  bool read_rect(const std::uint32_t *rec, const std::uint32_t *setup, int &u0, int &v0, int &u1, int &v1) {
      const int tw = tex_axis_extent((setup[7] >> 24) & 3u, setup[15] & 0xFFu, setup[18]);
      const int th = tex_axis_extent((setup[7] >> 26) & 3u, setup[15] >> 8, setup[19]);
-@@ -1231,7 +1241,7 @@
+@@ -1232,7 +1241,7 @@
      u1 = tw - 1;
      v1 = th - 1;
      const std::uint32_t kind = rec[1] & kKindMask;
@@ -3094,7 +2982,7 @@
      if (kind != 1u || !(setup[0] & 16u)) return false;
      // Wrap mode 3 (region repeat) reads (u & MINU) | MAXU, which need not lie between the corners of the sprite: no rectangle (repeat_range works out its words instead).
      if (region_repeat(setup)) return false;
-@@ -3659,7 +3669,8 @@
+@@ -3660,7 +3669,8 @@
  
  // An older PS2_GS_SHADER can read the other side of a level transition. Keep every level for those experiments.
  void shader_mip_span(const std::uint32_t *mip, const std::uint32_t *rec, std::uint32_t top, std::uint32_t &lo, std::uint32_t &hi) {
@@ -3104,24 +2992,7 @@
      lo = 0;
      hi = top;
  }
-@@ -4762,14 +4773,14 @@
-     rd.timestampWrites = timestamps;
-     WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
-     const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
--    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
-+    const float aspect = wide::aspect(g_options.widescreen);
-     const float vw = std::min(w, h * aspect), vh = vw / aspect;
-     wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
-     // Log the viewport actually submitted, including changes after resizing.
-     static thread_local float last_w = 0, last_h = 0, last_aspect = 0;
-     if (last_w != w || last_h != h || last_aspect != aspect) {
-         std::fprintf(stderr, "[video] surface %.0fx%.0f, viewport %.2fx%.2f at %.2f,%.2f, aspect %s\n",
--                     w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, g_options.widescreen ? "16:9" : "4:3");
-+                     w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, wide::enabled() ? (aspect > wide::original ? "wide-camera" : "4:3") : (g_options.widescreen ? "16:9" : "4:3"));
-         last_w = w;
-         last_h = h;
-         last_aspect = aspect;
-@@ -5185,7 +5196,16 @@
+@@ -5186,7 +5196,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
  
@@ -3138,7 +3009,7 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -5794,6 +5814,7 @@
+@@ -5795,6 +5814,7 @@
  bool texel_rect(const std::uint32_t *setup, const Vertex *v, int count, std::uint32_t prim, bool fst, int rect[4]) {
      const int tw = 1 << (setup[15] & 0xFFu), th = 1 << (setup[15] >> 8);
      float u0, v0, u1, v1;
@@ -3146,7 +3017,7 @@
      if (!texel_extent(setup, v, count, prim, fst, u0, v0, u1, v1)) return false;
      const auto axis = [](std::uint32_t mode, float lo, float hi, int size, std::uint32_t clamp, int &a, int &b) {
          if (!(lo >= -1e8f && hi <= 1e8f)) return false;
-@@ -6153,9 +6174,19 @@
+@@ -6154,9 +6174,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
  
@@ -3168,7 +3039,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -6242,7 +6273,7 @@
+@@ -6243,7 +6273,7 @@
                             os::env("PS2_GPU_LIMIT_READBACK") != "0";
  #endif
          if (software && !software_ok)
@@ -3177,7 +3048,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6590,10 +6621,11 @@
+@@ -6591,10 +6621,11 @@
  #endif
      }
  #endif
@@ -3191,7 +3062,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6601,7 +6633,7 @@
+@@ -6602,7 +6633,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -3200,7 +3071,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -6802,6 +6834,14 @@
+@@ -6803,6 +6834,14 @@
      // a shader loaded with PS2_GS_SHADER may lack the later constants; TILE, EXPLICIT_FMA, SHARP, EDGE_CLAMP and HAS_MIP are listed only when it declares them
      const bool has_tile = shader_text.empty() || shader_text.find("override TILE") != std::string::npos;
      const bool has_fma = shader_text.empty() || shader_text.find("override EXPLICIT_FMA") != std::string::npos;
@@ -3215,7 +3086,7 @@
      const bool has_mip = shader_text.empty() || shader_text.find("override HAS_MIP") != std::string::npos;
      const bool has_sharp = shader_text.empty() || shader_text.find("override SHARP") != std::string::npos;
      const bool has_edges = shader_text.empty() || shader_text.find("override EDGE_CLAMP") != std::string::npos;
-@@ -6831,7 +6871,7 @@
+@@ -6832,7 +6871,7 @@
          cd.compute.module = module;
          cd.compute.entryPoint = view(kEntryPoints[entry]);
          // a shader loaded with PS2_GS_SHADER may lack the later constants; each is listed only when the shader declares it
@@ -3224,7 +3095,7 @@
          std::size_t count = 0;
          const auto set = [&](bool declared, const char *key, double value) {
              if (!declared) return;
-@@ -6846,6 +6886,8 @@
+@@ -6847,6 +6886,8 @@
          set(has_sharp, "SHARP", static_cast<double>(sharp));
          set(has_edges, "EDGE_CLAMP", edges ? 1.0 : 0.0);
          set(has_mip, "HAS_MIP", mip ? 1.0 : 0.0);
@@ -3233,7 +3104,7 @@
          set(has_strips, "STRIPS", strips && !g_split ? 1.0 : 0.0);  // (the plain programs get false and TILE rows)
          set(has_split, "SPLIT", strips && g_split ? 1.0 : 0.0);       // the strip programs of split tiles (PS2_GPU_STRIPS=2)
          set(has_strips, "ROWS", strips ? 2.0 : static_cast<double>(tile));
-@@ -7826,6 +7868,7 @@
+@@ -7827,6 +7868,7 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -3241,33 +3112,6 @@
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      wt::Scope s(wt::kWait);
-@@ -8443,7 +8486,7 @@
-         const std::uint32_t param = display_params(g_last_src, current);
-         push_display(g_last_src, current, param);
-         const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
--        const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
-+        const float aspect = wide::aspect(g_options.widescreen);
-         const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
-         const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
-         wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
-@@ -8545,7 +8588,7 @@
-     const std::uint32_t param = display_params(src, current);
-     push_display(src, current, param);
-     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
--    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
-+    const float aspect = wide::aspect(g_options.widescreen);
-     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
-     const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
-     post::drain();  // the last picture is presented before this one's acquire
-@@ -8755,7 +8798,7 @@
-     // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
-     // window's size, the picture look and the Deinterlace choice of now
-     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
--    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
-+    const float aspect = wide::aspect(g_options.widescreen);
-     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
-     const std::uint32_t tail[4] = {blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
-     wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
 --- a/runtime/src/gs/gpu/gs.wgsl
 +++ b/runtime/src/gs/gpu/gs.wgsl
 @@ -29,6 +29,8 @@
@@ -3407,12 +3251,7 @@
  @compute @workgroup_size(64)
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -1,3 +1,4 @@
-+#include "ps2/wide.hpp"
- #include "gs.hpp"
- 
- #include "backend.hpp"
-@@ -837,7 +838,10 @@
+@@ -838,7 +838,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -3424,27 +3263,6 @@
  #endif
  }
  
-@@ -1093,9 +1097,18 @@
-     if (s.count < needed) return;
-     if (draw) {
-         if (!trace::any() || trace::draw(s, needed)) {
--            if (cpu_raster() && test_draws_now()) raster::draw(s, s.queue, needed);
-+            Vertex hud[3];
-+            const Vertex *vertices = s.queue;
-+            if (trace::g_path == 2 && wide::enabled()) {
-+                const auto attr = static_cast<unsigned>(s.prmodecont & 1u ? s.prim : (s.prim & 7u) | (s.prmode & ~7ull));
-+                const auto &ctx = s.ctx[(attr >> 9) & 1u];
-+                // Full-color postprocessing tiles must still cover the whole track.
-+                if (((ctx.tex0 >> 20) & 63u) == PSMT4 && wide::instruments(hud, s.queue, needed, attr, ctx.xyoffset, ctx.test, ctx.frame))
-+                    vertices = hud;
-+            }
-+            if (cpu_raster() && test_draws_now()) raster::draw(s, vertices, needed);
- #ifdef PS2_GPU
--            if (gpu_on()) gpu::draw(s, s.queue, needed);
-+            if (gpu_on()) gpu::draw(s, vertices, needed);
- #endif
-         }
-         ++g_primitives;
 --- a/runtime/src/iop/spu2.cpp
 +++ b/runtime/src/iop/spu2.cpp
 @@ -6,6 +6,7 @@
@@ -3640,21 +3458,6 @@
  }
  
  }
---- a/runtime/src/system.cpp
-+++ b/runtime/src/system.cpp
-@@ -1,3 +1,4 @@
-+#include "ps2/wide.hpp"
- #include "dmac.hpp"
- #include "dispatch_cache.hpp"
- #include "gs/gif.hpp"
-@@ -405,6 +406,7 @@
- 
- void vblank() {
-     ++g_frames;
-+    wide::tick();
-     if (snapshot::speculating()) {
-         // Continue with the pads latched on the real frame. Never consume a
-         // future replay input, poll the window, flush a card or tick a recorder.
 --- /dev/null
 +++ b/host/pad_ports.hpp
 @@ -0,0 +1,69 @@
@@ -4891,3 +4694,85 @@
      static const bool record_jumps = !ps2::os::env("PS2_VU_RECORD").empty() || static_cast<bool>(g_options.on_vu_program) ||
                                       (live::active() && ps2::os::env("PS2_VU_LIVE_DRAIN") == "1");
      if (count && ++calls % 20000 == 0) std::fprintf(stderr, "[vu1] %llu calls, %llu instructions\n", (unsigned long long)calls, (unsigned long long)total);
+--- a/runtime/include/ps2/wide_game.hpp
++++ b/runtime/include/ps2/wide_game.hpp
+@@ -1,19 +1,65 @@
+ #pragma once
+-// The game's adapter for ps2/wide.hpp, which includes this file. This one is empty: a game without an adapter keeps its 4:3 camera.
+-// A profile replaces it. It has to say:
+-//   adapter       true
+-//   centre        the middle of the picture in pixels of the game's frame
+-//   tick          every vblank: finds the camera in the game's memory, widens it to `target` and says so in `active`, or puts `active` back to
+-//                 `original` when it does not find it. A camera that the translated code widens sets `active` there, and `remaining`.
+-//   flat          whether a shape belongs to the flat layer, which keeps its form
+-//   clips         whether a scissor around such a shape has to move with it
+-// Recognise the camera by its values or by the code that uses it, never by an address alone: another edition has other addresses, and
+-// has to keep its 4:3 picture then.
++// R: Racing Evolution: where the camera is and which shapes are flat. The rest is in ps2/wide.hpp, which includes this file.
++namespace ps2::wide {
++// Adjust the temporary projection registers before clipping and culling.
++// Both consumers reload the original matrix, so the scale never compounds.
++template<class Reg>
++inline void project(Reg *vf) {
++    if (!enabled()) return;
++    const float ratio = target.load(std::memory_order_relaxed);
++    const float x = scalar(vf[28].w[0]), y = scalar(vf[29].w[1]);
++    if (ratio <= original || scalar(vf[30].w[3]) != -1.f || scalar(vf[31].w[3]) != 0.f ||
++        !(scalar(vf[31].w[2]) < 0.f && x > 0.f && y > 0.f && x < 128.f && y < 128.f)) return;
++    const float corrected = x * (original / ratio);
++    std::memcpy(&vf[28].w[0], &corrected, sizeof(corrected));
++    remaining = 5;
++    active.store(ratio, std::memory_order_relaxed);
++}
++}  // namespace ps2::wide
++
+ namespace ps2::wide::game {
+-inline constexpr bool adapter = false;
+-inline constexpr int centre = 320;
+-inline void tick(unsigned char *, unsigned) {}
++inline constexpr bool adapter = true;
++inline constexpr int centre = 256;
++
++inline void tick(unsigned char *, unsigned) {}  // the translated code widens the camera itself
++
++// The race instruments are textured strips and sprites with fixed UV in context 2, with the depth comparison set to ALWAYS and a 16-colour
++// texture. Full-colour tiles of effects must still cover the whole track.
+ template <class Shape>
+-inline bool flat(const Shape &) { return false; }
++inline bool flat(const Shape &s) {
++    const auto kind = s.attr & 7u;
++    return s.path == 2 && ((s.tex0 >> 20) & 63u) == 20u && (kind == 4 || kind == 6) && (s.attr & 0x350u) == 0x350u &&
++           ((s.test >> 16) & 7u) == 3u && ((s.frame >> 16) & 63u) == 8u;
++}
+ inline bool clips(unsigned, unsigned) { return false; }
+ }  // namespace ps2::wide::game
++
++// How far the chase camera stands from the car. The generated code scales the
++// offset each time the game copies it, never the game's own value, so a
++// change shows at once, never adds up and is not part of a save state.
++namespace ps2::chase {
++constexpr float steps[] = {1.f, 1.35f, 1.7f};  // standard, farther, farthest
++
++inline float from_environment() {
++    const char *value = std::getenv("PS2_CAMERA_DISTANCE");
++    if (!value) return steps[0];
++    if (!std::strcmp(value, "farther")) return steps[1];
++    if (!std::strcmp(value, "farthest")) return steps[2];
++    const float number = static_cast<float>(std::atof(value));  // for comparisons: any factor from 1 to 3
++    return number > 1.f && number <= 3.f ? number : steps[0];
++}
++
++inline std::atomic<float> factor{from_environment()};
++
++inline bool moved() { return factor.load(std::memory_order_relaxed) != 1.f; }
++
++inline std::uint32_t scaled(std::uint32_t bits) {
++    const float by = factor.load(std::memory_order_relaxed);
++    if (by == 1.f) return bits;
++    float x;
++    std::memcpy(&x, &bits, sizeof(x));
++    x *= by;
++    std::memcpy(&bits, &x, sizeof(x));
++    return bits;
++}
++}  // namespace ps2::chase

@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -405,6 +405,9 @@
+@@ -408,6 +408,9 @@
      add_executable(ps2pacecopytest EXCLUDE_FROM_ALL tests/pace_copy.cpp)
      target_include_directories(ps2pacecopytest PRIVATE runtime/include)
      # the lines of the picture each video mode shows (480p must not be cut like a TV picture): ninja ps2displaylinestest
@@ -10,7 +10,7 @@
      add_executable(ps2displaylinestest EXCLUDE_FROM_ALL tests/display_lines.cpp)
      target_include_directories(ps2displaylinestest PRIVATE runtime/src)
      target_link_libraries(ps2displaylinestest PRIVATE ps2runtime)
-@@ -466,6 +469,10 @@
+@@ -469,6 +472,10 @@
          add_executable(ps2mipmaptest EXCLUDE_FROM_ALL tests/mipmap.cpp)
          target_include_directories(ps2mipmaptest PRIVATE runtime/src)
          target_link_libraries(ps2mipmaptest PRIVATE ps2runtime)
@@ -21,7 +21,7 @@
          # the smooth texture filter's two cuts in the software reference (--chip: and the draw program), no game data: ninja ps2bilinearcuttest
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
-@@ -1066,6 +1073,13 @@
+@@ -1069,6 +1076,13 @@
      endif()
      # the depth round trip (issue #122) sent back through VIF1 and GIF chains while VU1 kicks, in every thread mode:
      # ninja ps2depthtriptest, then PS2_DEPTH_TRIP=1 ps2depthtriptest vif (without "vif" it prints the lines tests/depth_trip.py compares)
@@ -35,7 +35,7 @@
      add_executable(ps2depthtriptest EXCLUDE_FROM_ALL tests/depth_trip.cpp)
      target_include_directories(ps2depthtriptest PRIVATE runtime/src)
      target_link_libraries(ps2depthtriptest PRIVATE ps2runtime)
-@@ -1267,6 +1281,7 @@
+@@ -1270,6 +1284,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -1730,7 +1730,8 @@
 +} // namespace ps2::gs
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -1,10 +1,10 @@
+@@ -1,11 +1,11 @@
+-#include "ps2/wide.hpp"
 -#include "decode_index.hpp"
  #include "gpu.hpp"
  #include "hwdraw.hpp"
@@ -1738,11 +1739,12 @@
  #include "override_arena.hpp"
  #include "pcsx2tex.hpp"
  #include "setup.hpp"
++#include "ps2/wide.hpp"
 +#include "decode_index.hpp"
  #include "tiles.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/hitch.hpp"
-@@ -3522,10 +3522,10 @@
+@@ -3523,10 +3523,10 @@
      const bool big = prims > kDecodePrims, cache = g_dec_on && !hw::enabled();
      if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
      ++g_dec_batch;
@@ -1754,7 +1756,7 @@
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
          if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
-@@ -5185,7 +5185,16 @@
+@@ -5186,7 +5186,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
  
@@ -1771,7 +1773,7 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -6153,9 +6162,19 @@
+@@ -6154,9 +6163,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
  
@@ -1793,7 +1795,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -6242,7 +6261,7 @@
+@@ -6243,7 +6262,7 @@
                             os::env("PS2_GPU_LIMIT_READBACK") != "0";
  #endif
          if (software && !software_ok)
@@ -1802,7 +1804,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6590,10 +6609,11 @@
+@@ -6591,10 +6610,11 @@
  #endif
      }
  #endif
@@ -1816,7 +1818,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6601,7 +6621,7 @@
+@@ -6602,7 +6622,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -1825,7 +1827,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -7826,6 +7846,7 @@
+@@ -7827,6 +7847,7 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -1833,7 +1835,7 @@
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      wt::Scope s(wt::kWait);
-@@ -7850,6 +7871,52 @@
+@@ -7851,6 +7872,52 @@
      }
  }
  
@@ -1886,7 +1888,7 @@
  void download(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes) {
      flush_all();
      if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
-@@ -8785,6 +8852,7 @@
+@@ -8786,6 +8853,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t size = 0, order = 0;
      std::uint32_t width = 0, height = 0;
@@ -1894,7 +1896,7 @@
      bool busy = false, ready = false;
  #ifdef _WIN32
      WGPUSubmissionIndex submitted = 0;
-@@ -8793,7 +8861,8 @@
+@@ -8794,7 +8862,8 @@
  Copy g_copies[3];
  std::uint64_t g_copy_order = 0;
  
@@ -1904,7 +1906,7 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
-@@ -8861,6 +8930,7 @@
+@@ -8862,6 +8931,7 @@
              std::memcpy(rgba.data(), mapped, bytes);
              width = newest->width;
              height = newest->height;
@@ -1912,7 +1914,7 @@
          }
          // Device polling on the submit thread can complete another mapping.
          // Join it before inspecting the ring. This does not wait for GPU idle.
-@@ -8902,6 +8972,7 @@
+@@ -8903,6 +8973,7 @@
          slot->order = ++g_copy_order;
          slot->width = src.width * g_scale;
          slot->height = src.height * g_scale;
@@ -1920,7 +1922,7 @@
          WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
          cb.mode = WGPUCallbackMode_AllowProcessEvents;
          cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void *copy, void *) {
-@@ -8958,6 +9029,9 @@
+@@ -8959,6 +9030,9 @@
          release(p.buffer, wgpuBufferRelease);
          p = PendingDownload{};
      }
@@ -2002,13 +2004,14 @@
              }
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -1,4 +1,5 @@
+@@ -1,5 +1,6 @@
+ #include "ps2/wide.hpp"
  #include "gs.hpp"
 +#include "field_motion.hpp"
  
  #include "backend.hpp"
  #include "gif.hpp"
-@@ -11,6 +12,7 @@
+@@ -12,6 +13,7 @@
  #endif
  
  #include "ps2/hitch.hpp"
@@ -2016,7 +2019,7 @@
  #include "ps2/memory.hpp"
  #include "ps2/os.hpp"
  #include "ps2/snapshot.hpp"
-@@ -338,6 +340,29 @@
+@@ -339,6 +341,29 @@
  std::uint32_t g_transfer_serial = 0, g_stale_first = 0, g_stale_bytes = 0;
  bool g_transfer_stale = false;
  
@@ -2046,7 +2049,7 @@
  void download_source(const State &s) {
      const std::uint32_t sbp = static_cast<std::uint32_t>(s.bitbltbuf) & 0x3FFFu, sbw = static_cast<std::uint32_t>(s.bitbltbuf >> 16) & 0x3Fu;
      const std::uint32_t spsm = static_cast<std::uint32_t>(s.bitbltbuf >> 24) & 0x3Fu;
-@@ -349,6 +374,15 @@
+@@ -350,6 +375,15 @@
      const std::uint32_t end = page_address(sbp, sbw, x + w - 1, y + h - 1, pw, ph) + 8192;
      ++g_transfer_serial;
      g_transfer_stale = false;
@@ -2062,7 +2065,7 @@
      if (!w || !h || x + w > 2048 || y + h > 2048 || end > kMemorySize) {
          gpu::download(g_memory);
          return;
-@@ -373,6 +407,10 @@
+@@ -374,6 +408,10 @@
  
  void exact_download() {
  #ifdef PS2_GPU
@@ -2073,7 +2076,7 @@
      if (!g_transfer_stale) return;
      g_transfer_stale = false;
      if (!gpu::finish_download(g_transfer_serial)) gpu::download(g_memory, g_stale_first, g_stale_bytes);
-@@ -837,12 +875,16 @@
+@@ -838,12 +876,16 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -2091,7 +2094,7 @@
      g_seen_ranges.clear();
      g_transfer_stale = false;
  #endif
-@@ -868,6 +910,7 @@
+@@ -869,6 +911,7 @@
  }
  
  void reset() {
@@ -2099,7 +2102,7 @@
      g_shadow = DownloadKey{};
      g_shadow_download = ShadowDownload{};
      {
-@@ -2009,6 +2052,86 @@
+@@ -2035,6 +2078,86 @@
  #endif
  }
  
@@ -2186,7 +2189,7 @@
  void read_image(std::uint8_t *data, std::uint32_t qwords) {
      DownloadKey key = g_shadow;
      key.qwords = qwords;
-@@ -2046,6 +2169,8 @@
+@@ -2072,6 +2195,8 @@
              return;
          }
      }
@@ -2195,7 +2198,7 @@
      const std::uint32_t seen = g_downloads.load();
      const std::uintptr_t target = reinterpret_cast<std::uintptr_t>(data);
      queue::post(queue::kDownload, qwords, 0, &target, sizeof target);
-@@ -2065,7 +2190,9 @@
+@@ -2091,7 +2216,9 @@
              std::fprintf(stderr, "[gs] download %ux%u psm %02X: %llu qwords, read %u in %u reads (frame %llu)\n", d.w, d.h, d.psm,
                           static_cast<unsigned long long>(d.qwords), g_shadow.offset / 16, d.reads,
                           static_cast<unsigned long long>(frames_run()));
@@ -2205,7 +2208,7 @@
          d = ShadowDownload{};
          const std::uint32_t xdir = static_cast<std::uint32_t>(value & 3u);
          if (xdir == 0u || xdir == 2u) {
-@@ -2291,7 +2418,19 @@
+@@ -2317,7 +2444,19 @@
  #endif
  }
  
@@ -2226,7 +2229,7 @@
  
  bool present() { return present(display_regs()); }
  
-@@ -2388,6 +2527,8 @@
+@@ -2414,6 +2553,8 @@
  
  bool copy_frame(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
      if (backend_on()) return display(r, rgba, width, height);  // its fields are put together already
@@ -2235,7 +2238,7 @@
      static std::vector<std::uint32_t> previous;
      bool got = false;
  #ifdef PS2_GPU
-@@ -2400,17 +2541,42 @@
+@@ -2426,17 +2567,42 @@
          if (!w || !h || w > 2048 || h > 2048) return false;
          const gpu::DisplaySource src{(static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu, static_cast<std::uint32_t>(fb >> 15) & 0x1Fu,
                                       static_cast<std::uint32_t>(fb >> 32) & 0x7FFu, static_cast<std::uint32_t>(fb >> 43) & 0x7FFu, w, h, (r.smode2 & 3u) == 3u, display_overlay(r.pmode, r.smode2, r.dispfb[0], r.display[0], r.display[1])};
@@ -2281,7 +2284,7 @@
      for (std::size_t i = 0; i < rgba.size(); ++i) {
          const std::uint32_t c = rgba[i];
          if (blend) rgba[i] = (c & previous[i]) + (((c ^ previous[i]) & 0xFEFEFEFEu) >> 1);
-@@ -2542,6 +2708,14 @@
+@@ -2568,6 +2734,14 @@
              queue::notify(g_downloads);
              break;
          }
@@ -2296,7 +2299,7 @@
          case queue::kDownloadTrip: {
  #ifdef PS2_GPU
              trip::Payload p;
-@@ -2729,6 +2903,7 @@
+@@ -2755,6 +2929,7 @@
              g_download_cache_count.store(0, std::memory_order_relaxed);
          }
  #ifdef PS2_GPU
@@ -2304,7 +2307,7 @@
          g_seen_ranges.clear();
          g_transfer_stale = false;
  #endif
-@@ -2968,12 +3143,16 @@
+@@ -2994,12 +3169,16 @@
  static bool g_renderer_ok = false;
  
  static void serve_renderer(bool other) {
@@ -2321,7 +2324,7 @@
  #ifdef PS2_GPU
      trip::resolve([](const trip::Armed &) { return true; });  // a depth download that only the old renderer holds
  #endif
-@@ -3019,3 +3198,21 @@
+@@ -3045,3 +3224,21 @@
  }
  
  }
@@ -2383,7 +2386,7 @@
      } else {
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
-@@ -200,6 +200,53 @@
+@@ -201,6 +201,53 @@
      if (std::fclose(f) != 0 || !written) std::fprintf(stderr, "[capture] Failed to write %s\n", name);
  }
  
@@ -2437,7 +2440,7 @@
  void apply_presses() {
      // Once the last press is over the pad is left alone, so the web page's live input works after a scripted start.
      std::uint64_t last = 0;
-@@ -230,6 +277,7 @@
+@@ -231,6 +278,7 @@
              if (g_frames >= p.frame && g_frames < p.frame + p.frames) axes[p.axis] = p.value;
          for (int a = 0; a < 4; ++a) set_pad_axis(a, axes[a], 0);
      }
@@ -2445,7 +2448,7 @@
  }
  
  std::mutex g_pad_lock;
-@@ -727,6 +775,10 @@
+@@ -729,6 +777,10 @@
      if (std::memcmp(magic, kStateMagic, sizeof magic) != 0) throw std::runtime_error("not a state file");
      // A state has no room for PATH1 SIGNAL, FINISH and LABEL writes not yet handed on (gif.hpp): a save hands them on first, before anything
      // is written, and a load forgets those of the run it leaves (after the vector thread below has finished its old work).

@@ -1,3 +1,4 @@
+#include "ps2/wide.hpp"
 #include "decode_index.hpp"
 #include "gpu.hpp"
 #include "hwdraw.hpp"
@@ -4762,14 +4763,14 @@ void encode_present(WGPUCommandEncoder enc, WGPUTextureView view, const WGPUPass
     rd.timestampWrites = timestamps;
     WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
     const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
+    const float aspect = wide::aspect(g_options.widescreen);
     const float vw = std::min(w, h * aspect), vh = vw / aspect;
     wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
     // Log the viewport actually submitted, including changes after resizing.
     static thread_local float last_w = 0, last_h = 0, last_aspect = 0;
     if (last_w != w || last_h != h || last_aspect != aspect) {
         std::fprintf(stderr, "[video] surface %.0fx%.0f, viewport %.2fx%.2f at %.2f,%.2f, aspect %s\n",
-                     w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, g_options.widescreen ? "16:9" : "4:3");
+                     w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, wide::enabled() ? (aspect > wide::original ? "wide-camera" : "4:3") : (g_options.widescreen ? "16:9" : "4:3"));
         last_w = w;
         last_h = h;
         last_aspect = aspect;
@@ -8443,7 +8444,7 @@ void set_scale(std::uint32_t new_scale) {
         const std::uint32_t param = display_params(g_last_src, current);
         push_display(g_last_src, current, param);
         const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
-        const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
+        const float aspect = wide::aspect(g_options.widescreen);
         const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
         const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
         wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
@@ -8489,7 +8490,7 @@ void picture_key(const DisplaySource &src, std::uint32_t (&key)[30]) {
     const DisplayOverlay &o = src.overlay;
     const std::uint32_t words[30] = {src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby,
                                      static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height, g_surface_width, g_surface_height,
-                                     g_options.widescreen ? 1u : 0u, ps2::video_options(), g_scale, g_overlay.on ? 1u : 0u, g_overlay.x, g_overlay.y, g_overlay.width, g_overlay.height, g_picture_epoch,
+                                     static_cast<std::uint32_t>(wide::aspect(g_options.widescreen) * 65536.f), ps2::video_options(), g_scale, g_overlay.on ? 1u : 0u, g_overlay.x, g_overlay.y, g_overlay.width, g_overlay.height, g_picture_epoch,
                                      static_cast<std::uint32_t>(ps2::deinterlace_mode())};
     std::memcpy(key, words, sizeof words);
 }
@@ -8545,7 +8546,7 @@ bool present(const DisplaySource &src) {
     const std::uint32_t param = display_params(src, current);
     push_display(src, current, param);
     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
+    const float aspect = wide::aspect(g_options.widescreen);
     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
     const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
     post::drain();  // the last picture is presented before this one's acquire
@@ -8755,7 +8756,7 @@ bool present_again() {
     // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
     // window's size, the picture look and the Deinterlace choice of now
     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
+    const float aspect = wide::aspect(g_options.widescreen);
     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
     const std::uint32_t tail[4] = {blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
     wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);

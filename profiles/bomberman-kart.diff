@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -466,6 +466,10 @@
+@@ -469,6 +469,10 @@
          add_executable(ps2mipmaptest EXCLUDE_FROM_ALL tests/mipmap.cpp)
          target_include_directories(ps2mipmaptest PRIVATE runtime/src)
          target_link_libraries(ps2mipmaptest PRIVATE ps2runtime)
@@ -11,7 +11,7 @@
          # the smooth texture filter's two cuts in the software reference (--chip: and the draw program), no game data: ninja ps2bilinearcuttest
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
-@@ -1267,6 +1271,7 @@
+@@ -1270,6 +1274,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -1483,7 +1483,8 @@
  // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -1,10 +1,10 @@
+@@ -1,11 +1,11 @@
+-#include "ps2/wide.hpp"
 -#include "decode_index.hpp"
  #include "gpu.hpp"
  #include "hwdraw.hpp"
@@ -1491,11 +1492,12 @@
  #include "override_arena.hpp"
  #include "pcsx2tex.hpp"
  #include "setup.hpp"
++#include "ps2/wide.hpp"
 +#include "decode_index.hpp"
  #include "tiles.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/hitch.hpp"
-@@ -3522,10 +3522,10 @@
+@@ -3523,10 +3523,10 @@
      const bool big = prims > kDecodePrims, cache = g_dec_on && !hw::enabled();
      if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
      ++g_dec_batch;
@@ -1507,7 +1509,7 @@
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
          if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
-@@ -5185,7 +5185,16 @@
+@@ -5186,7 +5186,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
  
@@ -1524,7 +1526,7 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -6153,9 +6162,19 @@
+@@ -6154,9 +6163,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
  
@@ -1546,7 +1548,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -6242,7 +6261,7 @@
+@@ -6243,7 +6262,7 @@
                             os::env("PS2_GPU_LIMIT_READBACK") != "0";
  #endif
          if (software && !software_ok)
@@ -1555,7 +1557,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6590,10 +6609,11 @@
+@@ -6591,10 +6610,11 @@
  #endif
      }
  #endif
@@ -1569,7 +1571,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6601,7 +6621,7 @@
+@@ -6602,7 +6622,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -1578,7 +1580,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -7826,6 +7846,7 @@
+@@ -7827,6 +7847,7 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -1616,7 +1618,7 @@
              }
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -837,7 +837,10 @@
+@@ -838,7 +838,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -1711,7 +1713,7 @@
  void flush_cards_now(bool hurry);
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
-@@ -200,6 +200,49 @@
+@@ -201,6 +201,49 @@
      if (std::fclose(f) != 0 || !written) std::fprintf(stderr, "[capture] Failed to write %s\n", name);
  }
  
@@ -1761,7 +1763,7 @@
  void apply_presses() {
      // Once the last press is over the pad is left alone, so the web page's live input works after a scripted start.
      std::uint64_t last = 0;
-@@ -230,11 +273,14 @@
+@@ -231,11 +274,14 @@
              if (g_frames >= p.frame && g_frames < p.frame + p.frames) axes[p.axis] = p.value;
          for (int a = 0; a < 4; ++a) set_pad_axis(a, axes[a], 0);
      }
@@ -1776,7 +1778,7 @@
  
  void pad_init() {
      static const bool once = [] {
-@@ -250,6 +296,13 @@
+@@ -251,6 +297,13 @@
      {
          std::lock_guard<std::mutex> hold(g_pad_lock);
          pad_init();
@@ -1790,7 +1792,7 @@
          for (int p = 0; p < kPads; ++p) pads[p] = g_pad_in[p];
          apply = g_pad_dirty;
          g_pad_dirty = 0;
-@@ -840,6 +893,13 @@
+@@ -842,6 +895,13 @@
              std::lock_guard<std::mutex> hold(g_pad_lock);
              pad_init();
              g_pad_dirty = (1u << kPads) - 1;
@@ -1804,7 +1806,7 @@
          }
          // The memory was set from the state before the patches went back, and the program's units were looked at then (machine_state):
          // a state from a build with other code patches had other words at the units' sample points, and those units stayed off.
-@@ -1774,6 +1834,7 @@
+@@ -1776,6 +1836,7 @@
      if (pad < 0 || pad >= kPads) return;
      std::lock_guard<std::mutex> hold(g_pad_lock);
      pad_init();

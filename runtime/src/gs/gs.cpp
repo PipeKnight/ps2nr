@@ -1,3 +1,4 @@
+#include "ps2/wide.hpp"
 #include "gs.hpp"
 
 #include "backend.hpp"
@@ -1093,10 +1094,35 @@ static bool test_draws_now() {
     if (s.count < needed) return;
     if (draw) {
         if (!trace::any() || trace::draw(s, needed)) {
-            if (cpu_raster() && test_draws_now()) raster::draw(s, s.queue, needed);
+            const Vertex *corners = s.queue;
+            [[maybe_unused]] Vertex narrow[3];
+            [[maybe_unused]] std::uint64_t scissor = 0;
+            [[maybe_unused]] Context *clipped = nullptr;
+            if constexpr (wide::game::adapter) {
+                if (wide::enabled()) {  // a wide camera: instruments and other flat shapes keep their form
+                    const auto attr = static_cast<unsigned>(s.prmodecont & 1u ? s.prim : (s.prim & 7u) | (s.prmode & ~7ull));
+                    Context &ctx = s.ctx[(attr >> 9) & 1u];
+                    if (wide::narrowed(narrow, wide::Shape<Vertex>{s.queue, needed, attr, ctx.test, ctx.frame, ctx.tex0, ctx.scissor, trace::g_path}, ctx.xyoffset)) {
+                        corners = narrow;
+                        scissor = ctx.scissor;
+                        ctx.scissor = wide::narrowed_scissor(scissor);
+                        if (ctx.scissor != scissor) {
+                            clipped = &ctx;
+                            ++g_setup_generation;
+                        }
+                    }
+                }
+            }
+            if (cpu_raster() && test_draws_now()) raster::draw(s, corners, needed);
 #ifdef PS2_GPU
-            if (gpu_on()) gpu::draw(s, s.queue, needed);
+            if (gpu_on()) gpu::draw(s, corners, needed);
 #endif
+            if constexpr (wide::game::adapter) {
+                if (clipped) {
+                    clipped->scissor = scissor;
+                    ++g_setup_generation;
+                }
+            }
         }
         ++g_primitives;
     }

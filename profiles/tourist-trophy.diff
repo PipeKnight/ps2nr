@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -380,6 +380,16 @@
+@@ -383,6 +383,16 @@
          target_link_libraries(ps2savetest PRIVATE synchronization)
      endif()
      # which graphics chips get the draw program without wgpu's run-time checks by default (no game, no graphics): ninja ps2trustedtest
@@ -17,7 +17,7 @@
      add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
      target_include_directories(ps2trustedtest PRIVATE runtime/src)
      # triangle texel read bounds (runtime/src/gs/gpu/texel_bounds.hpp) against random UV and STQ triangles sampled like gs.wgsl: ninja ps2triangletexeltest
-@@ -1266,7 +1276,11 @@
+@@ -1269,7 +1279,11 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -475,7 +475,7 @@
  // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -9,6 +9,7 @@
+@@ -10,6 +10,7 @@
  #include "ps2/card_wait.hpp"
  #include "ps2/hitch.hpp"
  #include "slow_uploads.hpp"
@@ -483,7 +483,7 @@
  #include "ps2/os.hpp"
  #include "ps2/system.hpp"
  #include "ps2/video.hpp"
-@@ -4603,7 +4604,7 @@
+@@ -4604,7 +4605,7 @@
      wgpuDevicePoll(g_device, false, nullptr);
  #endif
      if (j.view) {
@@ -492,7 +492,7 @@
          wgpuTextureViewRelease(j.view);
          wgpuTextureRelease(j.texture);
      }
-@@ -5186,8 +5187,9 @@
+@@ -5187,8 +5188,9 @@
  }
  
  void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
@@ -503,7 +503,7 @@
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
      wgpuCommandEncoderCopyBufferToBuffer(enc, source, offset, g_readback, 0, bytes);
-@@ -5211,11 +5213,16 @@
+@@ -5212,11 +5214,16 @@
      const void *mapped = wgpuBufferGetConstMappedRange(g_readback, 0, bytes);
      if (mapped) std::memcpy(out, mapped, bytes);
      wgpuBufferUnmap(g_readback);
@@ -525,7 +525,7 @@
  }
  
  void wait_gpu() {
-@@ -6153,9 +6160,19 @@
+@@ -6154,9 +6161,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
  
@@ -547,7 +547,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -6242,7 +6259,7 @@
+@@ -6243,7 +6260,7 @@
                             os::env("PS2_GPU_LIMIT_READBACK") != "0";
  #endif
          if (software && !software_ok)
@@ -556,7 +556,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6590,10 +6607,11 @@
+@@ -6591,10 +6608,11 @@
  #endif
      }
  #endif
@@ -570,7 +570,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6601,7 +6619,7 @@
+@@ -6602,7 +6620,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -579,7 +579,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -8592,7 +8610,7 @@
+@@ -8593,7 +8611,7 @@
          ps2::hitch::enter_present_stage("presenting the picture (wgpuSurfacePresent)");
          {
              wt::Scope s(wt::kPresent);
@@ -588,7 +588,7 @@
          }
  #endif
          ps2::hitch::enter_present_stage(nullptr);
-@@ -8916,16 +8934,28 @@
+@@ -8917,16 +8935,28 @@
  }
  
  bool display(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
@@ -740,7 +740,7 @@
      } else {
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
-@@ -19,6 +19,7 @@
+@@ -20,6 +20,7 @@
  #include "ps2/crash.hpp"
  #include "ps2/disc.hpp"
  #include "ps2/ee_live.hpp"
@@ -748,7 +748,7 @@
  #include "kernel.hpp"
  #include "load_stats.hpp"
  #include "ps2/generated.hpp"
-@@ -189,15 +190,31 @@
+@@ -190,15 +191,31 @@
  }
  
  void dump_frame() {
@@ -1292,7 +1292,7 @@
  // "Microsoft Basic Render Driver") or none. gs.cpp asks this first when another renderer is built in (it may have a real chip on Direct3D 11).
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -837,7 +837,10 @@
+@@ -838,7 +838,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
