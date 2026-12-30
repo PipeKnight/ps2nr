@@ -4145,12 +4145,18 @@
      g_tick_pending = false;
      if (snapshot::speculating()) return;
      g_reverb_off = os::env("PS2_SPU2_REVERB") == "0";
-@@ -1539,6 +1590,8 @@
+@@ -1539,6 +1590,14 @@
      s.pod(g_spdif_media);
      s.pod(g_next_tick);
      s.pod(g_tick_pending);
 +    if (s.transient()) s.pod(g_level_from);
-+    else if (s.loading()) std::memset(g_level_from, 0, sizeof g_level_from);
++    else if (s.loading()) {
++        std::memset(g_level_from, 0, sizeof g_level_from);
++        // a voice that was switched on in the running batch counts from there, as before the save
++        for (Core &k : g_cores)
++            for (const Voice &v : k.voices)
++                if (v.phase == kAttack && !v.env.level && !v.env.counter && !v.position && v.block[0] == (v.ssa & kRamMask)) level_from(v) = v.kon_sample - 1;
++    }
  }
  
  }
