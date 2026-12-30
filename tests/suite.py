@@ -15,6 +15,7 @@ What a test printed is shown when it fails and is kept in <build>/suite/<number>
 import argparse
 import concurrent.futures
 import os
+import platform
 import re
 import shutil
 import signal
@@ -26,7 +27,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LIST = ROOT / 'tests/suite.txt'
 GROUPS = ('push', 'nightly', 'port', 'host', 'card', 'own', 'tool')
-SYSTEMS = {'windows': os.name == 'nt', 'unix': os.name != 'nt', 'linux': sys.platform.startswith('linux'), 'macos': sys.platform == 'darwin'}
+SYSTEMS = {'windows': os.name == 'nt', 'unix': os.name != 'nt', 'linux': sys.platform.startswith('linux'), 'macos': sys.platform == 'darwin',
+           'not-macos': sys.platform != 'darwin', 'x86': platform.machine().lower() in ('amd64', 'x86_64')}
 
 
 HELPERS = ('ps2dvdread',)  # programs of a profile that are no tests
@@ -37,11 +39,15 @@ class Test:
         words = line.split('#')[0].split()
         self.line, self.number = number, 0
         self.group, words = words[0], words[1:]
-        self.env, self.alone, self.seconds, self.here = {}, False, 300, True
+        self.env, self.alone, self.seconds, self.here, self.needs, self.profile = {}, False, 300, True, None, False
         while words and (words[0][0] == '@' or re.match(r'[A-Z][A-Z0-9_]*=', words[0])):
             word = words.pop(0)
             if word == '@alone':
                 self.alone = True
+            elif word == '@profile':
+                self.profile = True
+            elif word.startswith('@needs='):
+                self.needs = word[7:]
             elif word.startswith('@seconds='):
                 self.seconds = int(word[9:])
             elif word[1:] in SYSTEMS:
@@ -75,11 +81,12 @@ def missing():
     """Tests of the repository that the list does not name, and names in the list that no longer exist."""
     tests = read_list()
     listed = {w for t in tests for w in [t.words[0], *t.programs()]}
+    profile = {t.words[0] for t in tests if t.profile}
     cmake = (ROOT / 'CMakeLists.txt').read_text(encoding='utf-8')
     targets = set(re.findall(r'add_executable\((ps2\w*)', cmake)) - {'ps2run', 'ps2web'}
     scripts = {f'tests/{p.name}' for p in (ROOT / 'tests').iterdir() if p.suffix in ('.py', '.ps1')} - {'tests/suite.py'}
     here = {name for name in listed if name.endswith(('.py', '.ps1')) and not (ROOT / name).is_file()}
-    return sorted((targets | scripts) - listed), sorted(here | {n for n in listed if n.startswith('ps2')} - targets)
+    return sorted((targets | scripts) - listed), sorted(here | {n for n in listed if n.startswith('ps2')} - targets - profile)
 
 
 def powershell():
@@ -182,15 +189,28 @@ def main():
     logs = build / 'suite'
     logs.mkdir(exist_ok=True)
 
+    skipped = [t for t in tests if t.needs and not (ROOT / t.needs).exists()]
+    tests = [t for t in tests if t not in skipped]
+    for test in skipped:
+        print(f'skip          {test.text}: {test.needs} is not here')
+
     code = 0
     if not args.no_build and any(t.programs() or '{' in t.text for t in tests):
         programs = {p for t in tests for p in t.programs()}
         programs |= {'ps2runtime'} if any('{runtime}' in t.text for t in tests) else set()
         programs |= {'chdunpack'} if any('{chdunpack}' in t.text for t in tests) else set()
-        programs = sorted(programs)
+        # An SDK knows only the programs of its own CMakeLists.txt, and some only with a game. One unknown name would stop ninja before it
+        # builds anything. A test of the engine that is not there fails below; one that a profile brings along is left out.
+        ninja = cached(build, 'CMAKE_MAKE_PROGRAM') or 'ninja'
+        known = set(re.findall(r'(?m)^([^\s:]+): phony', subprocess.run([ninja, '-C', str(build), '-t', 'targets', 'all'], capture_output=True, text=True).stdout))
+        for test in [t for t in tests if (t.profile or not t.number) and not set(t.programs()) <= known]:
+            print(f'skip          {test.text}: this build has no such program')
+            skipped.append(test)
+            tests.remove(test)
+        programs = sorted(programs & known)
         started = time.monotonic()
         # -k 0: one program that does not compile must not hide the results of the others; its own test fails below
-        code = subprocess.run([cached(build, 'CMAKE_MAKE_PROGRAM') or 'ninja', '-C', str(build), '-j', str(args.jobs), '-k', '0', *programs]).returncode
+        code = subprocess.run([ninja, '-C', str(build), '-j', str(args.jobs), '-k', '0', *programs]).returncode
         print(f'suite: built {len(programs)} programs in {time.monotonic() - started:.0f} s' + ('' if code == 0 else ', with errors'), flush=True)
 
     failed, times = [], []
@@ -205,7 +225,9 @@ def main():
             print('\n'.join('     | ' + line for line in text[-40:]), flush=True)
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-        for done in concurrent.futures.as_completed([pool.submit(run, t, names, logs) for t in tests if not t.alone]):
+        # the ones with the longest limit first, so that none of them runs on by itself at the end
+        order = sorted((t for t in tests if not t.alone), key=lambda t: -t.seconds)
+        for done in concurrent.futures.as_completed([pool.submit(run, t, names, logs) for t in order]):
             report(done.result())
     for test in tests:
         if test.alone:
@@ -214,7 +236,7 @@ def main():
     print('longest: ' + ', '.join(f'{text} {seconds:.0f} s' for seconds, text in sorted(times, reverse=True)[:8]))
     for test, why in failed:
         print(f'FAILED  {test.text}: {why}')
-    print(f'suite: {len(tests)} tests, {len(failed)} failed' + ('' if code == 0 else '; the build had errors'))
+    print(f'suite: {len(tests)} tests, {len(failed)} failed, {len(skipped)} skipped' + ('' if code == 0 else '; the build had errors'))
     return 1 if failed or code else 0
 
 

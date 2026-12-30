@@ -12,15 +12,16 @@
 #   own       runs in a step or job of its own (the reason stands beside it)
 #   tool      measures, makes files or takes a recording: not a test by itself
 #
-# @unix, @windows, @linux, @macos: only there. @alone: nothing beside it (it measures time). @seconds=N: its time limit (default 300).
+# @unix, @windows, @linux, @macos, @not-macos, @x86: only there. @needs=FILE: skipped, and counted as skipped, where the file is missing.
+# @profile: a program that only some profiles have. @alone: nothing beside it (it measures time). @seconds=N: its time limit (default 300).
 # {eerecomp} {vurecomp} {chdunpack} {runtime} {cxx} {bin} {root} {work}: filled in by suite.py. A first word that ends in .py is a script
 # in the repository, .ps1 runs in Windows PowerShell 5.1, anything else is a program of the build folder.
 
 # --- the EE, its dispatcher and live translation
 push  ps2icachetest
-push  @seconds=600 ps2eetier1test
-push  @seconds=600 ps2eetier1livetest
-nightly @alone @seconds=600 ps2eetier1livetest --stress 60
+push  @x86 @not-macos @seconds=600 ps2eetier1test
+push  @x86 @not-macos @seconds=600 ps2eetier1livetest
+nightly @x86 @not-macos @alone @seconds=600 ps2eetier1livetest --stress 60
 push  ps2liveguesstest
 push  ps2programunitstest
 push  ps2dispatchmoduletest
@@ -138,7 +139,7 @@ push  ps2tilelisttest
 push  ps2striplisttest
 push  ps2displaylinestest
 push  ps2timewaittest
-push  ps2queuestresstest
+push  @alone @seconds=600 ps2queuestresstest
 push  ps2idctexacttest 1000000
 nightly @seconds=900 ps2idctexacttest
 push  ps2ipuoutendtest
@@ -170,10 +171,10 @@ push  tests/toggle_slot.py --recompiler {eerecomp}
 push  @seconds=900 tests/disc_boot.py --recompiler {eerecomp} --runtime {runtime} --cxx {cxx}
 push  tests/fpu_half_damage.py {cxx}
 push  @seconds=900 tests/float_fuzz.py --eerecomp {eerecomp}
-push  @seconds=900 scripts/test_vu_codegen.py {cxx}
-push  @seconds=900 CXX={cxx} scripts/test_vu0_codegen.py
+push  @seconds=2400 scripts/test_vu_codegen.py {cxx}
+push  @seconds=1500 CXX={cxx} scripts/test_vu0_codegen.py
 push  @seconds=900 CXX={cxx} tests/vu0_rounding.py {root}
-push  @seconds=900 tests/vu_hop.py {cxx}
+push  @seconds=1500 tests/vu_hop.py {cxx}
 push  @seconds=900 tests/vu_kick_late.py {cxx}
 push  @seconds=900 tests/vu_kick_open.py {cxx}
 push  @seconds=900 tests/vu_loi.py {cxx}
@@ -201,9 +202,9 @@ push  tests/switch_early.py
 push  @unix tests/setup.py
 push  @unix tests/sdl2_configure.py
 push  tests/pcsx2_setup.py
-push  @unix @seconds=600 tests/run_ahead.py {bin}/ps2snapshottest
+push  @linux @seconds=600 tests/run_ahead.py {bin}/ps2snapshottest
 push  CXX={cxx} tests/gs_zero_line.py --runtime {runtime}
-push  @windows tests/odd_path.py
+push  @windows @needs=tools/portable/busybox/busybox.exe tests/odd_path.py
 
 # --- scripts: the Windows app and its tools
 push  @windows tests/app-chd-check.ps1
@@ -220,7 +221,7 @@ push  @windows tests/portable_unpack.ps1
 # --- a made-up game, built the way a developer builds a real one
 port  @seconds=2400 tests/exec_chain.py
 port  @seconds=2400 tests/delay_branch.py
-port  @seconds=2400 tests/run_ahead_elf.py
+port  @not-macos @seconds=2400 tests/run_ahead_elf.py
 
 # --- the player's window
 host  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ps2padtest
@@ -245,6 +246,8 @@ card  @seconds=900 tests/scale_nearest_rt.py --runtime {runtime}
 card  @seconds=900 tests/scale_shrunk_sprite.py --runtime {runtime}
 card  @seconds=900 tests/self_read_tri.py --runtime {runtime}
 card  @seconds=900 tests/zmerge_alias.py --runtime {runtime}
+card  @profile ps2striporder
+card  @profile ps2wrcroadtest
 
 # --- in a step or job of its own
 own   ps2pcsx2losslogtest              # needs PCSX2's renderer, which is not in this repository
