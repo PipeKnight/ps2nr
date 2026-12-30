@@ -95,6 +95,7 @@ WGPUInstance g_instance = nullptr;
 WGPUAdapter g_adapter = nullptr;
 #ifdef _WIN32
 bool g_prime_startup_uploads = false;
+bool g_prime_loaded_state = false;
 #endif
 WGPUSurface g_surface = nullptr;
 WGPUTextureFormat g_surface_format = WGPUTextureFormat_Undefined;
@@ -6212,6 +6213,7 @@ static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *na
     g_vendor_id = 0;
 #ifdef _WIN32
     g_prime_startup_uploads = false;
+    g_prime_loaded_state = false;
 #endif
     WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
     if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
@@ -6220,6 +6222,7 @@ static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *na
         g_prime_startup_uploads = (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12) &&
                                   info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
                                   os::env("PS2_GPU_PRIME_UPLOAD") != "0";
+        g_prime_loaded_state = g_prime_startup_uploads && selected_dx12;
 #endif
         g_gl = info.backendType == WGPUBackendType_OpenGL || info.backendType == WGPUBackendType_OpenGLES;
         g_vendor_id = info.vendorID;
@@ -6231,8 +6234,11 @@ static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *na
                                                                              : "other";
         const bool software = info.adapterType == WGPUAdapterType_CPU;
 #ifdef _WIN32
+        // Even at 1x, a burst on a discrete GPU can leave the SDL copy ring
+        // full. Track submissions from the first frame across scale changes.
         g_limit_readback = (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12) &&
-                           info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
+                           (info.vendorID == 0x10de ||
+                            (info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU)) &&
                            os::env("PS2_GPU_LIMIT_READBACK") != "0";
 #endif
         if (software && !software_ok)
@@ -7996,6 +8002,15 @@ void write_state(const std::vector<std::uint32_t> &vram, std::uint32_t scale, co
     if (clut.size() >= kClutEntries) wgpuQueueWriteBuffer(g_queue, g_clut, static_cast<std::uint64_t>(g_clut_slot) * kClutEntries * 4, clut.data(), kClutEntries * 4);
     if (g_live) hw::pal_state(from == to && to == 1 && vram.size() == words ? vram.data() : nullptr, vram.size());
     if (g_live) hw::live_state_loaded();  // memory is the truth: the card's pictures are dropped, nothing is written back
+#ifdef _WIN32
+    // A restore at startup queues VRAM and palette writes without a draw.
+    // wait_idle() only waits for submitted work. Submit the writes here
+    // so the first guest frame does not pay for them after audio starts.
+    if (g_prime_loaded_state && g_scale == 1 && !g_submits && !clut.empty()) {
+        wgpuQueueSubmit(g_queue, 0, nullptr);
+        std::fprintf(stderr, "[gpu] Submitted initial Intel DX12 state uploads before play\n");
+    }
+#endif
     wait_idle();
 }
 
@@ -8782,15 +8797,6 @@ bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, s
     post::drain();
     g_last_src = src;
     apply_pending_scale();
-#ifdef _WIN32
-    // Large D3D12 copies can fill all three slots. Keep submitting pictures
-    // by waiting for the oldest copy only. A discrete scale change drains
-    // outstanding work before replacing the scratch buffer.
-    if (g_dx12_compiler && g_vendor_id == 0x10de) {
-        static const bool bound = os::env("PS2_GPU_LIMIT_READBACK") != "0";
-        g_limit_readback = bound && g_scale >= 3;
-    }
-#endif
 #ifdef __EMSCRIPTEN__
     wgpuInstanceProcessEvents(g_instance);
 #else
@@ -8817,13 +8823,26 @@ bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, s
             }
             if (c.busy && (!oldest || c.order < oldest->order)) oldest = &c;
         }
-        if (oldest) wgpuDevicePoll(g_device, true, &oldest->submitted);
+        if (oldest) {
+            if (static bool reported = false; !reported && !single && std::getenv("PS2_FRAME_LOG")) {
+                std::fprintf(stderr, "[gpu] SDL copy ring full; waiting for oldest submission\n");
+                reported = true;
+            }
+            wgpuDevicePoll(g_device, true, &oldest->submitted);
+        }
     }
 #endif
 #endif
     Copy *newest = nullptr;
+    // Intel DX12 at native scale alternates between zero and two mapped
+    // copies. Keep the second one for the next refresh instead of dropping
+    // it. The three-slot ring still bounds the latency under load.
+    bool ordered = false;
+#ifdef _WIN32
+    ordered = g_limit_readback && g_vendor_id == 0x8086 && g_dx12_compiler && g_scale == 1;
+#endif
     for (Copy &c : g_copies)
-        if (c.ready && (!newest || c.order > newest->order)) newest = &c;
+        if (c.ready && (!newest || (ordered ? c.order < newest->order : c.order > newest->order))) newest = &c;
     // A ready buffer guarantees a slot for this picture. Let the GPU start it
     // while the CPU reads the previous picture, without mapping any buffer twice.
     const auto draw_picture = [&]() {
