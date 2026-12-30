@@ -135,7 +135,14 @@ jobs:
         run: |
           $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/portable.ps1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($LASTEXITCODE) {
+            # BusyBox's site refuses GitHub's machines (403). It is the last tool of the list, and Git Bash has its commands here. The other
+            # tools have to be complete; what needs BusyBox itself is skipped by name (tests/suite.txt, @needs).
+            foreach ($name in 'llvm-mingw', 'cmake', 'ninja', 'python', 'mingit') {
+              if (-not (Test-Path "tools\portable\$name\.installed")) { Write-Output "::error::$name is not installed"; exit 1 }
+            }
+            Write-Output '::warning::BusyBox could not be downloaded: the tests that need it are skipped'
+          }
           choco install ccache --no-progress -y | Select-Object -Last 3
           "$pwd\tools\portable\llvm-mingw\bin", "$pwd\tools\portable\cmake\bin", "$pwd\tools\portable\ninja" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           "CCACHE_DIR=$env:USERPROFILE\.ccache" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
