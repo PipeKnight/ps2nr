@@ -8,6 +8,27 @@ This plan draws on the separate `ps2-qa` workspace. Filenames below identify can
 
 **Evidence at [3246d46](https://github.com/PipeKnight/ps2nr/tree/3246d462f69e1b67b0327c152953b7fc02d27c4d).** A local run passed 69 Python unit tests across 14 analysis modules. Synthetic rows using the public frame and picture headers also joined successfully. A separate four-player check exposed a parser limitation. These checks cover analysis tools only. The C++ fixtures, game results and hardware experiments below still need validation against ps2nr.
 
+## Continuous integration
+
+GitHub's machines run everything that needs no game. That is free for a public repository, covers three systems and leaves private machines to what only they can do: real games, real graphics cards and speed.
+
+| Step | What it adds | State |
+|---|---|---|
+| 1. Windows x64 | Build with the players' own tools, all disc-free tests, a window, Direct3D 12 through WARP, cards and files (rename, locked file, full disk, a path like `José Ł Ж`), Windows PowerShell 5.1 | Open. There is no Windows job, although most players use Windows. |
+| 2. Exported SDKs | Build and test each SDK instead of only exporting it: a few family representatives on each push, all 22 every night. Share the compiler cache. | Open |
+| 3. Faults early | AddressSanitizer and UBSan. ThreadSanitizer for the queue, sound and card threads. Warnings as errors in our own code. Short fuzz runs for the readers of saves, cards, key files, recordings and disc images. | Open |
+| 4. Pictures without a graphics card | Made-up scenes on lavapipe, WARP and Metal against recorded sums, virtual controllers, a stand-in for the sound device | Open |
+| 5. New game | The [acceptance test](new-game.md) with a made-up game on three systems | Step 1 of that test only |
+| 6. Coverage | A report of what no test reaches. No percentage as a goal, but no new shared part without a test. | Open |
+
+- **Before a push,** run only the quick checks for what changed. Documents need no compiler. Everything long runs on GitHub afterwards, and nobody waits for it. A run of 20 to 30 minutes is fine.
+- **Superseded runs** of a test branch or pull request are cancelled. Runs of `main` never are, so each commit there has its own result.
+- **Speed** on these machines supports only coarse warnings. They have few cores and change between runs. Counted instructions are steadier than times.
+- **Floating-point results** can differ slightly between systems. Compare recorded sums per system.
+- **Macs** are scarce. Their job contains what differs on a Mac.
+- **A flaky test** is repaired. Repeating it until it is green hides the fault.
+- Actions are pinned by commit and run with the least permissions. No disc, game data or generated game code goes there.
+
 ## 1. Milestone 0 — Comparable runs
 
 ### Offline checks available now

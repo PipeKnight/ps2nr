@@ -21,9 +21,9 @@ A change earns its place here if it moves that test, helps a weak computer or fi
 | 6 · Debugging tools | Faults of a new game are easier to locate: a single picture replayed, a single function compared |
 | 7 · High refresh | Smooth motion for a game whose adapter exposes its camera. Otherwise "needs a game adapter". |
 
-The first three milestones establish a reproducible baseline, share code between WRC 3 and WRC 4 while preserving their differences, and make graphics quality recover after a slowdown. Game migrations are on hold. The milestones describe planned work and acceptance tests; the baseline section describes what was observed in the source.
+The first three milestones establish a reproducible baseline, share code between WRC 3 and WRC 4 while preserving their differences, and make graphics quality recover after a slowdown. The released games move later, in [three waves](#when-the-games-move). The milestones describe planned work and acceptance tests; the baseline section describes what was observed in the source.
 
-**Jump to:** [Goal](#the-goal-everything-is-measured-by) · [Progress](#progress) · [Baseline](#2-establish-what-exists) · [Reuse policy](#3-reuse-policy) · [Architecture](#4-architecture-four-layers-and-a-narrow-family-boundary) · [Milestones](#5-implementation-sequence-and-acceptance-tests) · [Verification](#7-verification-rollback-and-eventual-adoption)
+**Jump to:** [Goal](#the-goal-everything-is-measured-by) · [Progress](#progress) · [When the games move](#when-the-games-move) · [Baseline](#2-establish-what-exists) · [Reuse policy](#3-reuse-policy) · [Architecture](#4-architecture-four-layers-and-a-narrow-family-boundary) · [Milestones](#5-implementation-sequence-and-acceptance-tests) · [Verification](#7-verification-rollback-and-eventual-adoption)
 
 **Existing work:** [Feature audit of all 22 game repositories](docs/game-feature-audit.md) · [Index of the 564 distinct game patches](docs/game-patch-index.md). Check the source, profile gaps and regression cases before implementing a shared feature.
 
@@ -33,13 +33,36 @@ The first three milestones establish a reproducible baseline, share code between
 
 | Milestone | Done in `main` | Next |
 |---|---|---|
-| 0 | Reproducible exports of all 22 profiles, offline checks of recordings, cards, frame times and cached programs, run manifests and paired comparisons | Compare pictures, chip audio and card operations. First control runs with real scenes. |
+| 0 | Reproducible exports of all 22 profiles, offline checks of recordings, cards, frame times and cached programs, run manifests and paired comparisons | [Tests on GitHub first](docs/qa-plan.md#continuous-integration): Windows, built SDKs, sanitizers, pictures without a graphics card. Then compare pictures, chip audio and card operations of real scenes. |
 | 1 | Shared by all profiles: start without a sound driver, steady speed without sound, refresh rate and controllers after a quick load, cancelled IOP timers | The large groups of identical helpers, then the [audit's list for the common base](docs/game-feature-audit.md#for-the-common-base), then the profile schema with the capability report, then WRC 3 and 4 |
 | 2 | Not started | Observe-only GPU timing |
 | 3 | Not started here. Two game projects prepare VSync, waiting pictures and window size, and the choice of the installation folder. | Take both into the common settings |
 | 4 to 7 | Not started | |
 
+**Order of work.** Tests on GitHub, then Milestone 1. Settings, sound and saves of Milestone 3 come next, before the larger part of Milestone 2, because the pilot games need them.
+
 Five settings come before the rest of Milestone 3, because players asked for them: the installation folder, 16:9 without black bars, VSync with less input lag, resolution and picture rate. The last four belong in F1 and in `keys.ini`. The folder is chosen at the first start.
+
+## When the games move
+
+| Wave | Games | Begins when |
+|---|---|---|
+| 1 · Trial | WRC (2001) and WRC II Extreme. They are unreleased, so no player can be hurt. | Milestone 1 is done |
+| 2 · Pilot | WRC 3 and WRC 4 | Wave 1 has worked, and the parts of Milestone 3 that players notice are done: settings in F1 and `keys.ini`, sound and saves |
+| 3 · The others | By families: Tokyo Xtreme Racer with Kaido, then TOCA, then the rest | The pilot has been out for one to two weeks without serious complaints |
+
+Milestones 4 to 7 are not waited for. Games get them later as ordinary updates. Until its wave begins, no game repository is changed for the move.
+
+**Every game has to meet these conditions:**
+
+1. Every fix of its old version is in ps2nr.
+2. The same recorded input gives the same pictures, sound and course of the race, or the difference is explained.
+3. It is not slower on a weak computer.
+4. Saves and settings survive the update from the last published version.
+5. The whole CI is green on the exact commit that the game takes.
+6. The way back to the old version works.
+
+From the start of the pilot, the old engine only gets important fixes.
 
 ## 1. What to carry forward from Re-Amped
 
@@ -138,7 +161,8 @@ The declaration requests a provider. It cannot certify that a camera, RPM value 
 4. Run each baseline against itself first. Capture raw frame hashes, chip PCM, sample counts, guest cycles, card reads/writes and contents, and selected memory checkpoints. Keep stretched device audio separate. For threaded runs log the input consumed by the guest and presentation sequence numbers.
 5. Measure performance separately on the same machine and power state. Report median and p95/p99 frame times, missed deadlines, GPU busy time, CPU time, queue depth, audio underruns, peak memory and first-playable time. Record at least three comparable warm runs and the variance.
 6. **[QA infrastructure](docs/qa-plan.md#1-milestone-0--comparable-runs).** Extend `scripts/hitches.py` and `scripts/replay.py` with shared offline readers for frame, picture, audio, input and compiler records. Reject mismatched runs, truncated input and unconfirmed options. Report the first divergent pad sample, checkpoint or card write, and check VU interpreter use during warm play.
-7. Separate normal-speed measurements, diagnostic traces and image capture. Hitch logging can disable asynchronous GPU submission. Log the actual submission mode and retain nearby pictures when matching window and emulation threads.
+7. **[Continuous integration](docs/qa-plan.md#continuous-integration).** Run on GitHub whatever needs no game: Windows, Linux and macOS, the exported SDKs, sanitizers, fuzzing and pictures drawn without a graphics card. Real games and speed measurements stay on private machines.
+8. Separate normal-speed measurements, diagnostic traces and image capture. Hitch logging can disable asynchronous GPU submission. Log the actual submission mode and retain nearby pictures when matching window and emulation threads.
 
 **Exit:** All profiles resolve or have a recorded blocker. Identical control runs are reproducible before they are used for pass/fail comparisons. A known mismatch stays visible. A change to timing, visuals or audio requires a documented expectation and a separate control.
 
@@ -239,12 +263,12 @@ Online multiplayer, cloud saves, platform-specific achievements, HDR, commercial
 ## 7. Verification, rollback and eventual adoption
 
 1. **Every change:** keep licensing, refactoring, behavioral changes and performance changes independently reversible. A profile change should show a resolved before/after diff. A shared change should list all affected profiles.
-2. **Public CI:** run synthetic tests, profile validation, deterministic exports, package inspection and negative tests with no disc data. Cover Windows x64, Linux x64 and macOS arm64; preserve supported web builds. Report queued or unassigned workers separately from test failures.
+2. **Public CI:** run synthetic tests, profile validation, deterministic exports, package inspection and negative tests with no disc data. Cover Windows x64, Linux x64 and macOS arm64; preserve supported web builds. Report queued or unassigned workers separately from test failures. The [rules for a red `main` and for commits that a game may take](CONTRIBUTING.md) are in CONTRIBUTING.
 3. **Private QA:** use licensed local inputs, fixed RTC, isolated state and card copies. Never publish raw state, translated source, captures, signing material or player logs.
 4. **Controls:** compare release against itself, candidate against itself, then release against candidate. Windowed synchronous tests need `PS2_ONE_THREAD=1`; `PS2_THREADS=0` alone does not force that path. Test production threading separately. Diagnose the first divergent input, guest event, draw or PCM sample before changing tolerances.
 5. **Compatibility cases:** include fractional NTSC timing and HUD integrity in Auto Modellista, old PAL saves and tutorial entry in TOCA, controller continuity in Bomberman, analog pressure in Enthusia, and device shutdown in R: Racing. Recheck cold setup, warm reuse, missing audio, failed video, damaged saves and cache rollback.
 6. **Hardware evidence:** record adapter, driver, OS, refresh mode and actual renderer. Test NVIDIA, AMD, Intel and Apple hardware where available. Software rendering validates logic but cannot certify hardware timings, VRR, physical haptics or thermal behavior. Validate Android lifecycle, sustained performance and temperature separately if that target is reopened.
-7. **Only after migration is explicitly resumed:** inventory the then-current game heads and packaging methods again. Export candidate SDKs, run nonpublishing builds, inspect every package, compare same-input play, then update each passing game's exact revision and SHA-256 separately. A failure leaves its existing pin intact. Keep the previous compatible SDK and configuration rollback path.
+7. **When a [wave](#when-the-games-move) begins:** inventory the then-current game heads and packaging methods again. Export candidate SDKs, run nonpublishing builds, inspect every package, compare same-input play, then update each passing game's exact revision and SHA-256 separately. A failure leaves its existing pin intact. Keep the previous compatible SDK and configuration rollback path.
 
 ### First deliverables
 
