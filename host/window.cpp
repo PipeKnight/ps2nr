@@ -3,6 +3,7 @@
 #include "stick_map.hpp"
 
 #include "ps2/system.hpp"
+#include "ps2/vu_live.hpp"
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -3071,6 +3072,17 @@ void watchdog() {
 }  // namespace
 #endif
 
+// The threaded loop calls _Exit instead of returning to main. Finish
+// bounded QA/setup compilations on both paths after stopping the audio.
+static int finish_window_run(int result) {
+    if (result == 0 && ps2::g_options.max_frames &&
+        ps2::os::env("PS2_VU_LIVE_DRAIN") == "1" && !ps2::vu::live::drain()) {
+        std::fprintf(stderr, "[vu-live] window run did not finish compiling the queued programs\n");
+        return 1;
+    }
+    return result;
+}
+
 int run_window(const std::function<int()> &emulate) {
 #ifdef _WIN32
     // The graphics start compiles the shaders: about 4 s with DXC on the test laptop (7 s without an answer from the window), 37 s with FXC
@@ -3117,7 +3129,7 @@ int run_window(const std::function<int()> &emulate) {
 #ifdef __APPLE__
         destroy_metal_view();
 #endif
-        return result;
+        return finish_window_run(result);
     }
     ps2::g_options.on_vblank = [] {
         ra::tick();
@@ -3198,6 +3210,7 @@ int run_window(const std::function<int()> &emulate) {
     wheel_force::stop();
     wheel::close();
     if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
+    result = finish_window_run(result);
     if (ps2::g_options.on_exit) ps2::g_options.on_exit();  // the host's log copy hands over the last lines before the process ends
     std::fflush(nullptr);
     std::_Exit(result);

@@ -6,6 +6,9 @@ by itself and would hide the fault.
 
 The same program then gets quick saves and state files of other versions: each must be refused with a message that says what is wrong, and
 the game goes on.
+
+It also runs in a window without a screen: with PS2_VU_LIVE_DRAIN=1 a run with a frame limit fails when the live compiler could not do its
+work, whether the game runs on the window's thread or on its own.
 """
 import os
 from pathlib import Path
@@ -68,6 +71,19 @@ def other_versions(runner, program, folder):
             raise RuntimeError(f'expected "{words}":\n{run.stderr[-3000:]}')
 
 
+def window_runs(runner, program, folder):
+    folder.mkdir()
+    for thread in {}, {'PS2_ONE_THREAD': '1'}:
+        for drain, live, fails in ('1', '0', True), ('0', '0', False), ('1', '1', False):
+            env = dict(os.environ, PS2_GS='cpu', PS2_EE_LIVE='0', PS2_VU_LIVE=live, PS2_VU_LIVE_DRAIN=drain, SDL_AUDIODRIVER='dummy',
+                       SDL_VIDEODRIVER='dummy', **thread)
+            run = subprocess.run([runner, program, '--window', '--no-record', '--frames', '10', '--quick-dir', folder], env=env, capture_output=True,
+                                 text=True, errors='replace', timeout=120)
+            told = '[vu-live] window run did not finish compiling the queued programs' in run.stderr
+            if '[window] ' not in run.stderr or bool(run.returncode) != fails or told != fails:
+                raise RuntimeError(f'{thread} drain {drain}, live compiler {live}: ended with {run.returncode}\n{run.stderr[-3000:]}')
+
+
 def main():
     name = 'quick-load-pads-test'
     work = ROOT / 'build' / name
@@ -88,6 +104,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix='quick-load-versions-') as temp:
         other_versions(runner, program, Path(temp) / 'states')
     print('Saves of other versions are refused with the reason.')
+    with tempfile.TemporaryDirectory(prefix='quick-load-window-') as temp:
+        window_runs(runner, program, Path(temp) / 'window')
+    print('A window run says when the live compiler could not finish.')
 
 
 if __name__ == '__main__':
