@@ -66,6 +66,10 @@ inline std::vector<Case> cases() {
                  1u << 8 | 1u << 9});
     c.push_back({"a store 9 pairs after the kick, to the last quadword: the GIF gets there only after 18 cycles", {p(xgkick(1)), nop, nop, nop, nop, nop, nop, nop, nop, p(sq(1, 9, 1)), end, nop}, 1u << 9});
     c.push_back({"a store 9 pairs after the kick, to quadword 2: the GIF has read it", {p(xgkick(1)), nop, nop, nop, nop, nop, nop, nop, nop, p(sq(1, 2, 1)), end, nop}, 0});
+    // the front of the packet, which the GIF reaches first: the first quadword behind the tag
+    c.push_back({"a store right after the kick, to the first vertex: in the packet", {p(xgkick(1)), p(sq(1, 1, 1)), end, nop}, 1u << 1});
+    c.push_back({"the same 2 pairs after the kick: just in time", {p(xgkick(1)), nop, p(sq(1, 1, 1)), end, nop}, 1u << 1});
+    c.push_back({"the same 4 pairs after the kick: the GIF has read it", {p(xgkick(1)), nop, nop, nop, p(sq(1, 1, 1)), end, nop}, 0});
     c.push_back({"the kick in the program's last pair", {end, p(xgkick(1)), p(sq(1, 9, 1))}, 0});
     return c;
 }
