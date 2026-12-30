@@ -1590,6 +1590,11 @@ void run_vu_thread() {
     }
 }
 void post_present() { gs::post_present(); }
+void set_picture_queue(int waiting) {
+    const auto now = static_cast<std::uint32_t>(std::clamp(waiting, 0, 2));
+    if (gs::picture_queue().exchange(now) != now) std::fprintf(stderr, "[gs] pictures that may wait to be drawn: %u from now on\n", now);
+}
+int picture_queue() { return static_cast<int>(gs::picture_queue().load()); }
 std::uint32_t picture_frame() { return gs::present_frame(); }
 
 Rendered render_pending(bool surface, const std::function<void(const std::uint32_t *, std::uint32_t, std::uint32_t)> &copy,

@@ -110,10 +110,10 @@ constexpr const char *kFont[95] = {
 constexpr int kEntries = 17;
 constexpr Command kCommands[kEntries] = {Command::resume,      Command::save,     Command::load,       Command::look,       Command::renderer,
                                          Command::scale,       Command::tex_pack, Command::sharp_2d, Command::deinterlace, Command::bilinear,   Command::overscan,
-                                         Command::widescreen,  Command::fullscreen, Command::sound,   Command::keys,       Command::change_keys,
+                                         Command::widescreen,  Command::display_page, Command::sound,   Command::keys,       Command::change_keys,
                                          Command::quit};
 // the program's key for the same thing, shown dim at the right end of the entry
-constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "F11", "", "", "", ""};
+constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", ""};
 constexpr int kTableRows = 10, kTableRowsMin = 6;  // lines of the binding table shown at once (fewer in a low window); the table scrolls
 constexpr int kMainPageChars = 48, kKeysPageChars = 64;
 constexpr int kRoomForRows = 19;  // the main page's letters are chosen as if it had this many rows, so they stay the same with 14 or 19
@@ -245,7 +245,7 @@ std::string entry_text(int i, const Values &v, bool quit_armed, bool usable) {
     case Command::widescreen:
         if (v.widescreen_built) return "Widescreen: 16:9 (built into this game)";
         return std::string("Widescreen:  < ") + (v.widescreen ? "16:9" : "4:3") + " >";
-    case Command::fullscreen: return std::string("Full screen: ") + (v.fullscreen ? "on" : "off");
+    case Command::display_page: return "Display settings";
     case Command::sound: return v.mute ? "Sound: muted" : "Sound: volume " + std::to_string(v.volume) + "%";
     case Command::keys: return "Show keys";
     case Command::change_keys: return "Change keys";
@@ -366,7 +366,15 @@ void Menu::fit() {
     top_ = std::clamp(top_, 0, std::max(0, t - shown));
 }
 
+// --- the page "Display settings": one line per setting, "Back", and below them what the highlighted one does ---
+constexpr Command kDisplayRows[] = {Command::fullscreen, Command::window_size, Command::vsync, Command::less_lag, Command::show_speed};
+constexpr int kDisplayRowCount = 5;
+
 bool Menu::back() {
+    if (display_page_) {
+        display_page_ = false;
+        return true;
+    }
     if (page_ == Page::main) return false;
     if (defaults_popup_) {
         defaults_popup_cancel();
@@ -381,6 +389,7 @@ bool Menu::back() {
 
 void Menu::open() {
     open_ = true;
+    display_page_ = false;
     quit_armed_ = false;
     page_ = Page::main;
     stop_capture();
@@ -391,6 +400,10 @@ void Menu::open() {
 }
 
 void Menu::move(int delta) {
+    if (display_page_) {
+        display_row_ = (display_row_ + delta % (kDisplayRowCount + 1) + kDisplayRowCount + 1) % (kDisplayRowCount + 1);
+        return;
+    }
     if (defaults_popup_) {
         defaults_popup_choice_ = (defaults_popup_choice_ + (delta != 0 ? 1 : 0)) % 2;
         return;
@@ -404,6 +417,11 @@ void Menu::move(int delta) {
 }
 
 Command Menu::choose() {
+    if (display_page_) {
+        if (display_row_ < kDisplayRowCount) return kDisplayRows[display_row_];
+        back();
+        return Command::none;
+    }
     if (page_ == Page::keys) {
         if (defaults_popup_) {
             const bool yes = defaults_popup_choice_ == 0;
@@ -429,6 +447,12 @@ Command Menu::choose() {
         return Command::none;
     }
     const Command c = kCommands[selected_];
+    if (c == Command::display_page) {
+        quit_armed_ = false;
+        display_page_ = true;
+        display_row_ = 0;
+        return c;
+    }
     if (c == Command::change_keys || c == Command::sound) {
         main_selected_ = selected_;
         page_ = c == Command::sound ? Page::sound : Page::keys;
@@ -445,6 +469,7 @@ Command Menu::choose() {
 }
 
 Command Menu::side(int delta) {
+    if (display_page_) return display_row_ < kDisplayRowCount ? kDisplayRows[display_row_] : Command::none;
     if (page_ == Page::keys) {
         if (defaults_popup_) {
             if (delta != 0) defaults_popup_choice_ = (defaults_popup_choice_ + 1) % 2;
@@ -468,6 +493,11 @@ Command Menu::side(int delta) {
 }
 
 bool Menu::select_at(int x, int y) {
+    if (display_page_) {
+        if (entry_h_ <= 0 || x < entry_x_ || x >= entry_x_ + entry_w_ || y < entry_y_ || y >= entry_y_ + (kDisplayRowCount + 1) * entry_h_) return false;
+        display_row_ = (y - entry_y_) / entry_h_;
+        return true;
+    }
     if (page_ == Page::keys) {
         if (defaults_popup_) {
             const int hit = defaults_popup_hit(x, y);
@@ -781,7 +811,53 @@ void Menu::draw_sound(int window_width, int window_height, const Values &values,
     c.text(text_x, y, s, kHint, kDim);
 }
 
+void Menu::draw_display(int window_width, int window_height, const Values &values, Picture &out) {
+    const display_settings::Shown &d = values.display;
+    const std::string rows[kDisplayRowCount + 1] = {std::string("Full screen:  < ") + (values.fullscreen ? "on" : "off") + " >", display_settings::window_line(d), display_settings::vsync_line(d),
+                                                    display_settings::lag_line(d), display_settings::speed_line(d), "Back"};
+    const char *const helps[kDisplayRowCount + 1] = {"The key F11 does the same.", display_settings::window_help(d), display_settings::vsync_help(d), display_settings::lag_help(d),
+                                                     display_settings::speed_help(), ""};
+    const int pad = 8, bar_pad = 5, bar_h = 14, count = kDisplayRowCount + 1;
+    const int units_w = 2 * pad + 2 * bar_pad + display_settings::kPageChars * 6, units_h = pad + 14 + 6 + count * bar_h + 5 + 6 + 11 + 8 + pad;
+    int s = std::clamp(std::min(window_height * 4 / 5 / units_h, window_width * 23 / 25 / units_w), 1, 6);
+    if (s == 1 && 2 * units_w <= window_width && 2 * units_h <= window_height) s = 2;  // 1x is hard to read: rather a full window
+    out.width = units_w * s;
+    out.height = units_h * s;
+    out.x = std::max(0, (window_width - out.width) / 2);
+    out.y = std::max(0, (window_height - out.height) / 2);
+    out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, kPanel);
+    Canvas c{out};
+    const int frame = std::max(1, s / 2), left = pad * s, inside = out.width - 2 * pad * s, text_x = (pad + bar_pad) * s;
+    c.fill(0, 0, out.width, frame, kFrame);
+    c.fill(0, out.height - frame, out.width, frame, kFrame);
+    c.fill(0, 0, frame, out.height, kFrame);
+    c.fill(out.width - frame, 0, frame, out.height, kFrame);
+    int y = pad * s;
+    c.text(text_x, y, s, "Display settings - the game waits", kTitle);
+    y += 14 * s;
+    c.fill(left, y, inside, frame, kFrame);
+    y += 6 * s;
+    entry_x_ = out.x + left;
+    entry_y_ = out.y + y;
+    entry_w_ = inside;
+    entry_h_ = bar_h * s;
+    for (int i = 0; i < count; ++i, y += bar_h * s) {
+        const bool lit = i == display_row_;
+        if (lit) c.fill(left, y, inside, bar_h * s, kBar);
+        c.text(text_x, y + 3 * s, s, rows[i], lit ? kBarText : kText);
+    }
+    y += 5 * s;
+    c.fill(left, y, inside, frame, kFrame);
+    y += 6 * s;
+    c.text(text_x, y, s, helps[display_row_], kTitle);
+    c.text(text_x, y + 11 * s, s, "Left / right: change     Esc / Circle: back", kDim);
+}
+
 void Menu::draw(int window_width, int window_height, const Values &values, Picture &out) {
+    if (display_page_) {
+        draw_display(window_width, window_height, values, out);
+        return;
+    }
     if (page_ == Page::sound) {
         draw_sound(window_width, window_height, values, out);
         return;
@@ -867,6 +943,12 @@ void Menu::draw_note(int window_width, int window_height, const std::string &tex
     c.fill(out.width - frame, 0, frame, out.height, kFrame);
     for (std::size_t i = 0; i < rows.size(); ++i)
         c.text((out.width - static_cast<int>(rows[i].size()) * 6 * s) / 2, (pad + static_cast<int>(i) * row) * s, s, rows[i], kTitle);
+}
+
+void Menu::draw_speed(int window_width, int window_height, const std::string &text, Picture &out) {
+    draw_note(window_width, window_height, text, out);
+    out.x = std::max(0, window_width - out.width - window_height / 60);
+    out.y = std::max(0, window_height / 60);
 }
 
 }  // namespace quickmenu

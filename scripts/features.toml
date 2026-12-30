@@ -90,12 +90,26 @@ untested = "only tried by hand"
 [[feature]]
 id = "display.window-size"
 name = "Window size in F1"
-missing = "the engine has no such setting yet"
+found = ["host/quickmenu.cpp", "Command::window_size"]
+test = "ps2displaysettingstest"
 
 [[feature]]
 id = "display.sync"
-name = "VSync and waiting pictures in F1"
-missing = "only PS2_PRESENT_MODE and PS2_FRAME_LATENCY, not in F1"
+name = "VSync in F1, changed while the game runs"
+found = ["host/quickmenu.cpp", "Command::vsync"]
+test = "ps2displaysettingstest"
+
+[[feature]]
+id = "display.waiting"
+name = "Less input lag in F1: no picture waits to be drawn"
+found = ["host/quickmenu.cpp", "Command::less_lag"]
+test = "ps2displaysettingstest"
+
+[[feature]]
+id = "display.speed"
+name = "Pictures a second on the screen, switched in F1"
+found = ["host/quickmenu.cpp", "Command::show_speed"]
+test = "ps2displaysettingstest"
 
 [[feature]]
 id = "display.wide"

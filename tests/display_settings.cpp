@@ -1,0 +1,65 @@
+// VSync, less input lag, the speed display and the window size: values, what counts first, and the lines of the quick menu (host/display_settings.hpp). No window, no game data.
+#include "../host/display_settings.hpp"
+
+#include <cstdio>
+
+using namespace display_settings;
+
+int failed = 0;
+void check(bool ok, const char *what) {
+    if (!ok) ++failed, std::printf("FAILED %s\n", what);
+}
+
+int main() {
+    const auto hd = offered({1920, 1040}, false), wide = offered({1920, 1040}, true), tiny = offered({400, 300}, false), uhd = offered({3840, 2100}, true);
+    check(hd.front() == Size{640, 480} && hd.back() == Size{1280, 960}, "4:3 on a full HD screen: 640x480 to 1280x960");
+    check(wide.back() == Size{1706, 960} || wide.back() == Size{1708, 960}, "16:9 on a full HD screen ends at 960 lines");
+    check(uhd.back().h == 1800, "a 4K screen with a task bar");
+    check(tiny.size() == 1 && tiny[0] == Size{640, 480}, "a tiny screen still has one size");
+    for (const auto &list : {hd, wide, uhd})
+        for (const Size &s : list) check(s.w % 2 == 0 && s.w <= 3840 && s.h <= 2100, "even widths that fit");
+    check(next(hd, {640, 480}, 1) == Size{800, 600} && next(hd, {800, 600}, -1) == Size{640, 480}, "one step up and down");
+    check(next(hd, {1280, 960}, 1) == Size{640, 480} && next(hd, {640, 480}, -1) == Size{1280, 960}, "round at the ends");
+    check(next(hd, {1000, 700}, 1) == Size{960, 720} && next(hd, {1000, 700}, -1) == Size{800, 600}, "on from a size pulled by hand");
+    Size s{1, 1};
+    check(parse("1280x960", s) && s == Size{1280, 960} && text(s) == "1280x960", "reads and writes a size");
+    for (const char *bad : {"", "big", "1280", "1280x", "100x100", "9000x960", "1280x960p", "-640x480"}) check(!parse(bad, s) && s == Size{1280, 960}, bad);
+
+    Values v;
+    std::string problem;
+    check(!read("look", "sharp", v, problem) && problem.empty(), "leaves other lines alone");
+    check(present_mode("", v).empty() && present_mode("fifo", v) == "fifo", "without a line the program chooses, a word from outside is handed on");
+    check(read("vsync", "off", v, problem) && v.vsync == 0 && tears(present_mode("", v)) && present_mode("mailbox", v) == "mailbox", "off, and what comes from outside counts first");
+    check(read("vsync", "on", v, problem) && present_mode("", v) == "vsync" && !tears("vsync"), "on is the program's own mode that does not tear");
+    check(read("showspeed", "1", v, problem) && v.show_speed && read("windowsize", "800x600", v, problem) && v.window == Size{800, 600} && problem.empty(), "speed and size");
+    check(!v.less_lag && picture_queue(v.less_lag) == 2 && read("lesslag", "on", v, problem) && v.less_lag && picture_queue(true) == 0 && problem.empty(), "less lag: off at first, then no picture waits");
+    for (const char *name : {"vsync", "lesslag", "showspeed", "windowsize"}) {
+        problem.clear();
+        check(read(name, "maybe", v, problem) && !problem.empty() && v.vsync == 1 && v.less_lag && v.show_speed && v.window == Size{800, 600}, "an unknown value changes nothing and is reported");
+    }
+    Values autos = v;
+    check(read("vsync", "auto", autos, problem) && read("windowsize", "auto", autos, problem) && autos.vsync == -1 && autos.window == Size{}, "auto is the same as no line");
+    const Size own{960, 720}, screen{1920, 1040};
+    check(window_at_start("", Values{}, screen, own) == own && window_at_start("", v, screen, own) == Size{800, 600}, "the size at the start: own, keys.ini");
+    check(window_at_start("1280x960", v, screen, own) == Size{1280, 960} && window_at_start("huge", v, screen, own) == own, "the size at the start: from outside");
+    v.window = {3840, 2160};
+    check(window_at_start("", v, screen, own) == own && window_at_start("", v, {}, own) == v.window, "a saved size larger than the screen");
+    Shown s2;
+    s2.window = own;
+    check(vsync_line(s2) == "VSync:  < on >" && lag_line(s2) == "Less input lag:  < off >" && speed_line(s2) == "Show speed:  < off >" && window_line(s2) == "Window size:  < 960x720 >", "lines that can be changed");
+    check(std::string(lag_help(s2)) == "Less input lag; can cost speed on slow PCs.", "the price of less lag is beside it");
+    s2.vsync_state = vsync_state(false, true, false);
+    s2.window_state = State::unavailable;
+    check(vsync_line(s2) == "VSync: on" && window_line(s2) == "Window size: 960x720" && std::string(vsync_help(s2)) == "This system offers nothing else.", "lines that cannot, with the reason");
+    s2.vsync_state = vsync_state(true, false, true);
+    s2.vsync = false;
+    s2.window_state = s2.lag_state = State::locked;
+    check(vsync_line(s2) == "VSync: off" && lag_line(s2) == "Less input lag: off" && std::string(lag_help(s2)) == "Set at the start, outside this menu.", "locked lines");
+    for (const State state : {State::live, State::locked, State::unavailable}) {
+        s2.vsync_state = s2.lag_state = s2.window_state = state;
+        for (const std::string &l : {vsync_line(s2), lag_line(s2), speed_line(s2), window_line(s2), std::string(vsync_help(s2)), std::string(lag_help(s2)), std::string(speed_help()), std::string(window_help(s2))})
+            check(static_cast<int>(l.size()) <= kPageChars, "a line fits on the page");
+    }
+    std::printf(failed ? "%d checks FAILED\n" : "display settings: all checks passed\n", failed);
+    return failed != 0;
+}

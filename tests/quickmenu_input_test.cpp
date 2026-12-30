@@ -39,7 +39,7 @@ quickmenu::Menu open_keys_page(int mode) {
     m.open();
     m.set_key_rows(4);
     m.set_input_mode(mode);
-    for (int i = 0; i < 20 && !m.on_keys_page(); ++i) {
+    for (int i = 0; i < 40 && !m.on_keys_page(); ++i) {
         m.move(1);
         if (m.choose() == quickmenu::Command::change_keys) break;
     }
@@ -208,7 +208,7 @@ quickmenu::Menu open_page(quickmenu::Command page, bool classic, bool pack, int 
     m.set_picture_entries(classic);
     m.set_key_rows(26);
     m.set_input_mode(mode);
-    for (int i = 0; page != quickmenu::Command::none && i < 20; ++i, m.move(1)) {
+    for (int i = 0; page != quickmenu::Command::none && i < 40; ++i, m.move(1)) {
         quickmenu::Menu probe = m;
         if (probe.choose() == page) return probe;
     }
@@ -247,6 +247,30 @@ void check_page(quickmenu::Menu m, const Window &win, int least, const quickmenu
     check(rows >= 6 && rows < 60, (at + ": all rows").c_str());
 }
 
+// The page "Display settings": every row once and changed to the side, round at the ends, Back and Escape to the row it came from
+void test_display_page() {
+    using quickmenu::Command;
+    const Command want[] = {Command::fullscreen, Command::window_size, Command::vsync, Command::less_lag, Command::show_speed};
+    for (const bool classic : {true, false}) {
+        quickmenu::Menu m = open_page(Command::display_page, classic, false, 0);
+        check(m.on_display_page(), "the page opens");
+        for (const Command c : want) {
+            check(m.side(1) == c && m.side(-1) == c && m.choose() == c && m.on_display_page(), "a row of the page can be changed");
+            m.move(1);
+        }
+        check(m.side() == Command::none, "Back has nothing to change");
+        m.move(1);
+        check(m.side() == want[0], "round at the end");
+        m.move(-1);
+        check(m.choose() == Command::none && !m.on_display_page() && m.is_open(), "Back leaves the page");
+        check(m.choose() == Command::display_page && m.back() && !m.on_display_page() && !m.back(), "Escape leaves the page, then the menu");
+        m.choose();
+        m.close();
+        m.open();
+        check(!m.on_display_page() && m.choose() == Command::resume, "the menu opens on its main page again");
+    }
+}
+
 void test_sizes() {
     using quickmenu::Command;
     for (const Window &win : kWindows) {
@@ -258,6 +282,7 @@ void test_sizes() {
         check_page(open_page(Command::change_keys, true, true, 0), win, win.keys, v, "keys, keyboard");
         check_page(open_page(Command::change_keys, true, true, 1), win, win.keys, pcsx2, "keys, controller");
         check_page(open_page(Command::sound, true, true, 0), win, win.sound, v, "sound");
+        check_page(open_page(Command::display_page, true, true, 0), win, win.sound, v, "display");
         quickmenu::Picture a, b;
         open_page(Command::none, true, true, 0).draw(win.w, win.h, v, a);
         open_page(Command::none, false, false, 0).draw(win.w, win.h, pcsx2, b);
@@ -311,6 +336,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     test_sizes();
+    test_display_page();
     test_quickmenu_modes_and_capture();
     test_defaults_popup();
     test_km_controller_isolation();

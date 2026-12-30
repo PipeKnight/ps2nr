@@ -223,6 +223,10 @@ bool g_sharp_locked = false;
 // A short note drawn over the picture for a moment after the menu is closed ("Saved", "Loaded"): the menu asked for a quick save or load
 bool g_note_wanted = false;  // a save or load was asked by the menu: the next message about it is shown over the picture
 std::string g_note_text;  // not empty while the note is up
+std::string g_speed_text;  // the pictures a second of the last second (Show speed)
+bool g_vsync_locked = false, g_lag_locked = false, g_size_locked = false;  // set from outside: PS2_PRESENT_MODE, PS2_PICTURE_QUEUE, PS2_WINDOW_SIZE
+int g_menu_retries = 0;  // the first picture of a new swap chain can fail: ask again
+bool set_vsync(bool on);
 Uint32 g_note_until = 0;
 slowhint::Watch g_slow_watch;  // the classic renderer is too slow for the resolution (show_speed looks once a second, the window's thread)
 std::string g_slow_text;       // its line, waiting for show_notice
@@ -737,6 +741,8 @@ void load_keys() {
     ps2::set_deinterlace_mode(config.deinterlace);
     if (!g_look_forced && config.look >= 0) g_look = config.look;
     g_keys.look = g_look;
+    if ((g_gpu_present || g_renderer) && !g_vsync_locked && g_keys.display.vsync >= 0) set_vsync(g_keys.display.vsync == 1);  // the file was changed while the game runs
+    if (!g_lag_locked) ps2::set_picture_queue(display_settings::picture_queue(g_keys.display.less_lag));
     apply_video_options();
     remember_keys_time();
     std::fprintf(stderr, "[keys] %s: %s%zu problem%s; mouse stick %s\n", g_keys_path.c_str(), have ? "read, " : "defaults, ", problems.size(),
@@ -1204,10 +1210,89 @@ void show_panel(const quickmenu::Picture *p) {
 #endif
 }
 
+// --- VSync, less input lag, the speed display and the window size (display_settings.hpp) ---
+
+int g_sdl_vsync = -1;  // -1: not asked yet
+
+bool vsync_now() {
+#ifdef PS2_GPU
+    if (g_gpu_present) return ps2::gs::gpu::vsync_on();
+#endif
+    if (SDL_RendererInfo info{}; g_sdl_vsync < 0 && g_renderer && SDL_GetRendererInfo(g_renderer, &info) == 0) g_sdl_vsync = (info.flags & SDL_RENDERER_PRESENTVSYNC) != 0;
+    return g_sdl_vsync > 0;
+}
+
+bool vsync_off_offered() {
+    if (ps2::gs::backend()) return false;
+#ifdef PS2_GPU
+    if (g_gpu_present) return ps2::gs::gpu::vsync_off_offered();
+#endif
+    return SDL_VERSION_ATLEAST(2, 0, 18) && g_renderer;
+}
+
+// At once, in both ways of showing a picture. False when this system does not offer it.
+bool set_vsync(bool on) {
+    if (ps2::gs::backend()) return false;  // it presents by itself
+    if (vsync_now() == on) return true;
+#ifdef PS2_GPU
+    if (g_gpu_present) {
+        g_menu_retries = 3;
+        return ps2::gs::gpu::set_vsync(on);
+    }
+#endif
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    if (g_renderer && SDL_RenderSetVSync(g_renderer, on ? 1 : 0) == 0) {
+        g_sdl_vsync = on;
+        std::fprintf(stderr, "[window] SDL vsync %s from now on\n", on ? "on" : "off");
+        return true;
+    }
+#endif
+    return false;
+}
+
+void save_display(const char *key, const char *name, const std::string &value) {
+    rewrite_keys_file([&](const std::string &text) { return keymap::with_setting(text, key, name, value); }, name);
+    std::fprintf(stderr, "[menu] %s = %s\n", name, value.c_str());
+}
+
+display_settings::Shown display_shown() {
+    display_settings::Shown s;
+    s.vsync = vsync_now();
+    s.vsync_state = display_settings::vsync_state(g_vsync_locked, s.vsync, vsync_off_offered());
+    s.show_speed = g_keys.display.show_speed;
+    s.less_lag = ps2::picture_queue() < display_settings::kUsualQueue;
+    s.lag_state = g_lag_locked ? display_settings::State::locked : display_settings::State::live;
+    SDL_GetWindowSize(g_window, &s.window.w, &s.window.h);
+    s.window_state = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) ? display_settings::State::unavailable : g_size_locked ? display_settings::State::locked : display_settings::State::live;
+    return s;
+}
+
+// The next size that the menu offers, at once: the window keeps its middle and stays inside the screen.
+void step_window_size(int step) {
+    if (display_shown().window_state != display_settings::State::live) return;
+    if (SDL_GetWindowFlags(g_window) & SDL_WINDOW_MAXIMIZED) SDL_RestoreWindow(g_window);
+    SDL_Rect screen{};
+    if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(g_window), &screen) != 0) return;
+    int top = 0, left = 0, bottom = 0, right = 0, x = 0, y = 0;
+    display_settings::Size now;
+    SDL_GetWindowBordersSize(g_window, &top, &left, &bottom, &right);  // all 0 where the system does not say
+    SDL_GetWindowSize(g_window, &now.w, &now.h);
+    SDL_GetWindowPosition(g_window, &x, &y);
+    const display_settings::Size room{screen.w - left - right, screen.h - top - bottom};
+    const auto size = display_settings::next(display_settings::offered(room, ps2::g_options.widescreen), now, step);
+    SDL_SetWindowSize(g_window, size.w, size.h);
+    const auto inside = [](int at, int low, int high) { return std::max(low, std::min(at, high)); };
+    SDL_SetWindowPosition(g_window, inside(x + (now.w - size.w) / 2, screen.x + left, screen.x + screen.w - right - size.w),
+                          inside(y + (now.h - size.h) / 2, screen.y + top, screen.y + screen.h - bottom - size.h));
+    g_keys.display.window = size;
+    save_display("windowsize", "window_size", display_settings::text(size));
+}
+
 // Makes the panel (the menu, or the note after it) for the window's size and hands it to the one who draws (or takes it away).
 void menu_paint(bool show_again = true) {
     if (show_again) g_menu_redraw = true;
-    g_overlay_on = g_menu.is_open() || !g_note_text.empty();
+    const bool speed = g_keys.display.show_speed && !g_speed_text.empty();
+    g_overlay_on = g_menu.is_open() || !g_note_text.empty() || speed;
     if (!g_overlay_on) {
         if (g_gpu_present) show_panel(nullptr);
         return;
@@ -1217,6 +1302,7 @@ void menu_paint(bool show_again = true) {
     if (g_menu.is_open()) {
         g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
         quickmenu::Values v;
+        v.display = display_shown();
         v.look = keymap::look_name(g_look);
         v.renderer = ps2::gs::backend_on() ? "new (PCSX2)" : "classic";
         v.scale_now = g_scale_now;
@@ -1251,6 +1337,8 @@ void menu_paint(bool show_again = true) {
         v.slow_locked = g_slow_locked;
         v.sound_note = g_sound_note;
         g_menu.draw(w, h, v, g_menu_picture);
+    } else if (g_note_text.empty()) {
+        quickmenu::Menu::draw_speed(w, h, g_speed_text, g_menu_picture);
     } else {
         quickmenu::Menu::draw_note(w, h, g_note_text, g_menu_picture);
     }
@@ -1288,7 +1376,8 @@ void menu_show_again() {
 #ifdef PS2_GPU
     if (g_gpu_present) {
         if (const ps2::gs::Backend *b = ps2::gs::backend()) b->present_again();
-        else ps2::gs::gpu::present_again();
+        else if (ps2::gs::gpu::present_again()) g_menu_retries = 0;
+        else if (g_menu_retries > 0) --g_menu_retries, g_menu_redraw = true;
         return;
     }
 #endif
@@ -1774,6 +1863,25 @@ void menu_command(quickmenu::Command c, int step) {
     case Command::keys:
         // the menu stays open behind the card (the game keeps holding); the card's own buttons close it when they save or load
         show_key_card("Keys in the quick menu");
+        break;
+    case Command::vsync: {
+        const bool on = !vsync_now();
+        if (display_shown().vsync_state != display_settings::State::live || !set_vsync(on)) break;
+        g_keys.display.vsync = on;
+        save_display("vsync", "vsync", display_settings::word(on));
+        break;
+    }
+    case Command::display_page: break;  // (the menu has switched to it)
+    case Command::less_lag:
+        if (g_lag_locked) break;
+        g_keys.display.less_lag = !g_keys.display.less_lag;
+        ps2::set_picture_queue(display_settings::picture_queue(g_keys.display.less_lag));
+        save_display("lesslag", "less_lag", display_settings::word(g_keys.display.less_lag));
+        break;
+    case Command::window_size: step_window_size(step); break;
+    case Command::show_speed:
+        g_keys.display.show_speed = !g_keys.display.show_speed;
+        save_display("showspeed", "show_speed", display_settings::word(g_keys.display.show_speed));
         break;
     case Command::quit:
         std::fprintf(stderr, "[menu] Quit the game: the memory card is written, the game ends\n");
@@ -2423,6 +2531,14 @@ void show_speed() {
     std::snprintf(title, sizeof title, "ps2-native-recomp  %.1f fps (target %d)  CPU %.0f%%  GPU %.0f%%  RAM %.0f MB  audio %.0f ms%s", static_cast<double>(frames) / seconds, target_hz,
                   (cpu - cpu_start) / seconds * 100.0, (gpu - gpu_start) / (seconds * 10.0), resident_mb(), queued, stretched);
     g_speed_title = title;
+    if (g_keys.display.show_speed) {
+        char shown[32];
+        std::snprintf(shown, sizeof shown, "%.0f / %d", static_cast<double>(frames) / seconds, target_hz);
+        if (g_speed_text != shown) {
+            g_speed_text = shown;
+            if (!g_menu.is_open() && g_note_text.empty()) menu_paint(false);
+        }
+    }
     const auto extent = ps2::render_extent::read();
     if (!extent.empty()) {
         g_speed_title += "  |  " + extent;
@@ -2810,6 +2926,7 @@ bool open_window(bool fullscreen) {
             if (word == keymap::look_word(i) || word == std::to_string(i)) g_look = i, g_look_forced = true;
         if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges or 0 to 5, ignored\n", word.c_str());
     }
+    g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
     load_keys();
     // Widescreen: the 'widescreen' line of keys.ini (the quick menu writes it) wins over --widescreen, so the player's last choice stays.
     if (g_keys.widescreen >= 0 && ps2::g_options.widescreen_built) {
@@ -2835,6 +2952,16 @@ bool open_window(bool fullscreen) {
             std::fprintf(stderr, "[video] %s asks for the pcsx2 renderer, which is not in this program: the classic one draws\n", g_keys_path.c_str());
         }
     }
+    // VSync and the window size: from outside, else keys.ini, else the program's own choice (display_settings.hpp). SDL has its own word for VSync.
+    g_vsync_locked = !ps2::os::env("PS2_PRESENT_MODE").empty();
+    if (const auto mode = display_settings::present_mode(ps2::os::env("PS2_PRESENT_MODE"), g_keys.display); !mode.empty()) {
+        ps2::os::set_env("PS2_PRESENT_MODE", mode);
+        SDL_SetHint(SDL_HINT_RENDER_VSYNC, display_settings::tears(mode) ? "0" : "1");
+    }
+    g_size_locked = !ps2::os::env("PS2_WINDOW_SIZE").empty();
+    SDL_Rect screen{};
+    if (SDL_GetDisplayUsableBounds(0, &screen) != 0) screen = {};
+    if (const auto size = display_settings::window_at_start("", g_keys.display, {screen.w, screen.h}, {}); !g_size_locked && size.w) ps2::os::set_env("PS2_WINDOW_SIZE", display_settings::text(size));
     // The picture pace (ps2/pace.hpp): the 'pace' line of keys.ini, unless PS2_PACE is set. The runtime reads it at boot, after this.
     if (!g_keys.pace.empty() && ps2::os::env("PS2_PACE").empty()) {
         ps2::os::set_env("PS2_PACE", g_keys.pace);
