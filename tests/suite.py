@@ -144,6 +144,11 @@ def run(test, names, logs):
     return test, result, time.monotonic() - started, log
 
 
+def targets_in(listing):
+    """The names in the output of `ninja -t targets all`. A program is `ps2x: phony` and `ps2x.exe: CXX_...` on Windows, elsewhere only `ps2x: CXX_...`."""
+    return set(re.findall(r'(?m)^(\S+): \S', listing))
+
+
 def cached(build, name):
     found = re.search(rf'^{name}(?::\w+)?=(.*)$', (build / 'CMakeCache.txt').read_text(encoding='utf-8', errors='replace'), re.M)
     return found[1] if found else ''
@@ -203,7 +208,7 @@ def main():
         # An SDK knows only the programs of its own CMakeLists.txt, and some only with a game. One unknown name would stop ninja before it
         # builds anything. A test of the engine that is not there fails below; one that a profile brings along is left out.
         ninja = cached(build, 'CMAKE_MAKE_PROGRAM') or 'ninja'
-        known = set(re.findall(r'(?m)^([^\s:]+): phony', subprocess.run([ninja, '-C', str(build), '-t', 'targets', 'all'], capture_output=True, text=True).stdout))
+        known = targets_in(subprocess.run([ninja, '-C', str(build), '-t', 'targets', 'all'], capture_output=True, text=True, check=True).stdout)
         for test in [t for t in tests if (t.profile or not t.number) and not set(t.programs()) <= known]:
             print(f'skip          {test.name}: this build has no such program')
             skipped.append(test)

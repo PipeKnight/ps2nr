@@ -32,6 +32,11 @@ class SuiteTests(unittest.TestCase):
         self.assertEqual(suite.read_list('push @alone PS2_A=1 ps2x')[0].name, 'PS2_A=1 ps2x')
         self.assertEqual(suite.read_list('push @alone ps2x')[0].name, 'ps2x')
         self.assertTrue(suite.read_list('card @profile @needs=no/such/file ps2x')[0].profile)
+        linux = 'edit_cache: phony\nps2x: CXX_EXECUTABLE_LINKER__ps2x_Release\nlibps2runtime.a: CXX_STATIC\nps2runtime: phony\n'
+        windows = 'ps2x.exe: CXX_EXECUTABLE_LINKER__ps2x_Release\nps2x: phony\nC:/a/build.ninja: RERUN_CMAKE\n'
+        self.assertLessEqual({'ps2x', 'ps2runtime'}, suite.targets_in(linux))
+        self.assertIn('ps2x', suite.targets_in(windows))
+        self.assertNotIn('ps2y', suite.targets_in(linux + windows))
         for bad in ('push', 'sometimes ps2x', 'push @never ps2x'):
             with self.assertRaises(ValueError):
                 suite.read_list(bad)
