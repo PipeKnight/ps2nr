@@ -3554,17 +3554,6 @@
          s.pod(g_pads);
          s.pod(g_mtap);
      } else {
---- a/runtime/src/live_build.cpp
-+++ b/runtime/src/live_build.cpp
-@@ -420,6 +420,8 @@
-     std::vector<std::string> f = {"-std=c++20", optimisation, "-DNDEBUG", "-ffp-contract=off", "-w"};
- #if defined(__AVX2__)
-     f.push_back("-mavx2");
-+#elif defined(__SSE4_1__)
-+    f.push_back("-msse4.1");
- #endif
- #if defined(__FMA__)
-     f.push_back("-mfma");
 --- a/runtime/src/quick_keys.inc
 +++ b/runtime/src/quick_keys.inc
 @@ -380,6 +380,9 @@
@@ -3878,33 +3867,6 @@
  // Programs the background thread compiled and loaded (vu_live.cpp) join the table of built-in ones. A program the build knew keeps
  // its built-in code. What lookup() remembered is thrown away so that programs that were unknown are looked at again.
  void install_live() {
---- a/scripts/cxx.sh
-+++ b/scripts/cxx.sh
-@@ -100,9 +100,14 @@
- # The result runs only on processors with AVX2, which is why it is chosen by asking the compiler on the building PC
- # (the game is built on the PC that plays it). PS2_AVX2=0 switches it off, PS2_AVX2=1 forces it. A user's own
- # -march=... or -mfma in $CXXFLAGS is kept, with -ffp-contract=off added behind it for the same reason.
-+# A PC without AVX2 but with SSE4.1 gets -msse4.1; without either the build stays at the compiler default (SSE2).
-+# PS2_SIMD=avx2, sse4.1 or sse2 forces one level, for tests and for packages meant for other PCs.
- cxx_extra=
- if [ "${cxx_tools:-0}" != 1 ]; then
--  case "${PS2_AVX2:-auto}" in
-+  case "${PS2_SIMD:-${PS2_AVX2:-auto}}" in
-+    sse2) cxx_extra="-ffp-contract=off"; cxx_avx2_msg="avx2: off (PS2_SIMD=sse2)" ;;
-+    sse4.1) cxx_extra="-msse4.1 -ffp-contract=off"; cxx_avx2_msg="avx2: off (PS2_SIMD=sse4.1): -msse4.1 -ffp-contract=off" ;;
-+    avx2) cxx_extra="-mavx2 -ffp-contract=off"; cxx_avx2_msg="avx2: on (PS2_SIMD=avx2): -mavx2 -ffp-contract=off" ;;
-     0) cxx_avx2_msg="avx2: off (PS2_AVX2=0)" ;;
-     1) cxx_extra="-mavx2 -ffp-contract=off"; cxx_avx2_msg="avx2: on (PS2_AVX2=1): -mavx2 -ffp-contract=off" ;;
-     *)
-@@ -111,6 +116,8 @@
-       cxx_macros=$("$cxx_bin" -march=native -dM -E -x c++ - < /dev/null 2> /dev/null || true)
-       if [[ $'\n'"$cxx_macros" == *$'\n#define __AVX2__ 1'* ]]; then
-         cxx_extra="-mavx2 -ffp-contract=off"; cxx_avx2_msg="avx2: on (this PC has it): -mavx2 -ffp-contract=off, PS2_AVX2=0 turns it off"
-+      elif [[ $'\n'"$cxx_macros" == *$'\n#define __SSE4_1__ 1'* ]]; then
-+        cxx_extra="-msse4.1 -ffp-contract=off"; cxx_avx2_msg="avx2: off (this PC has none); using -msse4.1 -ffp-contract=off"
-       else
-         cxx_avx2_msg="avx2: off (this PC or compiler has none)"
-       fi ;;
 --- a/scripts/test_vu0_codegen.py
 +++ b/scripts/test_vu0_codegen.py
 @@ -125,12 +125,40 @@
