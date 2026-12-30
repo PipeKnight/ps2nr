@@ -4617,10 +4617,10 @@
 +// as plugged in again, for the keyboard. Frames and not time, because a game that runs slowly would miss it (Rumble Racing pauses after 10
 +// to 14 frames), and because they stand still while the quick menu holds the game. PS2_PAD_EMPTY=0 leaves the moment out, for a game that does not pause
 +// by itself: such a game would only lose the time it needs to set the controller up again.
-+inline const std::uint64_t kEmptyFrames = [] {
-+    const std::string set = ps2::os::env("PS2_PAD_EMPTY");
-+    return set.empty() ? 30 : std::strtoull(set.c_str(), nullptr, 10);
-+}();
++inline constexpr struct EmptyFrames {  // asked when it is first needed, not before main(): a line in switches.txt would come too late
++    static std::uint64_t ask() { const std::string set = ps2::os::env("PS2_PAD_EMPTY"); return set.empty() ? 30 : std::strtoull(set.c_str(), nullptr, 10); }
++    operator std::uint64_t() const { static const std::uint64_t n = ask(); return n; }
++} kEmptyFrames{};
 +inline std::uint64_t (*frames)() = ps2::frames_run;  // host/pad_test.cpp has no game and counts itself
 +inline bool empty = false;
 +inline std::uint64_t empty_until = 0;

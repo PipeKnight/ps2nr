@@ -87,5 +87,10 @@ done
         if game != "auto-modellista":
             body = test["planner"](z.read(prefix + "runtime/src/gs/gpu/gpu.cpp").decode())
             planners.setdefault(body, []).append(game)
+        # a switch that is read before main() never sees a line of switches.txt
+        root = folder / ("early-" + game)
+        z.extractall(root, [n for n in z.namelist() if n[len(prefix):].startswith(("host/", "runtime/", "tests/"))])
+        early = subprocess.run([sys.executable, "-B", "tests/switch_early.py"], cwd=root / prefix, capture_output=True, text=True, timeout=120)
+        assert early.returncode == 0, game + ": " + early.stdout + early.stderr
     print(game, expected, flush=True)
 test["check"](planners)
