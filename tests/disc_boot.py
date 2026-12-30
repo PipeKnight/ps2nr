@@ -18,7 +18,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from tools.ps2_disc_toolkit.bundler import _ee_live_cpu_size, compute_ee_live_stamp
+from tools.ps2_disc_toolkit.bundler import SIMD_FLAGS, _ee_live_cpu_size, compute_ee_live_stamp
 
 
 def run(command, expected=0, **kwargs):
@@ -74,13 +74,13 @@ def main():
         actual = int(published[1], 16)
         size = _ee_live_cpu_size(ROOT, args.cxx)
         target_os = 'windows' if os.name == 'nt' else sys.platform
-        # The supplied runtime may have either CPU feature enabled according to its build flags.
-        matches = [(avx2, fma) for avx2 in (False, True) for fma in (False, True)
-                   if compute_ee_live_stamp(ROOT, elf, target_os, avx2, sizeof_cpu=size, fma=fma) == actual]
+        # The supplied runtime may be built for any of these processors.
+        matches = [(simd, fma) for simd in SIMD_FLAGS for fma in (False, True)
+                   if compute_ee_live_stamp(ROOT, elf, target_os, simd, sizeof_cpu=size, fma=fma) == actual]
         assert len(matches) == 1, f'bundler stamp disagrees with runtime stamp {actual:016x}'
         assert list(cache.glob(f'{actual >> 32:08x}-*')), 'runtime cache filename disagrees with its stamp'
-        avx2, fma = matches[0]
-        print(f'EE live stamp {actual:016x} matches {target_os} runtime (sizeof(Cpu)={size}, AVX2={avx2}, FMA={fma})')
+        simd, fma = matches[0]
+        print(f'EE live stamp {actual:016x} matches {target_os} runtime (sizeof(Cpu)={size}, {simd}, FMA={fma})')
         del env['PS2_EE_LIVE_KEEP']
         # The linked runner contains translated code, but no copy of the ELF and no remaining host file.
         elf.unlink()

@@ -358,11 +358,15 @@ def _ee_live_cpu_size(repo_root: str, cxx: str) -> int:
     return int(match[1])
 
 
-def _ee_live_flags(target_os: str, avx2: bool, fma: bool) -> list[str]:
-    # The stamp excludes optimization levels from live_build.cpp's compile_flags().
+# The vector instructions a runner can be built for (scripts/cxx.sh, PS2_SIMD), with the flag compile_flags() in live_build.cpp adds for each.
+# "sse2" is also the name for a processor of another kind, such as ARM: no flag either.
+SIMD_FLAGS = {"sse2": [], "sse4.1": ["-msse4.1"], "avx2": ["-mavx2"]}
+
+
+def _ee_live_flags(target_os: str, simd: str, fma: bool) -> list[str]:
+    # The stamp excludes optimization levels from live_build.cpp's compile_flags(). tests/pack_ee_live.py compares the two.
     flags = ["-std=c++20", "-DNDEBUG", "-ffp-contract=off", "-w"]
-    if avx2:
-        flags.append("-mavx2")
+    flags.extend(SIMD_FLAGS[simd])
     if fma:
         flags.append("-mfma")
     if target_os != "windows":
@@ -374,7 +378,7 @@ def compute_ee_live_stamp(
     repo_root: str,
     elf_path: str,
     target_os: str = "windows",
-    avx2: bool = True,
+    simd: str = "avx2",
     sizeof_cpu: Optional[int] = None,
     fma: bool = False,
 ) -> int:
@@ -398,7 +402,7 @@ def compute_ee_live_stamp(
         with open(hdr_path, "rb") as hf:
             # CMake's embedded raw string has LF even when Git checks out CRLF.
             h = _fnv1a64(h, hf.read().replace(b"\r\n", b"\n"))
-    for f in _ee_live_flags(target_os, avx2, fma):
+    for f in _ee_live_flags(target_os, simd, fma):
         h = _fnv1a64(h, f.encode("utf-8") + b"\x00")
     with open(elf_path, "rb") as ef:
         h = _fnv1a64(h, ef.read())
@@ -430,8 +434,8 @@ def cross_compile_ee_live_for_windows(
     win_prefix = f"{win_stamp >> 32:08x}"
     linux_cpu_size = _ee_live_cpu_size(repo_root, "clang++")
     linux_stamps = {
-        compute_ee_live_stamp(repo_root, elf_path, "linux", avx2, sizeof_cpu=linux_cpu_size, fma=fma)
-        for avx2 in (False, True) for fma in (False, True)
+        compute_ee_live_stamp(repo_root, elf_path, "linux", simd, sizeof_cpu=linux_cpu_size, fma=fma)
+        for simd in SIMD_FLAGS for fma in (False, True)
     }
 
     os.makedirs(win_ee_live_dir, exist_ok=True)
@@ -473,7 +477,7 @@ def cross_compile_ee_live_for_windows(
                 key=lambda p: os.path.getsize(p),
                 reverse=True,
             )
-            flags = [*_ee_live_flags("windows", avx2=True, fma=False), opt, f"-I{inc_dir}"]
+            flags = [*_ee_live_flags("windows", "avx2", fma=False), opt, f"-I{inc_dir}"]
 
             def _compile_unit(cpp_path: str) -> str:
                 obj_path = cpp_path[:-4] + ".obj"

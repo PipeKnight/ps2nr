@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Check which Linux EE cache entries can be carried into a Windows pack."""
 
+import os
 from pathlib import Path
+import platform
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,15 +19,32 @@ from tools.ps2_disc_toolkit import bundler
 
 
 class CrossCompileCacheTest(unittest.TestCase):
+    def test_the_flags_are_the_ones_of_the_runtime(self):
+        # The preprocessor picks the lines of compile_flags() for each processor; nothing is run, so any PC can check all of them.
+        source = (ROOT / 'runtime/src/live_build.cpp').read_text(encoding='utf-8')
+        body = re.search(r'^std::vector<std::string> compile_flags\(.*?^}', source, re.MULTILINE | re.DOTALL)[0]
+        cxx = os.environ.get('PS2_TEST_CXX') or shutil.which('clang++')
+        self.assertTrue(cxx, 'no clang++')
+        x86 = platform.machine().lower() in ('amd64', 'x86_64')
+        target_os = 'windows' if os.name == 'nt' else sys.platform
+        for simd, flags in bundler.SIMD_FLAGS.items() if x86 else [('sse2', [])]:
+            for fma in (False, True) if x86 else (False,):
+                with self.subTest(simd=simd, fma=fma):
+                    text = subprocess.run([cxx, '-E', '-P', '-x', 'c++', *flags, *(['-mfma'] if fma else []), '-'], input=body, text=True,
+                                          capture_output=True, check=True).stdout
+                    # FMA brings AVX and with it SSE4.1 along: the runtime then names SSE4.1 as well
+                    named = 'sse4.1' if simd == 'sse2' and fma else simd
+                    self.assertEqual(re.findall(r'"(-[^"]+)"', text), bundler._ee_live_flags(target_os, named, fma))
+
     def test_only_current_sources_and_complete_cache_markers_are_carried_over(self):
-        for complete in (True, False):
-            with self.subTest(complete=complete), tempfile.TemporaryDirectory() as directory:
+        for complete, simd in ((True, 'avx2'), (False, 'avx2'), (True, 'sse4.1'), (True, 'sse2')):
+            with self.subTest(complete=complete, simd=simd), tempfile.TemporaryDirectory() as directory:
                 work = Path(directory)
                 elf = work / 'boot.elf'
                 elf.write_bytes(b'boot ELF bytes')
                 linux_cache = work / 'linux'
                 windows_cache = work / 'windows'
-                linux_stamp = bundler.compute_ee_live_stamp(ROOT, elf, 'linux', sizeof_cpu=1456, fma=True)
+                linux_stamp = bundler.compute_ee_live_stamp(ROOT, elf, 'linux', simd, sizeof_cpu=1456, fma=simd == 'avx2')
                 windows_stamp = bundler.compute_ee_live_stamp(ROOT, elf, sizeof_cpu=1456)
                 stale_stamp = linux_stamp ^ (1 << 60)
                 linux_prefix = f'{linux_stamp >> 32:08x}'

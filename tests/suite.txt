@@ -207,7 +207,7 @@ push  tests/disc_py_input.py
 push  tests/chd_check.py --chdunpack {chdunpack}
 push  @seconds=600 CXX={cxx} tests/zstd_check.py --quick
 push  tests/card_files.py --cardtest {bin}/ps2cardfilestest
-push  tests/pack_ee_live.py
+push  PS2_TEST_CXX={cxx} tests/pack_ee_live.py
 push  tests/pack_split.py
 push  tests/build_fallback.py
 push  tests/port_stale.py
