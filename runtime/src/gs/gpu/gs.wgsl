@@ -1496,6 +1496,16 @@ fn edge_at(ax: f32, ay: f32, bx: f32, by: f32, qx: f32, qy: f32) -> f32 {
     return select(w, -w, swap);
 }
 
+// The pixel a line reaches after k of its steps, halves away from zero. Exact, in sixteenths of a pixel, and the same as line_at in
+// raster.cpp: a line that starts on half a pixel is decided by a tie at every pixel, and with floats (the card's division is not
+// exact) some steps fell short of the tie, met a pixel twice and left the next one out, a dotted line.
+fn line_at(start: f32, end: f32, k: i32, steps: i32) -> i32 {
+    let a = i32(start * 16.0);
+    let parts = 16 * max(steps, 1);
+    let whole = a * max(steps, 1) + (i32(end * 16.0) - a) * k;
+    return sign(whole) * ((2 * abs(whole) + parts) / (2 * parts));
+}
+
 fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
     rt_copy = false;
     // word 1: the kind of shape in the low byte, bit 8 when the texture is an upscaled picture the GS drew (gpu.cpp, kUpscaledSource),
@@ -1715,7 +1725,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 if (steps != 0) {
                     t = f32(k) / f32(steps);
                 }
-                if (i32(round(x0 + (x1 - x0) * t)) == x && i32(round(y0 + (y1 - y0) * t)) == y) {
+                if (line_at(x0, x1, k, steps) == x && line_at(y0, y1, k, steps) == y) {
                     hit = k;
                 }
             }

@@ -255,6 +255,7 @@ host  tests/audio_menu.py {bin}/ps2audiomenutest
 # --- pictures
 card  ps2mipmaptest
 card  ps2bilinearcuttest
+card  ps2linetest
 card  @seconds=900 PS2_SCALE=2 ps2scaletransitiontest
 card  @seconds=900 @may-skip PS2_SCALE=6 PS2_TEST_SCALE_CASE=high ps2scaletransitiontest
 card  @seconds=900 @may-skip PS2_SCALE=2 PS2_TEST_SCALE_CASE=high ps2scaletransitiontest

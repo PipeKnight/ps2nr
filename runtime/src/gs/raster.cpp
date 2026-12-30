@@ -553,6 +553,14 @@ void sprite(const Setup &s, const Vertex *v) {
     }
 }
 
+// The pixel a line reaches after k of its steps, halves away from zero; start and end in sixteenths of a pixel. Exact, and the same as
+// line_at in gs.wgsl: a line that starts on half a pixel is decided by a tie at every pixel.
+int line_at(int start, int end, int k, int steps) {
+    const int parts = 16 * std::max(steps, 1), whole = start * std::max(steps, 1) + (end - start) * k;
+    const int distance = (2 * std::abs(whole) + parts) / (2 * parts);
+    return whole < 0 ? -distance : distance;
+}
+
 void line(const Setup &s, const Vertex *v) {
     // A line whose two ends are the same point covers no pixel: the GS draws a line from its first pixel up to, but not including, its
     // last (the loop below does the same), and here the first is the last. A report for Ace Combat 04 (no disc here, not checked) says
@@ -562,10 +570,11 @@ void line(const Setup &s, const Vertex *v) {
     const float x1 = (static_cast<float>(v[1].x) - static_cast<float>(s.ofx)) / 16.0f, y1 = (static_cast<float>(v[1].y) - static_cast<float>(s.ofy)) / 16.0f;
     Attr a = attr_of(s, v[0]), b = attr_of(s, v[1]);
     if (!s.iip) a = Attr{b.r, b.g, b.b, b.a, a.s, a.t, a.q, a.f, a.z};
+    const auto sixteenths = [](auto at, auto offset) { return static_cast<int>(at) - static_cast<int>(offset); };
     const int steps = static_cast<int>(std::max(std::fabs(x1 - x0), std::fabs(y1 - y0)));
     for (int i = 0; i < std::max(steps, 1); ++i) {
         const float t = steps ? static_cast<float>(i) / static_cast<float>(steps) : 0.0f;
-        plot(s, static_cast<int>(std::lround(x0 + (x1 - x0) * t)), static_cast<int>(std::lround(y0 + (y1 - y0) * t)),
+        plot(s, line_at(sixteenths(v[0].x, s.ofx), sixteenths(v[1].x, s.ofx), i, steps), line_at(sixteenths(v[0].y, s.ofy), sixteenths(v[1].y, s.ofy), i, steps),
              lerp3(a, b, b, 1.0f - t, t, 0.0f));
     }
 }

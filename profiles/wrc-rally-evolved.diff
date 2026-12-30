@@ -2227,8 +2227,8 @@
              if (colclamp) {
                  o = clamp(o, vec3<i32>(0), vec3<i32>(255));
              } else {
-@@ -1496,13 +1802,37 @@
-     return select(w, -w, swap);
+@@ -1506,13 +1812,37 @@
+     return sign(whole) * ((2 * abs(whole) + parts) / (2 * parts));
  }
  
 +// Sample a 4x4 grid within this native pixel. Test all three half-planes
@@ -2267,7 +2267,7 @@
      var at: Attr;
      sharp_sprite = false;
      switch kind {
-@@ -1532,7 +1862,7 @@
+@@ -1542,7 +1872,7 @@
              let flat = y0 == y1 || y1 == y2 || y2 == y0;
              let upright = x0 == x1 || x1 == x2 || x2 == x0;
              let level = fat(p + 25u) == 0.0 && fat(p + 26u) == 0.0;
@@ -2276,7 +2276,7 @@
              let a0 = rect && (x1 == x2 || y1 == y2);
              let a1 = rect && (x2 == x0 || y2 == y0);
              let a2 = rect && (x0 == x1 || y0 == y1);
-@@ -1566,12 +1896,19 @@
+@@ -1576,12 +1906,19 @@
              let in0 = a0 || edge_in(select(ce0, s0, at_s), inclusive & 1u);
              let in1 = a1 || edge_in(select(ce1, s1, at_s), inclusive & 2u);
              let in2 = a2 || edge_in(select(ce2, c2, at_s), inclusive & 4u);
@@ -2299,7 +2299,7 @@
              // The finer samples of the last native pixel row and column lie past its corner (x + 1/SCALE ...), where a 2D piece's
              // texture coordinates run on beyond the texels the console reads: the neighbour on the texture sheet (another letter,
              // another icon, the sheet's border) shows as a thin line along the piece's right and bottom edges, filtered or not (lines
-@@ -1609,6 +1946,7 @@
+@@ -1619,6 +1956,7 @@
                  t.y = floor(t.y * 256.0 + 0.5) / 256.0;
              }
              t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
@@ -2307,7 +2307,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
          }
          case 1u {
-@@ -1649,7 +1987,14 @@
+@@ -1659,7 +1997,14 @@
              let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
              let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
              // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
@@ -2323,7 +2323,7 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
-@@ -1680,6 +2025,14 @@
+@@ -1690,6 +2035,14 @@
                  ux = clamp(ux, ax, max(ax, ceil(max(x0, x0 + dx)) - 1.0));
                  uy = clamp(uy, ay, max(ay, ceil(max(y0, y0 + dy)) - 1.0));
              }
@@ -2338,7 +2338,7 @@
              var tx = 0.0;
              var ty = 0.0;
              if (dx != 0.0) {
-@@ -1750,16 +2103,77 @@
+@@ -1760,16 +2113,77 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
          }
      }
@@ -2417,7 +2417,7 @@
      let x = i & ((1u << s.tw) - 1u);
      // prm(3u) is the starting texel row (0 for full/cached decodes; >= 0 for partial-row picture decodes).
      let y = prm(3u) + (i >> s.tw);
-@@ -1862,6 +2276,7 @@
+@@ -1872,6 +2286,7 @@
          // more than the reads (draw program 5 to 6 % faster in the God of War fights).
          let si = data[p];
          var s = load_setup(setups + si * SETUP_WORDS);
@@ -2528,7 +2528,7 @@
      switch (s.tpsm) {
      case PSMCT32: case PSMZ32: return raw;
      case PSMCT24: case PSMZ24: return (raw & 0xFFFFFFu) | (((s.aem && !(raw & 0xFFFFFFu)) ? 0u : s.ta0) << 24);
-@@ -574,10 +583,32 @@
+@@ -583,10 +592,32 @@
  
  Probe g_probe;
  
@@ -2772,7 +2772,7 @@
 +}
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -476,6 +476,9 @@
+@@ -480,6 +480,9 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
@@ -2782,7 +2782,7 @@
          # the names of dumped and replaced textures (PS2_TEX_DUMP, PS2_TEX_OVERRIDES), no game data: ninja ps2texnamestest
          add_executable(ps2texnamestest EXCLUDE_FROM_ALL tests/tex_names.cpp)
          target_include_directories(ps2texnamestest PRIVATE runtime/src)
-@@ -581,6 +584,8 @@
+@@ -585,6 +588,8 @@
      endif()
      # the PS2's float arithmetic: a slow reference model against the recorded hardware results, and ps2/fpu.hpp against the model,
      # no game needed: ninja ps2floatfuzz. tests/float_fuzz.py adds both interpreters and the generated code
@@ -2791,7 +2791,7 @@
      add_executable(ps2floatfuzz EXCLUDE_FROM_ALL tests/float_fuzz.cpp)
      target_include_directories(ps2floatfuzz PRIVATE runtime/include)
      find_package(Threads REQUIRED)
-@@ -1269,7 +1274,10 @@
+@@ -1273,7 +1278,10 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest

@@ -14,7 +14,7 @@
      add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
      target_include_directories(ps2trustedtest PRIVATE runtime/src)
      # triangle texel read bounds (runtime/src/gs/gpu/texel_bounds.hpp) against random UV and STQ triangles sampled like gs.wgsl: ninja ps2triangletexeltest
-@@ -1270,6 +1277,7 @@
+@@ -1274,6 +1281,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -1617,21 +1617,6 @@
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      wt::Scope s(wt::kWait);
---- a/runtime/src/gs/gpu/gs.wgsl
-+++ b/runtime/src/gs/gpu/gs.wgsl
-@@ -1715,7 +1715,11 @@
-                 if (steps != 0) {
-                     t = f32(k) / f32(steps);
-                 }
--                if (i32(round(x0 + (x1 - x0) * t)) == x && i32(round(y0 + (y1 - y0) * t)) == y) {
-+                // Halves go away from zero, as in raster.cpp (lround). round() takes them to the even number, so a line that
-+                // starts on half a pixel met every other pixel twice and left the ones between out: a dotted line.
-+                let at_x = x0 + (x1 - x0) * t;
-+                let at_y = y0 + (y1 - y0) * t;
-+                if (i32(sign(at_x) * floor(abs(at_x) + 0.5)) == x && i32(sign(at_y) * floor(abs(at_y) + 0.5)) == y) {
-                     hit = k;
-                 }
-             }
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
 @@ -838,7 +838,10 @@
