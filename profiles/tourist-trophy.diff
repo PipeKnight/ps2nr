@@ -3123,3 +3123,22 @@
 +    std::printf("sound level: %u failed of %u checks\n", failed, checks);
 +    return failed ? 1 : 0;
 +}
+--- a/tests/spu2_envx_key_on.cpp
++++ b/tests/spu2_envx_key_on.cpp
+@@ -58,12 +58,14 @@
+         setup(core, adsr1);
+         run_cycles(at);
+         reg(base + 0x1A0, 1);
+-        check(reg(base + 0xA) == 0, "a new voice starts from 0", core, at, reg(base + 0xA), 0);
++        // this profile makes the first sample of a new voice at once (level_now in spu2.cpp, tests/sound_level.cpp)
++        check(reg(base + 0xA) == attack(adsr1, 1), "a new voice starts with its first sample", core, at, reg(base + 0xA), attack(adsr1, 1));
+         // two samples, as the driver sleeps, and the time its thread takes to run again
+         run_cycles(1475 + 1500);
+         const unsigned level = reg(base + 0xA), samples = (at + 1475 + 1500) / kSample - at / kSample;
+         const bool batch_came = at + 1475 + 1500 >= kSample * kBatch;  // then the whole batch has been played from the key on
+-        const unsigned want = attack(adsr1, batch_came ? kBatch : samples);
++        const unsigned after = batch_came ? (at + 1475 + 1500 - kSample * kBatch) / kSample : 0;  // samples since that batch
++        const unsigned want = attack(adsr1, batch_came ? kBatch + after : samples + 1);
+         check(level == want, "the level follows the samples since the key on", core, at, level, want);
+         ++starts;
+         if (!level) ++closed;
