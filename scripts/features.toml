@@ -1,0 +1,207 @@
+# Everything a new game is meant to get (docs/new-game.md). scripts/capabilities.py makes the capability report from this list.
+#
+# found    file and text that are in the source exactly when the feature is. The report looks for them in the exported source of each game,
+#          so no profile can claim a feature.
+# test     the test in tests/suite.txt that proves it without a game; untested = why there is none yet
+# with     what the player's computer has to have
+# missing  the reason shown when the feature is not there; or
+# adapter  what only the game can say. Shown as "needs a game adapter" when the feature is not there.
+# genre    only games of this genre get the line
+
+[[feature]]
+id = "controls.keys"
+name = "Keyboard, mouse and controller, every button can be changed in F1"
+found = ["host/quickmenu.cpp", "Command::change_keys"]
+test = "ps2keymaptest"
+
+[[feature]]
+id = "controls.reconnect"
+name = "A controller can be unplugged and plugged in again"
+found = ["host/window.cpp", "SDL_CONTROLLERDEVICEREMOVED"]
+untested = "the pad test leaves its controllers plugged in"
+
+[[feature]]
+id = "controls.players"
+name = "Up to four controllers"
+found = ["runtime/src/iop/sio2.hpp", "multitap"]
+test = "ps2padtest"
+
+[[feature]]
+id = "controls.pressure"
+name = "Pressure of the buttons reaches the game"
+found = ["runtime/src/iop/sio2.cpp", "pressure"]
+test = "ps2padtest"
+
+[[feature]]
+id = "controls.wheel"
+name = "Steering wheel with force feedback"
+found = ["host/wheel_force.hpp", "SDL_HapticOpenFromJoystick"]
+untested = "needs a wheel"
+with = "a wheel the system knows"
+genre = "racing"
+
+[[feature]]
+id = "controls.pedals"
+name = "Accelerator and brake on the triggers, face buttons stay free"
+found = ["host/wheel.hpp", "PS2_PAD_PROFILE"]
+test = "ps2padtest"
+genre = "racing"
+
+[[feature]]
+id = "controls.pedal-range"
+name = "Trigger travel matched to the game"
+found = ["host/window.cpp", "PS2_PAD_PEDAL_RANGE"]
+untested = "the range is measured in each game"
+adapter = "the pressure at which its pedals begin and end"
+genre = "racing"
+
+[[feature]]
+id = "display.fullscreen"
+name = "Window and full screen"
+found = ["host/quickmenu.cpp", "Command::fullscreen"]
+untested = "needs a screen"
+
+[[feature]]
+id = "display.resolution"
+name = "Higher internal resolution"
+found = ["host/quickmenu.cpp", "Command::scale"]
+test = "tests/scale_cover.py"
+with = "a graphics card"
+
+[[feature]]
+id = "display.look"
+name = "Picture look: crisp, soft or sharp"
+found = ["host/quickmenu.cpp", "Command::look"]
+test = "ps2blitlookstest"
+with = "a graphics card"
+
+[[feature]]
+id = "display.filters"
+name = "Deinterlacing and texture filter"
+found = ["host/quickmenu.cpp", "Command::deinterlace"]
+test = "ps2videofiltertest"
+
+[[feature]]
+id = "display.edges"
+name = "Sharp 2D pictures, hidden picture border"
+found = ["host/quickmenu.cpp", "Command::overscan"]
+untested = "only tried by hand"
+
+[[feature]]
+id = "display.window-size"
+name = "Window size in F1"
+missing = "the engine has no such setting yet"
+
+[[feature]]
+id = "display.sync"
+name = "VSync and waiting pictures in F1"
+missing = "only PS2_PRESENT_MODE and PS2_FRAME_LATENCY, not in F1"
+
+[[feature]]
+id = "display.wide"
+name = "16:9 without stretching or black bars"
+found = ["runtime/include/ps2/wide.hpp", "aspect"]
+untested = "the camera is the game's"
+adapter = "where its camera is"
+
+[[feature]]
+id = "display.rate"
+name = "50 or 60 pictures a second, whichever the game is right at"
+adapter = "how far it moves on with each picture"
+
+[[feature]]
+id = "display.more-pictures"
+name = "More pictures than the game draws"
+adapter = "which of its values can be drawn between two steps"
+
+[[feature]]
+id = "speed.auto-quality"
+name = "Resolution falls once when the graphics card is too slow"
+found = ["host/auto_scale.hpp", "AutoScale"]
+untested = "not written yet"
+
+[[feature]]
+id = "speed.auto-recover"
+name = "Resolution comes back when the card has time again"
+missing = "the engine lowers it once and leaves it there"
+
+[[feature]]
+id = "speed.programs"
+name = "New vector programs are compiled while the game runs and kept"
+found = ["runtime/src/vu_live.cpp", "bool drain()"]
+test = "ps2vulivetest"
+with = "the compiler that setup installs"
+
+[[feature]]
+id = "speed.prepared"
+name = "All vector programs prepared before the first start, for every edition"
+missing = "each port has its own way"
+
+[[feature]]
+id = "sound.settings"
+name = "Volume, mute, mute in the background, device, slow-motion sound"
+found = ["host/quickmenu.cpp", "Command::mute_background"]
+test = "tests/audio_menu.py"
+
+[[feature]]
+id = "sound.none"
+name = "Starts on a computer without a sound driver"
+found = ["host/start_sdl.hpp", "SDL"]
+test = "ps2startsdltest"
+
+[[feature]]
+id = "sound.unplugged"
+name = "Sound goes on with another device when one is unplugged"
+found = ["host/window.cpp", "the sound device is gone"]
+untested = "not written yet"
+
+[[feature]]
+id = "saves.cards"
+name = "Memory cards with staged writes and backups"
+found = ["runtime/src/iop/sio2.cpp", "backups_dir"]
+test = "tests/card_writer.py"
+
+[[feature]]
+id = "saves.quick"
+name = "Quick saves"
+found = ["host/quickmenu.cpp", "Command::load"]
+test = "tests/quick_load_pads.py"
+
+[[feature]]
+id = "saves.second-start"
+name = "A second start is refused while the game runs"
+missing = "the second run plays without a card"
+
+[[feature]]
+id = "help.log"
+name = "Log and crash report"
+found = ["host/main.cpp", "crash::test_parse"]
+untested = "only the folding of repeated lines has a test"
+
+[[feature]]
+id = "help.bundle"
+name = "One file for a report, without private data, made on request"
+missing = "the engine cannot make one yet"
+
+[[feature]]
+id = "access.controller"
+name = "The F1 menu can be used with a controller"
+found = ["host/quickmenu.cpp", "set_input_mode"]
+untested = "the page of keys has a test, the way through the menu has none"
+
+[[feature]]
+id = "access.contrast"
+name = "High contrast, languages, less flashing"
+missing = "the engine has none of them yet"
+
+[[feature]]
+id = "extras.achievements"
+name = "RetroAchievements"
+found = ["host/ra_client.hpp", "rc_client"]
+untested = "needs an account"
+with = "an account and a build with achievements"
+
+[[feature]]
+id = "setup.kit"
+name = "Setup with disc check, choice of folder, progress, repair and updates"
+missing = "each port has its own copy"

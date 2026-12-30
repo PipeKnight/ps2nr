@@ -33,7 +33,7 @@ From that alone, all of the following has to hold.
 
 Two numbers go into every report: how many features work without an adapter, and how many lines of game-specific code step 8 needed. The first should rise, the second should fall.
 
-**Status.** Step 1 can be tried now with `python scripts/export_backend.py GAME FULL_COMMIT OUTPUT.zip --new-game`. Steps 2 to 7 are not automated yet. They arrive with the profile schema and capability report (Milestone 1), the shared settings (Milestone 3) and the shared setup (Milestone 3). Step 8 has not been run.
+**Status.** Step 1 works: `python scripts/export_backend.py GAME FULL_COMMIT OUTPUT.zip --profile GAME.toml` exports the engine from such a file, and `scripts/game_profile.py` checks it. Steps 3 and 4 have begun: every export carries its capability report, each line says which test proves it, and a line without a test says why. The runner does not yet look at the computer it runs on, so "with a graphics card" is a condition and no finding. Steps 2 and 5 to 7 are not automated yet. They follow in the rest of Milestone 1 and with the shared settings and setup (Milestone 3). Step 8 has not been run.
 
 **Trial games.** WRC (2001) and WRC II Extreme are new ports that still use the older engine. They are the natural cases for step 8: one starts from an ordinary boot program, the other unpacks its program into memory. I use them for trial exports only. Neither game is switched to ps2nr, and the released games stay where they are. Because both are racing games of one series, a game of another kind has to follow before I call the goal reached.
 
@@ -43,31 +43,46 @@ A feature needs an adapter only when the engine cannot know the answer: which ca
 
 ## The list, and where it stands
 
-Read from the source at [196428e](https://github.com/PipeKnight/ps2nr/tree/196428e440a98c045c738f5f9bc708360ee2faf0) for a game without a profile. I have not yet tried a game this way. "Present" therefore means that the code is there, not that step 4 has been passed.
+The list is [scripts/features.toml](../scripts/features.toml). For each feature it names the place in the source where it is, and the test that proves it. The capability report is made from that during the export, and `ps2run --capabilities` prints it. "Working" means that the code is in this game's source; the last column says whether a test proves it.
 
-| Area | Feature | Without a profile today |
+This is the report for a racing game without a profile. A test keeps this table equal to the report.
+
+<!-- made by: python scripts/capabilities.py --markdown -->
+| Feature | Without a profile | Proof |
 |---|---|---|
-| Controls | Keyboard, mouse, up to four controllers, rebinding in F1, reconnecting | Present |
-| Controls | Analog pressure; optional racing triggers with free face buttons | Present, but the trigger layout can only be chosen with `PS2_PAD_PROFILE` |
-| Controls | Trigger travel matched to the game | Needs an adapter: the range is measured per game. The engine lacks the setting; six profiles carry it. |
-| Controls | Steering wheel | Present, off until chosen |
-| Display | Full screen, internal resolution, picture look, sharp 2D, deinterlacing, overscan | Present in F1 |
-| Display | Window size, VSync, waiting pictures | Missing in F1. VSync and queue length have `PS2_PRESENT_MODE` and `PS2_FRAME_LATENCY` only. In work. |
-| Display | 16:9 without stretching or black bars | Needs an adapter. F1 has a widescreen switch; the correct camera comes from the game. |
-| Display | 50 or 60 pictures a second | `--pal` and `--ntsc` exist. A correct choice needs an adapter, because the game's own time step has to follow. |
-| Display | More pictures than the game draws | Needs an adapter, [Milestone 7](../ROADMAP.md#milestone-7--investigate-high-refresh-without-changing-game-speed) |
-| Performance | Quality that falls under load and recovers | It can fall once and does not come back |
-| Performance | Vector programs prepared before play, for every disc edition | Missing in the engine |
-| Performance | Direct3D 12 shaders kept on disk | Missing in the engine |
-| Sound | Volume, mute, mute in the background, device, slow-motion sound | Present in F1 |
-| Sound | Starts without a sound driver, at the right speed | Present, tested without a game |
-| Sound | Sound returns after the device was lost | Missing in the engine |
-| Saves | Memory cards with staged writes and backups, quick saves | Present |
-| Saves | A second start cannot take the card away | Missing: the second run plays without a card |
-| Diagnostics | Log, crash report, frame timing | Present |
-| Diagnostics | One bundle without private data, made on request | Missing |
-| Accessibility | Every menu reachable with a controller, readable size | Partly present |
-| Accessibility | Contrast, languages, reduced flashing | Missing |
-| Setup | Disc check, choice of folder, progress, repair, safe updates, packages for three systems, launcher settings | Not part of the engine. Every game carries its own copy. |
+| Keyboard, mouse and controller, every button can be changed in F1 | Working | `ps2keymaptest` |
+| A controller can be unplugged and plugged in again | Working | no test: the pad test leaves its controllers plugged in |
+| Up to four controllers | Working | `ps2padtest` |
+| Pressure of the buttons reaches the game | Working | `ps2padtest` |
+| Steering wheel with force feedback (racing games) | Working: with a wheel the system knows | no test: needs a wheel |
+| Accelerator and brake on the triggers, face buttons stay free (racing games) | Working | `ps2padtest` |
+| Trigger travel matched to the game (racing games) | Needs a game adapter: the pressure at which its pedals begin and end |  |
+| Window and full screen | Working | no test: needs a screen |
+| Higher internal resolution | Working: with a graphics card | `tests/scale_cover.py` |
+| Picture look: crisp, soft or sharp | Working: with a graphics card | `ps2blitlookstest` |
+| Deinterlacing and texture filter | Working | `ps2videofiltertest` |
+| Sharp 2D pictures, hidden picture border | Working | no test: only tried by hand |
+| Window size in F1 | Unavailable: the engine has no such setting yet |  |
+| VSync and waiting pictures in F1 | Unavailable: only PS2_PRESENT_MODE and PS2_FRAME_LATENCY, not in F1 |  |
+| 16:9 without stretching or black bars | Needs a game adapter: where its camera is |  |
+| 50 or 60 pictures a second, whichever the game is right at | Needs a game adapter: how far it moves on with each picture |  |
+| More pictures than the game draws | Needs a game adapter: which of its values can be drawn between two steps |  |
+| Resolution falls once when the graphics card is too slow | Working | no test: not written yet |
+| Resolution comes back when the card has time again | Unavailable: the engine lowers it once and leaves it there |  |
+| New vector programs are compiled while the game runs and kept | Working: with the compiler that setup installs | `ps2vulivetest` |
+| All vector programs prepared before the first start, for every edition | Unavailable: each port has its own way |  |
+| Volume, mute, mute in the background, device, slow-motion sound | Working | `tests/audio_menu.py` |
+| Starts on a computer without a sound driver | Working | `ps2startsdltest` |
+| Sound goes on with another device when one is unplugged | Working | no test: not written yet |
+| Memory cards with staged writes and backups | Working | `tests/card_writer.py` |
+| Quick saves | Working | `tests/quick_load_pads.py` |
+| A second start is refused while the game runs | Unavailable: the second run plays without a card |  |
+| Log and crash report | Working | no test: only the folding of repeated lines has a test |
+| One file for a report, without private data, made on request | Unavailable: the engine cannot make one yet |  |
+| The F1 menu can be used with a controller | Working | no test: the page of keys has a test, the way through the menu has none |
+| High contrast, languages, less flashing | Unavailable: the engine has none of them yet |  |
+| RetroAchievements | Working: with an account and a build with achievements | no test: needs an account |
+| Setup with disc check, choice of folder, progress, repair and updates | Unavailable: each port has its own copy |  |
+<!-- end -->
 
 The last row is the largest gap. A new port today copies thousands of lines of setup and packaging from an older one. The roadmap therefore treats a shared setup kit as part of the engine's job.

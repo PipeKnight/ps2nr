@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from export_backend import export
 
-OWN = {"PIPEKNIGHT", "host/ra_game.hpp"}  # the only files that name the game
+OWN = {"PIPEKNIGHT", "host/ra_game.hpp", "host/capabilities.hpp"}  # the only files that name the game
 
 
 def git(*args):

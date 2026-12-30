@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tarfile
 import tempfile
 import zipfile
@@ -60,12 +61,15 @@ def export(game, revision, archive, expected=None, new_game=False, profile=None)
     names = subprocess.check_output(["git", "-C", ROOT, "ls-tree", "--name-only", revision, "--", overlay, described], text=True).split()
     if bool(names) == (new_game or profile is not None):
         raise ValueError(f"{game} already has a profile" if names else f"No profile for {game} at {revision}")
+    described_by = None
     if profile is not None:
+        described_by = Path(profile).read_bytes()
         known = load(profile)
         if known["game"] != game:
             raise ValueError(f"{profile} is for {known['game']}, not for {game}")
     elif described in names:
-        known = parse(subprocess.check_output(["git", "-C", ROOT, "show", f"{revision}:{described}"]).decode("utf-8"), game)
+        described_by = subprocess.check_output(["git", "-C", ROOT, "show", f"{revision}:{described}"])
+        known = parse(described_by.decode("utf-8"), game)
     else:
         known = None
     found = overlay in names
@@ -98,6 +102,16 @@ def export(game, revision, archive, expected=None, new_game=False, profile=None)
                             "--whitespace=nowarn", patch], cwd=source, env=env, check=True)
         patch.unlink(missing_ok=True)
         (source / "host/ra_game.hpp").write_bytes(achievement_identity(game, known))
+        # The revision's own script and list make the capability report, so an old revision keeps its export when they change.
+        if (source / "scripts/capabilities.py").is_file():
+            about = ["--title", game]
+            if described_by is not None:
+                (stage / f"{game}.toml").write_bytes(described_by)
+                about = ["--profile", stage / f"{game}.toml"]
+            made = subprocess.run([sys.executable, "-B", source / "scripts/capabilities.py", "--source", source, "--header", *about], capture_output=True)
+            if made.returncode:
+                raise ValueError(f"{game}: no capability report: {made.stderr.decode('utf-8', 'replace').strip()}")
+            (source / "host/capabilities.hpp").write_bytes(made.stdout)
         (source / "PIPEKNIGHT").write_bytes(f"{game}\n{revision}\n".encode())
         out = stage / "sdk.zip"
         # Stable across Git versions, time zones, Windows file modes and zlib releases.

@@ -16,6 +16,7 @@
 #endif
 
 #include "big_stack_thread.hpp"
+#include "capabilities.hpp"
 #ifdef PS2_WINDOW
 #include "window.hpp"
 #endif
@@ -799,6 +800,12 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (argc < 2 && !use_self_bundle) return usage();
+    if (argc == 2 && std::string(argv[1]) == "--capabilities") {  // what this build can do, one line for each feature (docs/new-game.md)
+        const std::string report = PS2_CAPABILITIES;
+        std::fputs(report.empty() ? "no report: this engine was not exported for a game (scripts/export_backend.py)\n" : report.c_str(), stdout);
+        std::fflush(stdout);
+        return report.empty() ? 1 : 0;
+    }
     const bool from_disc = use_self_bundle || argv[1][0] == '-';
     std::string program = from_disc ? std::string() : argv[1];
     if (use_self_bundle) {

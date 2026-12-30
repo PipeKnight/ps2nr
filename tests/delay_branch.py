@@ -117,6 +117,7 @@ def boot_elf():
     return bytes(header + image) + words(loop)
 
 
+RUNNER = ROOT / 'build' / ('native-' + NAME) / ('ps2run.exe' if os.name == 'nt' else 'ps2run')
 failures = []
 
 
@@ -127,12 +128,11 @@ def check(what, ok, detail=''):
 
 
 def run(env):
-    runner = ROOT / 'build' / ('native-' + NAME) / ('ps2run.exe' if os.name == 'nt' else 'ps2run')
     e = dict(os.environ, SDL_AUDIODRIVER='dummy', PS2_PEEK='1F0000,2C')
     for k in ('PS2_EE_LIVE', 'PS2_EE_INTERP', 'PS2_INTERP_RANGE'):
         e.pop(k, None)
     e.update(env)
-    p = subprocess.run([str(runner), str(ROOT / 'games' / NAME / 'disc' / 'BOOT.ELF'), '--disc', str(WORK / 'test.iso'), '--frames', '30'],
+    p = subprocess.run([str(RUNNER), str(ROOT / 'games' / NAME / 'disc' / 'BOOT.ELF'), '--disc', str(WORK / 'test.iso'), '--frames', '30'],
                        env=e, capture_output=True, text=True, errors='replace', timeout=600)
     text = p.stdout + p.stderr
     words = []
@@ -153,6 +153,14 @@ def main():
         code = subprocess.run([shutil.which('bash') or 'bash', 'scripts/port.sh', NAME, str(WORK / 'test.iso'), '--native-only', '--no-explore'],
                               cwd=ROOT, stdout=out, stderr=subprocess.STDOUT).returncode
     check('port.sh builds the program', code == 0, (WORK / 'port.log').read_text(errors='replace')[-400:])
+
+    # The capability report (docs/new-game.md, step 3): an exported SDK prints its game's, the plain engine says that it has none.
+    p = subprocess.run([str(RUNNER), '--capabilities'], capture_output=True, timeout=60)
+    said = p.stdout.decode('utf-8', 'replace').replace('\r\n', '\n').splitlines()
+    exported = (ROOT / 'PIPEKNIGHT').exists()
+    check('--capabilities prints %s' % ('the report' if exported else 'that there is none'),
+          p.returncode == 0 and said[0].startswith('game\t') and said[-1].startswith('sum\t') if exported and said else
+          p.returncode == 1 and len(said) == 1 and said[0].startswith('no report'), repr((p.returncode, said[:2], p.stderr[-200:])))
 
     for what, env, live in (('the build and the live translation', {'PS2_EE_LIVE': str(WORK / 'ee-live'), 'PS2_EE_LIVE_DRAIN': '1'}, True),
                             ('the interpreter', {'PS2_INTERP_RANGE': 'all'}, False)):
