@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+BASH = shutil.which('bash')  # setup.sh needs bash 4; /bin/bash on a Mac is 3.2
 
 
 class SetupTest(unittest.TestCase):
@@ -50,7 +51,7 @@ class SetupTest(unittest.TestCase):
         # the tests below exercise the installer, which runs only when asked for with --install-deps
         if install:
             args = args + ('--install-deps',)
-        return subprocess.run(['/bin/bash', str(self.root / 'scripts/setup.sh'), *args],
+        return subprocess.run([BASH, str(self.root / 'scripts/setup.sh'), *args],
                               env=dict(self.env, **env), text=True, capture_output=True)
 
     def log(self):

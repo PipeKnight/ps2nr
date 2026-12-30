@@ -210,13 +210,13 @@ if [ ! -f "$game/disc/SYSTEM.CNF" ]; then
   fi
   echo "the disc has no SYSTEM.CNF, so it is not a PlayStation 2 game disc (or the image is damaged)" >&2; exit 1
 fi
-boot=$(tr '\r' '\n' < "$game/disc/SYSTEM.CNF" | awk -f "$here/boot2.awk")  # the same reading as pnach.py (tabs, any case, BOM)
+boot=$(tr '\r' '\n' < "$game/disc/SYSTEM.CNF" | LC_ALL=C awk -f "$here/boot2.awk")  # the same reading as pnach.py (tabs, any case, BOM)
 program=${boot#*:}      # without "cdrom0:"
 program=${program#"${program%%[!\\/]*}"}  # without leading \ or /
 program=${program%;*}   # without ";1"
 if [ -z "$program" ]; then
   # a BOOT line (any case, spaces or tabs, a BOM) and no usable BOOT2 line: a PS1 disc
-  if tr '\r' '\n' < "$game/disc/SYSTEM.CNF" | awk '{ sub(/^(\357\273\277)?[ \t]*/, ""); if (tolower($0) ~ /^boot[ \t]*=/) found = 1 } END { exit !found }'; then
+  if tr '\r' '\n' < "$game/disc/SYSTEM.CNF" | LC_ALL=C awk '{ sub(/^(\357\273\277)?[ \t]*/, ""); if (tolower($0) ~ /^boot[ \t]*=/) found = 1 } END { exit !found }'; then
     echo "$ps1_disc" >&2; exit 1
   fi
   echo "SYSTEM.CNF names no BOOT2 program" >&2; exit 1

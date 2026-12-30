@@ -1,6 +1,7 @@
 # Prints the value of the first BOOT2 line of a SYSTEM.CNF, read the way scripts/pnach.py reads it: the key in any case,
 # spaces or tabs around it and around the "=", an optional byte order mark at the start. The value ends at the first space.
-# Line ends (CR LF or CR alone) are turned into LF by the caller: tr '\r' '\n' < SYSTEM.CNF | awk -f boot2.awk
+# Line ends (CR LF or CR alone) are turned into LF by the caller: tr '\r' '\n' < SYSTEM.CNF | LC_ALL=C awk -f boot2.awk
+# LC_ALL=C: macOS's awk compares letters, not bytes, in a UTF-8 locale and then misses the byte order mark.
 {
   line = $0
   sub(/^(\357\273\277)?[ \t]*/, "", line)
