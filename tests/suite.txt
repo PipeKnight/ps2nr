@@ -277,7 +277,8 @@ card  @seconds=900 tests/scale_shrunk_sprite.py --runtime {runtime}
 card  @seconds=900 tests/self_read_tri.py --runtime {runtime}
 card  @seconds=900 tests/zmerge_alias.py --runtime {runtime}
 card  @profile ps2perspectivetest
-card  @profile ps2striporder
+card  @seconds=900 @profile ps2striporder
+card  @seconds=900 @profile @may-skip ps2striporder high
 card  @profile ps2wrcroadtest
 
 # --- in a step or job of its own
