@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Builds and runs the tests that tests/suite.txt lists, several at a time, and says at the end what failed.
+
+    python3 tests/suite.py --build build/ci                    the tests of a push (group "push")
+    python3 tests/suite.py --build build/ci --group nightly    another group; may be given more than once
+    python3 tests/suite.py --build build/ci --only vif         only the lines that contain this text
+    python3 tests/suite.py --build build/ci --unlisted         in an exported SDK: also the tests its profile brings along
+    python3 tests/suite.py --list                              what would run on this system
+    python3 tests/suite.py --check                             is every test of the repository in the list?
+
+A test passes when it ends with 0. Nothing else counts as passed: a program that cannot be built, one that ends with 77 ("skipped, no
+compiler"), one that crashes and one that runs past its limit all fail the run. Every test has a folder of its own as its current folder.
+What a test printed is shown when it fails and is kept in <build>/suite/<number>-<name>.log.
+"""
+import argparse
+import concurrent.futures
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+LIST = ROOT / 'tests/suite.txt'
+GROUPS = ('push', 'nightly', 'port', 'host', 'card', 'own', 'tool')
+SYSTEMS = {'windows': os.name == 'nt', 'unix': os.name != 'nt', 'linux': sys.platform.startswith('linux'), 'macos': sys.platform == 'darwin'}
+
+
+HELPERS = ('ps2dvdread',)  # programs of a profile that are no tests
+
+
+class Test:
+    def __init__(self, line, number):
+        words = line.split('#')[0].split()
+        self.line, self.number = number, 0
+        self.group, words = words[0], words[1:]
+        self.env, self.alone, self.seconds, self.here = {}, False, 300, True
+        while words and (words[0][0] == '@' or re.match(r'[A-Z][A-Z0-9_]*=', words[0])):
+            word = words.pop(0)
+            if word == '@alone':
+                self.alone = True
+            elif word.startswith('@seconds='):
+                self.seconds = int(word[9:])
+            elif word[1:] in SYSTEMS:
+                self.here = self.here and SYSTEMS[word[1:]]
+            elif word[0] == '@':
+                raise ValueError(f'tests/suite.txt:{number}: unknown word {word}')
+            else:
+                name, value = word.split('=', 1)
+                self.env[name] = value
+        if self.group not in GROUPS or not words:
+            raise ValueError(f'tests/suite.txt:{number}: cannot read this line')
+        self.words = words
+        self.text = ' '.join(words)
+        self.script = words[0] if words[0].endswith(('.py', '.ps1')) else None
+
+    def programs(self):
+        """The build targets this test needs."""
+        named = [] if self.script else [self.words[0]]
+        return named + [w[6:] for w in self.words if w.startswith('{bin}/')]
+
+
+def read_list(text=None):
+    lines = (LIST.read_text(encoding='utf-8') if text is None else text).splitlines()
+    tests = [Test(line, n) for n, line in enumerate(lines, 1) if line.split('#')[0].strip()]
+    for n, test in enumerate(tests, 1):
+        test.number = n
+    return tests
+
+
+def missing():
+    """Tests of the repository that the list does not name, and names in the list that no longer exist."""
+    tests = read_list()
+    listed = {w for t in tests for w in [t.words[0], *t.programs()]}
+    cmake = (ROOT / 'CMakeLists.txt').read_text(encoding='utf-8')
+    targets = set(re.findall(r'add_executable\((ps2\w*)', cmake)) - {'ps2run', 'ps2web'}
+    scripts = {f'tests/{p.name}' for p in (ROOT / 'tests').iterdir() if p.suffix in ('.py', '.ps1')} - {'tests/suite.py'}
+    here = {name for name in listed if name.endswith(('.py', '.ps1')) and not (ROOT / name).is_file()}
+    return sorted((targets | scripts) - listed), sorted(here | {n for n in listed if n.startswith('ps2')} - targets)
+
+
+def powershell():
+    return str(Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
+
+
+def stop(process):
+    """Ends a test that ran past its limit, with the programs it started."""
+    if os.name == 'nt':
+        subprocess.run(['taskkill', '/F', '/T', '/PID', str(process.pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.wait()
+
+
+def run(test, names, logs):
+    name = re.sub(r'[^\w.-]+', '_', f'{test.number:03}-{Path(test.words[0]).name}')
+    work = logs / name
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    names = dict(names, work=work.as_posix())
+
+    def fill(word):
+        return re.sub(r'\{(\w+)\}', lambda m: names[m[1]], word)
+
+    words = [fill(w) for w in test.words]
+    exe = '.exe' if os.name == 'nt' else ''
+    words = [w + exe if o.startswith('{bin}/') else w for o, w in zip(test.words, words)]
+    if test.script and test.script.endswith('.py'):
+        command = [sys.executable, '-B', str(ROOT / words[0]), *words[1:]]
+    elif test.script:
+        command = [powershell(), '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(ROOT / words[0]), *words[1:]]
+    else:
+        command = [str(Path(names['bin']) / (words[0] + exe)), *words[1:]]
+    env = dict(os.environ, **{k: fill(v) for k, v in test.env.items()})
+    log = logs / f'{name}.log'
+    started = time.monotonic()
+    with open(log, 'wb') as out:
+        try:
+            process = subprocess.Popen(command, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                       start_new_session=os.name != 'nt')
+        except OSError as error:
+            out.write(str(error).encode())
+            return test, 'does not start', 0.0, log
+        try:
+            code = process.wait(timeout=test.seconds)
+            result = '' if code == 0 else f'ended with {code if code < 0x80000000 else hex(code)}'
+        except subprocess.TimeoutExpired:
+            stop(process)
+            result = f'ran past its limit of {test.seconds} s'
+    return test, result, time.monotonic() - started, log
+
+
+def cached(build, name):
+    found = re.search(rf'^{name}(?::\w+)?=(.*)$', (build / 'CMakeCache.txt').read_text(encoding='utf-8', errors='replace'), re.M)
+    return found[1] if found else ''
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--build', type=Path, help='a configured build folder (cmake -S . -B build/ci -G Ninja ...)')
+    parser.add_argument('--tools', type=Path, default=ROOT / 'build/tools', help='the folder with eerecomp and vurecomp')
+    parser.add_argument('--group', action='append', choices=GROUPS[:5])
+    parser.add_argument('--only', default='')
+    parser.add_argument('--jobs', type=int, default=min(4, os.cpu_count() or 1))
+    parser.add_argument('--no-build', action='store_true', help='the programs are there already')
+    parser.add_argument('--unlisted', action='store_true')
+    parser.add_argument('--list', action='store_true')
+    parser.add_argument('--check', action='store_true')
+    args = parser.parse_args()
+
+    if args.check:
+        absent, gone = missing()
+        for name in absent:
+            print(f'{name} is not in tests/suite.txt')
+        for name in gone:
+            print(f'tests/suite.txt names {name}, which does not exist')
+        print(f'test list: {len(absent) + len(gone)} failed')
+        return 1 if absent or gone else 0
+
+    groups = args.group or ['push']
+    tests = [t for t in read_list() if t.group in groups and t.here and args.only in t.text]
+    if args.unlisted:
+        tests += [Test(f'push {name}', 0) for name in missing()[0] if name.startswith('ps2') and name not in HELPERS]
+    if args.list:
+        print('\n'.join(f'{t.group:8} {t.text}' for t in tests))
+        return 0
+    if not tests:
+        sys.exit('no test matches')
+    if not args.build or not (args.build / 'CMakeCache.txt').is_file():
+        sys.exit('--build: configure this folder first (cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release)')
+
+    build, tools, exe = args.build.resolve(), args.tools.resolve(), '.exe' if os.name == 'nt' else ''
+    names = {'bin': build.as_posix(), 'root': ROOT.as_posix(), 'cxx': cached(build, 'CMAKE_CXX_COMPILER'),
+             'runtime': (build / 'libps2runtime.a').as_posix(), 'chdunpack': (build / f'chdunpack{exe}').as_posix(),
+             'eerecomp': (tools / f'eerecomp{exe}').as_posix(), 'vurecomp': (tools / f'vurecomp{exe}').as_posix()}
+    logs = build / 'suite'
+    logs.mkdir(exist_ok=True)
+
+    code = 0
+    if not args.no_build and any(t.programs() or '{' in t.text for t in tests):
+        programs = {p for t in tests for p in t.programs()}
+        programs |= {'ps2runtime'} if any('{runtime}' in t.text for t in tests) else set()
+        programs |= {'chdunpack'} if any('{chdunpack}' in t.text for t in tests) else set()
+        programs = sorted(programs)
+        started = time.monotonic()
+        # -k 0: one program that does not compile must not hide the results of the others; its own test fails below
+        code = subprocess.run([cached(build, 'CMAKE_MAKE_PROGRAM') or 'ninja', '-C', str(build), '-j', str(args.jobs), '-k', '0', *programs]).returncode
+        print(f'suite: built {len(programs)} programs in {time.monotonic() - started:.0f} s' + ('' if code == 0 else ', with errors'), flush=True)
+
+    failed, times = [], []
+
+    def report(result):
+        test, why, seconds, log = result
+        times.append((seconds, test.text))
+        print(f'{"FAIL" if why else "ok  "} {seconds:7.1f} s  {test.text}' + (f': {why}' if why else ''), flush=True)
+        if why:
+            failed.append((test, why))
+            text = log.read_text(encoding='utf-8', errors='replace').splitlines()
+            print('\n'.join('     | ' + line for line in text[-40:]), flush=True)
+
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        for done in concurrent.futures.as_completed([pool.submit(run, t, names, logs) for t in tests if not t.alone]):
+            report(done.result())
+    for test in tests:
+        if test.alone:
+            report(run(test, names, logs))
+
+    print('longest: ' + ', '.join(f'{text} {seconds:.0f} s' for seconds, text in sorted(times, reverse=True)[:8]))
+    for test, why in failed:
+        print(f'FAILED  {test.text}: {why}')
+    print(f'suite: {len(tests)} tests, {len(failed)} failed' + ('' if code == 0 else '; the build had errors'))
+    return 1 if failed or code else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

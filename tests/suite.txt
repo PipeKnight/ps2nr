@@ -1,0 +1,275 @@
+# Every test program and test script, how it is called and where it can run. tests/suite.py reads this list; its --check fails when a
+# test in CMakeLists.txt or tests/ is missing here, so a new test cannot be forgotten.
+#
+#   group  [name=value ...] [@word ...]  command and arguments
+#
+# Groups
+#   push      needs no disc, no graphics adapter and no built game: on every push
+#   nightly   the same, but long: in the nightly run only
+#   port      builds a made-up game with scripts/port.sh
+#   host      a program of the player's window (keys, menus, controllers): needs a build with a made-up game (PS2_GENERATED)
+#   card      needs a graphics adapter, a software one is enough
+#   own       runs in a step or job of its own (the reason stands beside it)
+#   tool      measures, makes files or takes a recording: not a test by itself
+#
+# @unix, @windows, @linux, @macos: only there. @alone: nothing beside it (it measures time). @seconds=N: its time limit (default 300).
+# {eerecomp} {vurecomp} {chdunpack} {runtime} {cxx} {bin} {root} {work}: filled in by suite.py. A first word that ends in .py is a script
+# in the repository, .ps1 runs in Windows PowerShell 5.1, anything else is a program of the build folder.
+
+# --- the EE, its dispatcher and live translation
+push  ps2icachetest
+push  @seconds=600 ps2eetier1test
+push  @seconds=600 ps2eetier1livetest
+nightly @alone @seconds=600 ps2eetier1livetest --stress 60
+push  ps2liveguesstest
+push  ps2programunitstest
+push  ps2dispatchmoduletest
+push  ps2dispatchstacktest
+push  @seconds=600 ps2eeliveupgradetest
+push  @seconds=600 ps2eelivelisttest
+push  @seconds=600 ps2eelivereusetest
+push  @seconds=600 ps2eelivereuse2test
+push  @seconds=600 ps2eeliveimagetest
+push  @seconds=600 ps2eeliverelinktest
+push  @seconds=600 ps2eeliveflattest
+push  @seconds=600 ps2eeliveweaktest
+push  ps2watchlooptest
+push  ps2watchloop3test
+push  ps2getcop0test
+push  ps2eipendingtest
+push  ps2irqtracetest
+push  ps2stuckroutinetest
+push  ps2ownsyscalltest
+push  ps2timergatetest
+push  ps2timerspintest
+push  ps2mmitest
+push  ps2iosubwordw1ctest
+push  ps2dmachcrstoptest
+push  ps2airbladedmatest
+push  ps2eespeedtest 50
+push  ps2eespeedtest 99
+push  ps2eespeedtest 200
+push  ps2eespeedtest 49
+push  ps2loadfileelftest
+push  ps2threadreporttest
+
+# --- the vector units and VIF
+push  ps2vu0inlinetest
+push  ps2vu0polltest
+push  ps2vuregtest
+push  ps2vucleanuptest
+push  ps2vucliptest quick
+nightly @seconds=1200 ps2vucliptest
+push  ps2vuroundtest
+push  ps2vuefutest
+push  ps2decodecachetest
+push  ps2viftest
+push  ps2viflosttest
+push  ps2viflostcompiledtest
+push  ps2vifreadbacktest
+push  ps2vifunpacktest
+push  ps2vifdefertest
+push  ps2vifdefertest off
+push  ps2path1signaltest
+push  ps2gifrunawaytest
+
+# --- the IOP, its modules, the disc and the cards
+push  ps2thbasetest
+push  ps2iopthreadstest
+push  ps2iopclocktest
+push  ps2iopcurrenttest
+push  ps2ioploadcoretest
+push  ps2iopboundstest
+push  ps2iopdecodetest
+push  ps2iopresettest
+push  ps2iopbootflagstest
+push  ps2iomandrvtest
+push  ps2romdirtest
+push  ps2talestest
+push  ps2sifcmdtest
+push  ps2sifsprtest
+push  ps2sifunhandledtest
+push  ps2sifdmatest
+push  ps2sifcalllogtest
+push  ps2sifcalloverlaptest
+push  ps2sifheldtest
+push  ps2sifbindtest
+push  ps2sifcallnobuftest
+push  ps2uncachedreadtest
+push  ps2fileiolayoutstest
+push  ps2cdvdsctest
+push  ps2cdvdseektest
+push  ps2cdvdseektest off
+push  ps2cdvdeeseektest
+push  ps2cdvdeeseektest off
+push  ps2cdvdreadytest
+push  ps2cdvdcommandstest
+push  ps2cdvdstreamstattest
+push  ps2disclayerstest
+push  ps2discinputtest
+push  ps2usbsingstartest
+push  ps2usbsingstartest off
+push  ps2cardfilestest
+push  ps2savetest {work}
+
+# --- sound
+push  ps2spu2core0test
+push  ps2spu2mixrandomtest
+push  ps2spu2mixsaturatetest
+push  ps2spu2envxtest
+push  ps2spu2summarytest
+push  ps2spustoppedtest
+push  ps2admaprogresstest
+
+# --- the GS without an adapter, and the video decoder
+push  PS2_GS=cpu ps2gscopytest
+push  PS2_GS=cpu ps2clutcpsmtest
+push  ps2bilinearcuttest --cpu
+push  ps2mipmaptest --cpu
+push  ps2mipspantest 200
+nightly @seconds=900 ps2mipspantest
+push  ps2trustedtest
+push  ps2triangletexeltest
+push  ps2pcsx2textest
+push  ps2overridearenatest
+push  ps2drawsetuptest
+push  ps2drawstriptest
+push  ps2tilelisttest
+push  ps2striplisttest
+push  ps2displaylinestest
+push  ps2timewaittest
+push  ps2queuestresstest
+push  ps2idctexacttest 1000000
+nightly @seconds=900 ps2idctexacttest
+push  ps2ipuoutendtest
+push  ps2ipubdecintratest
+
+# --- the host's parts that need no window
+push  ps2bigstacktest
+push  ps2exitbackgroundtest
+push  ps2hidehometest
+push  @alone ps2pacetest
+push  ps2pacecopytest
+push  ps2frameclocktest
+push  ps2stateratetest
+push  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ps2startsdltest
+
+# --- scripts: the recompilers
+push  tests/analysis_slot_return.py --recompiler {eerecomp}
+push  tests/analysis_tailcall.py --recompiler {eerecomp}
+push  tests/analysis_weak_checks.py --recompiler {eerecomp}
+push  tests/elf_bss.py --recompiler {eerecomp}
+push  tests/init_tables.py --recompiler {eerecomp}
+push  tests/codegen_countdown.py --recompiler {eerecomp}
+push  tests/codegen_fallthrough.py --recompiler {eerecomp}
+push  tests/codegen_labels.py --recompiler {eerecomp}
+push  tests/codegen_vu0_flags.py --recompiler {eerecomp}
+push  tests/codegen_vu0_known.py --recompiler {eerecomp}
+push  tests/codegen_vu_integer.py --recompiler {eerecomp} --compiler {cxx} --work {work}/new
+push  tests/toggle_slot.py --recompiler {eerecomp}
+push  @seconds=900 tests/disc_boot.py --recompiler {eerecomp} --runtime {runtime} --cxx {cxx}
+push  tests/fpu_half_damage.py {cxx}
+push  @seconds=900 tests/float_fuzz.py --eerecomp {eerecomp}
+push  @seconds=900 scripts/test_vu_codegen.py {cxx}
+push  @seconds=900 CXX={cxx} scripts/test_vu0_codegen.py
+push  @seconds=900 CXX={cxx} tests/vu0_rounding.py {root}
+push  @seconds=900 tests/vu_hop.py {cxx}
+push  @seconds=900 tests/vu_kick_late.py {cxx}
+push  @seconds=900 tests/vu_kick_open.py {cxx}
+push  @seconds=900 tests/vu_loi.py {cxx}
+push  @seconds=900 tests/vu_qkey.py {cxx}
+push  @seconds=900 tests/vu_shift.py {cxx}
+push  @seconds=900 tests/vu_slot_target.py {cxx}
+push  @seconds=900 tests/vu_waitp.py {cxx}
+push  tests/vurecomp_incremental.py --vurecomp {vurecomp}
+push  tests/vurecomp_ovlytab.py --vurecomp {vurecomp}
+push  @windows @seconds=900 tests/vu_variants.py
+
+# --- scripts: discs, cards, packs, sound, setup
+push  tests/boot2_cases.py
+push  tests/ps1_disc.py
+push  tests/disc_bincue.py
+push  tests/disc_py_input.py
+push  tests/chd_check.py --chdunpack {chdunpack}
+push  @seconds=600 CXX={cxx} tests/zstd_check.py --quick
+push  tests/card_files.py --cardtest {bin}/ps2cardfilestest
+push  tests/pack_ee_live.py
+push  tests/pack_split.py
+push  tests/build_fallback.py
+push  tests/port_stale.py
+push  tests/switch_early.py
+push  @seconds=600 CXX={cxx} tests/spu2_diff.py
+push  @unix tests/setup.py
+push  @unix tests/sdl2_configure.py
+push  tests/pcsx2_setup.py
+push  @unix @seconds=600 tests/run_ahead.py {bin}/ps2snapshottest
+push  CXX={cxx} tests/gs_zero_line.py --runtime {runtime}
+push  @windows tests/odd_path.py
+
+# --- scripts: the Windows app and its tools
+push  @windows tests/app-chd-check.ps1
+push  @windows tests/app-hide-home.ps1
+push  @windows tests/app-icon.ps1
+push  @windows tests/app-local-pnach.ps1
+push  @windows tests/app-new-graphics.ps1
+push  @windows tests/app-send-report.ps1
+push  @windows tests/app-tex-pack.ps1
+push  @windows tests/app-wrong-processor.ps1
+push  @windows tests/portable_busybox.ps1
+push  @windows tests/portable_unpack.ps1
+
+# --- a made-up game, built the way a developer builds a real one
+port  @seconds=2400 tests/exec_chain.py
+port  @seconds=2400 tests/delay_branch.py
+port  @seconds=2400 tests/run_ahead_elf.py
+
+# --- the player's window
+host  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ps2padtest
+host  ps2keymaptest
+host  ps2keymapwidescreentest
+host  ps2videofiltertest
+host  ps2logfoldtest
+host  ps2slowhinttest
+host  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ps2quickmenuinputtest
+host  tests/audio_menu.py {bin}/ps2audiomenutest
+
+# --- pictures
+card  ps2mipmaptest
+card  ps2bilinearcuttest
+card  ps2scaletransitiontest
+card  ps2texnamestest
+card  ps2blitlookstest {root}/runtime/src/gs/gpu/blit.wgsl
+card  @seconds=900 tests/depth_trip.py --runtime {runtime}
+card  @seconds=900 tests/scale_cover.py --runtime {runtime}
+card  @seconds=900 tests/scale_edges.py --runtime {runtime}
+card  @seconds=900 tests/scale_nearest_rt.py --runtime {runtime}
+card  @seconds=900 tests/scale_shrunk_sprite.py --runtime {runtime}
+card  @seconds=900 tests/self_read_tri.py --runtime {runtime}
+card  @seconds=900 tests/zmerge_alias.py --runtime {runtime}
+
+# --- in a step or job of its own
+own   ps2pcsx2losslogtest              # the renderer job
+own   ps2pcsx2wiretest                 # the renderer job's library and an adapter
+own   ps2pcsx2losstest                 # the same
+own   ps2pcsx2cuttest                  # the same
+own   ps2pcsx2menutest                 # the same
+own   tests/pcsx2_gs_isa.py            # the renderer job
+own   tests/pcsx2_list.py              # the renderer job
+own   tests/linux_names.py             # reads the renderer's library
+own   tests/gs_auto.py                 # needs a Windows game build with the renderer
+own   tests/ee_tier1_suite.py          # after scripts/autotests.py
+own   tests/vu_efu.py                  # after scripts/autotests.py vu/lower/efu
+own   tests/disc_layer1_cases.py       # after scripts/autotests.py cpu/ee/alu
+own   tests/win_imports.py             # reads a Windows ps2run.exe
+own   ps2snapshottest                  # tests/run_ahead.py drives it
+own   ps2audiomenutest                 # tests/audio_menu.py drives it
+own   ps2depthtriptest                 # tests/depth_trip.py builds and drives it
+own   tests/app-report-send.ps1        # writes to the live report inbox: never in CI
+own   tests/app-update-check.ps1       # asks GitHub's API about an unpacked release
+own   ps2bigstacktest_small            # has to crash: the counter-proof of ps2bigstacktest
+
+# --- not tests by themselves
+tool  ps2floatfuzz                     # tests/float_fuzz.py builds what it compares
+tool  ps2hwalpha                       # asks the graphics adapter how it blends
+tool  ps2hwprobe                       # the same for its precision
+tool  tests/chd_fixtures.py            # data of tests/chd_check.py

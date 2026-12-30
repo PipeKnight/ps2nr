@@ -1,40 +1,111 @@
 name: ci
 
-# Builds the tools and the runtime on Linux and macOS and runs the tests that need no disc image and no GPU.
-# No warnings-as-errors: only a failed build or a failed test fails a run.
+# Builds the tools and the runtime on Linux, macOS and Windows and runs what needs no disc image and no graphics card:
+#   tests     tests/suite.txt, group "push" (nightly also "nightly"), and a made-up game built with scripts/port.sh (group "port")
+#   autotests the free ps2autotests programs
+#   exports   every profile's SDK is exported twice and has to come out the same
+#   sdk       exported SDKs built and tested: one of each family on a push, all of them in the nightly run
+#   renderer  PCSX2's graphics part, as far as it goes without a card
+#   web       the browser build compiles
+# A game may take only a commit whose nightly run (or a run started by hand with "full") is green: CONTRIBUTING.md.
+# No warnings-as-errors yet: only a failed build or a failed test fails a run.
 on:
   push:
-    branches: [main]
+    branches: [main, 'test/**']
     paths-ignore: ['**.md']
   pull_request:
     paths-ignore: ['**.md']
+  schedule:
+    - cron: '17 1 * * *'
   workflow_dispatch:
+    inputs:
+      full:
+        description: Everything the nightly run does (all SDKs, the long tests)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
+# Every commit on main is tested to its end. On other branches and in pull requests a newer push stops the run before it.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  PS2_AVX2: '0'   # shared runners: no -mavx2
+  CCACHE_MAXSIZE: 500M
+  FULL: ${{ github.event_name == 'schedule' || inputs.full == true }}
 
 jobs:
-  unix:
+  plan:
+    # Which SDKs this run builds, and whether a nightly run has anything new to look at.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sdks: ${{ steps.plan.outputs.sdks }}
+      needed: ${{ steps.plan.outputs.needed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          needed=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            done=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event schedule --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+            [ "$done" = 0 ] || needed=false
+          fi
+          if [ "$FULL" = true ]; then sdks=$(basename -s .diff profiles/*.diff)
+          # one of each family: WRC, Genki's street races, Codemasters, a game with an engine of its own
+          else sdks="wrc-4 tokyo-xtreme-racer-3 toca-race-driver-3 rumble-racing"; fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          echo "sdks=$(printf '%s\n' $sdks | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  exports:
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - name: Offline replay, card, timing, export and test-list checks
+        run: python3 -B -m unittest discover -s tests/synthetic -p 'test_qa*.py' -v
+      - name: Verify two independent exports of every SDK
+        run: python3 -B scripts/check_profiles.py --output "$RUNNER_TEMP/sdk-inventory.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: sdk-inventory
+          path: ${{ runner.temp }}/sdk-inventory.json
+          retention-days: 14
+
+  tests:
     name: ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-x86_64, os: ubuntu-24.04 }
-          - { name: macos-arm64, os: macos-15 }   # macos-14 images are retired on 2026-11-02
+          - { name: linux-tests, os: ubuntu-24.04, groups: --group push }
+          - { name: linux-made-up-game, os: ubuntu-24.04, groups: --group port }
+          - { name: windows-tests, os: windows-2022, groups: --group push }
+          - { name: windows-made-up-game, os: windows-2022, groups: --group port }
+          - { name: macos-arm64, os: macos-15, groups: --group push --group port }   # Macs are scarce: one job
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    env:
-      PS2_AVX2: '0'   # shared runners: no -mavx2
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Offline replay, card, timing and VU checks
-        run: python3 -B -m unittest discover -s tests/synthetic -p 'test_qa*.py' -v
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
 
       - name: Install tools (Linux)
         if: runner.os == 'Linux'
@@ -49,156 +120,223 @@ jobs:
           brew install bash ninja sdl2 ccache
           echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
 
-      - uses: actions/setup-node@v4
+      - name: Cache the portable tools (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        with:
+          path: tools/portable
+          key: portable-${{ hashFiles('scripts/portable.ps1') }}
+
+      # The tools a player's PC gets, installed the way it installs them: by Windows PowerShell 5.1.
+      - name: Install tools (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/portable.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          choco install ccache --no-progress -y | Select-Object -Last 3
+          "$pwd\tools\portable\llvm-mingw\bin", "$pwd\tools\portable\cmake\bin", "$pwd\tools\portable\ninja" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          "CCACHE_DIR=$env:USERPROFILE\.ccache" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
           node-version: 22   # scripts/test_vu_codegen.py runs WebAssembly SIMD cases
 
-      - name: Cache wgpu-native
-        uses: actions/cache@v4
+      - name: Cache wgpu-native, SDL2 and DXC
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
-          path: third_party/wgpu-native
-          key: wgpu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/fetch_wgpu.sh') }}
+          path: third_party
+          key: libs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/fetch_*.sh') }}
 
-      - name: Cache compiler output
-        uses: actions/cache@v4
+      - name: Compiled objects of earlier runs
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: ~/.ccache
           key: ccache-${{ matrix.name }}-${{ github.sha }}
-          restore-keys: ccache-${{ matrix.name }}-
+          restore-keys: |
+            ccache-${{ matrix.name }}-
+            ccache-${{ runner.os == 'Linux' && 'linux' || runner.os == 'Windows' && 'windows' || 'macos' }}-
 
       - name: Tools (scripts/setup.sh)
         run: |
           bash --version | head -n 1
-          # setup.sh, port.sh and ps2tools.py also run Ninja directly.
-          mkdir -p "$RUNNER_TEMP/qa-bin"
-          export CI_NINJA="$(command -v ninja)"
-          echo "CI_NINJA=$CI_NINJA" >> "$GITHUB_ENV"
-          cat > "$RUNNER_TEMP/qa-bin/ninja" <<'SH'
-          #!/bin/sh
-          # Ninja passes arguments after -t to the tool (e.g. CMake's restat).
-          exec "$CI_NINJA" -j "${PS2_JOBS:-4}" "$@"
-          SH
-          chmod +x "$RUNNER_TEMP/qa-bin/ninja"
-          export PATH="$RUNNER_TEMP/qa-bin:$PATH"
-          echo "$RUNNER_TEMP/qa-bin" >> "$GITHUB_PATH"
           bash scripts/setup.sh --native-only
 
-      - name: Verify two independent exports of every SDK
-        if: runner.os == 'Linux'
-        run: python3 -B scripts/check_profiles.py --output "$RUNNER_TEMP/sdk-inventory.json"
-
-      - name: Runtime and test programs
+      - name: Build and run the tests
         run: |
           ROOT="$PWD"
           . scripts/cxx.sh
+          "$cxx_bin" --version | head -n 1
           cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2_REQUIRE_SDL2=ON "${cxx_flags[@]}"
-          ninja -j 4 -C build/ci ps2frameclocktest ps2startsdltest ps2vifdefertest ps2stateratetest
-          build/ci/ps2frameclocktest
-          build/ci/ps2startsdltest
-          build/ci/ps2stateratetest
-          build/ci/ps2vifdefertest
-          build/ci/ps2vifdefertest off 2>"$RUNNER_TEMP/vif-off.log"
-          grep -F '1 programs started on VU1, 0 held back' "$RUNNER_TEMP/vif-off.log"
-          ninja -j 4 -C build/ci ps2runtime vujit_dump ps2thbasetest ps2sifcmdtest ps2sifbindtest ps2savetest ps2discinputtest ps2iopboundstest ps2romdirtest ps2cardfilestest chdunpack
-          ninja -j 4 -C build/ci ps2vifreadbacktest ps2vuregtest ps2gscopytest ps2clutcpsmtest ps2eeliveflattest ps2eeliveweaktest ps2eeliverelinktest ps2eelivereuse2test ps2bilinearcuttest
-          ccache -s | head -n 5 || true
-          echo "CXX_BIN=$cxx_bin" >> "$GITHUB_ENV"
+          PY=$(command -v python3 || command -v python)
+          extra=
+          [ "$FULL" != true ] || [[ "$GROUPS_HERE" != *push* ]] || extra="--group nightly"
+          "$PY" -B tests/suite.py --build build/ci $GROUPS_HERE $extra
+        env:
+          GROUPS_HERE: ${{ matrix.groups }}
 
-      - name: Record and replay two and four controllers through SIO2
-        if: runner.os == 'Linux'
+      - name: Small programs that CMake does not know
+        if: contains(matrix.groups, 'push') && !cancelled()
         run: |
-          ninja -j 4 -C build/ci ps2snapshottest
-          python3 -B tests/run_ahead.py build/ci/ps2snapshottest
-
-      - name: Tests without a disc
-        run: |
-          build/ci/ps2thbasetest
-          build/ci/ps2sifcmdtest
-          build/ci/ps2sifbindtest
-          build/ci/ps2vifreadbacktest
-          build/ci/ps2vuregtest
-          PS2_GS=cpu build/ci/ps2gscopytest
-          PS2_GS=cpu build/ci/ps2clutcpsmtest
-          build/ci/ps2bilinearcuttest
-          build/ci/ps2savetest "$RUNNER_TEMP/savetest"
-          build/ci/ps2discinputtest
-          build/ci/ps2iopboundstest
-          build/ci/ps2romdirtest
-          build/ci/ps2cardfilestest
-          build/ci/ps2eeliveflattest
-          build/ci/ps2eeliveweaktest
-          build/ci/ps2eeliverelinktest
-          build/ci/ps2eelivereuse2test
-          "$CXX_BIN" -std=c++20 -O2 tests/stretch_test.cpp host/stretch.cpp -o build/ci/stretchtest
-          build/ci/stretchtest
-          "$CXX_BIN" -std=c++20 -O2 tests/switch_file_test.cpp host/switch_file.cpp -o build/ci/switchfiletest
-          build/ci/switchfiletest
-          for t in analysis_tailcall analysis_weak_checks elf_bss init_tables codegen_fallthrough codegen_labels toggle_slot; do
-            python3 tests/$t.py --recompiler build/tools/eerecomp
+          ROOT="$PWD"
+          . scripts/cxx.sh
+          for t in stretch switch_file; do
+            "$cxx_bin" -std=c++20 $cxx_stdlib -O2 tests/${t}_test.cpp host/$t.cpp -o build/ci/${t}_test
+            build/ci/${t}_test
           done
-          python3 tests/disc_boot.py --recompiler build/tools/eerecomp --runtime build/ci/libps2runtime.a --cxx "$CXX_BIN"
-          python3 tests/fpu_half_damage.py "$CXX_BIN"
-          python3 scripts/test_vu_codegen.py "$CXX_BIN"
-          CXX="$CXX_BIN" python3 scripts/test_vu0_codegen.py
-          CXX="$CXX_BIN" python3 tests/vu0_rounding.py .
-          ninja -j 4 -C build/ci ps2vu0inlinetest
-          build/ci/ps2vu0inlinetest
-          python3 tests/vu_slot_target.py "$CXX_BIN"
-          python3 tests/vurecomp_incremental.py --vurecomp build/tools/vurecomp
-          python3 tests/vurecomp_ovlytab.py --vurecomp build/tools/vurecomp
-          python3 tests/chd_check.py --chdunpack build/ci/chdunpack
-          python3 tests/card_files.py --cardtest build/ci/ps2cardfilestest
 
-      # Live translation: the runtime translates PS2 code to C++ while a made-up program runs and compiles it with the runner's own
-      # C++ compiler (on the Mac, Apple's clang). Its own step, so it cannot hide the results above. Every test runs even if one
-      # fails; exit code 77 means "no compiler found, skipped", which counts as a failure here, since the compile is what we test.
-      - name: Live translation tests (made-up programs, no disc)
-        timeout-minutes: 20
-        run: |
-          live="ps2eeliveupgradetest ps2eelivelisttest ps2eelivereusetest ps2eelivereuse2test ps2eeliveimagetest ps2eeliverelinktest ps2eeliveflattest"
-          ninja -j 4 -C build/ci $live
-          failed=0
-          for t in $live; do
-            echo "== $t"
-            rc=0
-            build/ci/$t || rc=$?
-            echo "== $t exit code $rc"
-            [ "$rc" -eq 0 ] || failed=1
-          done
-          exit $failed
-
-      - name: Free test programs (ps2autotests), one on macOS
-        if: runner.os == 'macOS'
+      - name: One free test program (ps2autotests)
+        if: runner.os == 'macOS' && !cancelled()
         env:
           GITHUB_TOKEN: ${{ github.token }}   # the test listing comes from GitHub's API, which limits anonymous requests
         run: PS2_JOBS=4 python3 scripts/autotests.py --jobs 1 --timeout 900 cpu/ee/alu
 
-      - name: Free test programs (ps2autotests), all on Linux
-        if: runner.os == 'Linux'
-        timeout-minutes: 25
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: PS2_JOBS=1 python3 scripts/autotests.py --jobs 4 --timeout 900
+      - name: Keep the compiled objects
+        if: github.ref == 'refs/heads/main' && !cancelled()
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ matrix.name }}-${{ github.sha }}
 
       - name: Keep the logs of a failed run
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: logs-${{ matrix.name }}
+          path: |
+            build/ci/suite/*.log
+            build/*-test/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  autotests:
+    name: linux-ps2autotests
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libsdl2-dev ccache
+          # Four test programs are built side by side, one compiler each. setup.sh, port.sh and ps2tools.py run Ninja directly.
+          mkdir -p "$RUNNER_TEMP/qa-bin"
+          printf '#!/bin/sh\n# Ninja passes arguments after -t to the tool.\nexec %s -j "${PS2_JOBS:-4}" "$@"\n' "$(command -v ninja)" > "$RUNNER_TEMP/qa-bin/ninja"
+          chmod +x "$RUNNER_TEMP/qa-bin/ninja"
+          echo "$RUNNER_TEMP/qa-bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        with:
+          path: third_party
+          key: libs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/fetch_*.sh') }}
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        with:
+          path: ~/.ccache
+          key: ccache-linux-autotests-${{ github.sha }}
+          restore-keys: |
+            ccache-linux-autotests-
+            ccache-linux-
+      - name: Free test programs (ps2autotests)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/setup.sh --native-only
+          PS2_JOBS=1 python3 scripts/autotests.py --jobs 4 --timeout 900
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        if: github.ref == 'refs/heads/main' && !cancelled()
+        with:
+          path: ~/.ccache
+          key: ccache-linux-autotests-${{ github.sha }}
+      - name: Keep the logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: logs-ps2autotests
           path: games/_autotests/
           if-no-files-found: ignore
           retention-days: 3
+
+  sdk:
+    # The engine as a game gets it: exported with its profile, then built and tested outside Git.
+    name: sdk ${{ matrix.game }}
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        game: ${{ fromJSON(needs.plan.outputs.sdks) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GAME: ${{ matrix.game }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libsdl2-dev ccache
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: 22
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        with:
+          path: third_party
+          key: libs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/fetch_*.sh') }}
+      # Most files of an SDK are the same as in the engine, so its objects start from the engine's.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        with:
+          path: ~/.ccache
+          key: ccache-sdk-${{ matrix.game }}-${{ github.sha }}
+          restore-keys: |
+            ccache-sdk-${{ matrix.game }}-
+            ccache-linux-tests-
+      - name: Export the SDK
+        run: |
+          python3 -B scripts/export_backend.py "$GAME" "$GITHUB_SHA" "$RUNNER_TEMP/sdk.zip"
+          mkdir sdk
+          unzip -q "$RUNNER_TEMP/sdk.zip" -d sdk
+          mv sdk/*/ sdk/engine
+          [ ! -d third_party ] || cp -r third_party sdk/engine/
+      - name: Build and test it
+        working-directory: sdk/engine
+        run: |
+          bash scripts/setup.sh --native-only
+          ROOT="$PWD"
+          . scripts/cxx.sh
+          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2_REQUIRE_SDL2=ON "${cxx_flags[@]}"
+          python3 -B tests/suite.py --build build/ci --unlisted
+          ccache -s | head -n 8
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        if: github.ref == 'refs/heads/main' && github.event_name == 'schedule' && !cancelled()
+        with:
+          path: ~/.ccache
+          key: ccache-sdk-${{ matrix.game }}-${{ github.sha }}
+      - name: Keep the logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: logs-sdk-${{ matrix.game }}
+          path: sdk/engine/build/ci/suite/*.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   renderer:
     # PCSX2's graphics part (pcsx2-gs), which players get on Windows and on Linux. A job of its own, so the tests above keep their time.
     # There is no graphics card here: it compiles, and the parts that need none are tested. macOS leaves the renderer out.
     name: pcsx2-renderer-linux
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       PS2_AVX2: '0'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install tools
         run: |
@@ -206,7 +344,7 @@ jobs:
           sudo apt-get install -y ninja-build ccache llvm libx11-dev libwayland-dev
 
       - name: Cache compiler output
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: ~/.ccache
           key: ccache-renderer-${{ github.sha }}
@@ -231,10 +369,12 @@ jobs:
     # The browser build (scripts/build_web.sh): compile the runtime with the pinned Emscripten SDK so it can't stop
     # compiling unnoticed again. No game, no tests: building ps2runtime is the check.
     name: web-ps2runtime
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install tools
         run: |
@@ -242,7 +382,7 @@ jobs:
           sudo apt-get install -y ninja-build
 
       - name: Cache the Emscripten SDK
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: tools/emsdk
           key: emsdk-${{ runner.os }}-${{ hashFiles('scripts/setup.sh') }}

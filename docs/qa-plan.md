@@ -14,13 +14,14 @@ GitHub's machines run everything that needs no game. That is free for a public r
 
 | Step | What it adds | State |
 |---|---|---|
-| 1. Windows x64 | Build with the players' own tools, all disc-free tests, a window, Direct3D 12 through WARP, cards and files (rename, locked file, full disk, a path like `José Ł Ж`), Windows PowerShell 5.1 | Open. There is no Windows job, although most players use Windows. |
-| 2. Exported SDKs | Build and test each SDK instead of only exporting it: a few family representatives on each push, all 22 every night. Share the compiler cache. | Open |
+| 1. Windows x64 | Build with the players' own tools, all disc-free tests, a window, Direct3D 12 through WARP, cards and files (rename, locked file, full disk, a path like `José Ł Ж`), Windows PowerShell 5.1 | The build with the players' tools and the disc-free tests are in `ci.yml`. The window, WARP, the difficult file cases and paths are open. |
+| 2. Exported SDKs | Build and test each SDK instead of only exporting it: a few family representatives on each push, all 22 every night. Share the compiler cache. | In `ci.yml`, on Linux |
 | 3. Faults early | AddressSanitizer and UBSan. ThreadSanitizer for the queue, sound and card threads. Warnings as errors in our own code. Short fuzz runs for the readers of saves, cards, key files, recordings and disc images. | Open |
 | 4. Pictures without a graphics card | Made-up scenes on lavapipe, WARP and Metal against recorded sums, virtual controllers, a stand-in for the sound device | Open |
-| 5. New game | The [acceptance test](new-game.md) with a made-up game on three systems | Step 1 of that test only |
+| 5. New game | The [acceptance test](new-game.md) with a made-up game on three systems | Step 1, and three made-up programs built with `port.sh` on all three systems |
 | 6. Coverage | A report of what no test reaches. No percentage as a goal, but no new shared part without a test. | Open |
 
+- **Every test is in [`tests/suite.txt`](../tests/suite.txt)** with its group, arguments and time limit. `python3 tests/suite.py --build build/ci` builds and runs those of a push, `--check` fails when a test is missing from the list. Only an exit code of 0 counts as passed. Tests that need a graphics adapter (group `card`) or the player's window (group `host`) are listed but do not run in CI yet.
 - **Before a push,** run only the quick checks for what changed. Documents need no compiler. Everything long runs on GitHub afterwards, and nobody waits for it. A run of 20 to 30 minutes is fine.
 - **Superseded runs** of a test branch or pull request are cancelled. Runs of `main` never are, so each commit there has its own result.
 - **Speed** on these machines supports only coarse warnings. They have few cores and change between runs. Counted instructions are steadier than times.

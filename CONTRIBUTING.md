@@ -7,7 +7,7 @@ The [roadmap](ROADMAP.md) says what comes next, and the [new-game test](docs/new
 - One topic, one commit. Say what players or developers notice and what was tested.
 - Rebase just before pushing, and run the quick checks that fit the change on the new base. Documents need none. The long checks run on GitHub afterwards.
 - A shared change names the profiles it affects. `python3 scripts/check_profiles.py --control REVISION` lists every exported file that differs.
-- A new shared part comes with a test that needs no game.
+- A new shared part comes with a test that needs no game. Add it to `tests/suite.txt`, then CI runs it on Linux, macOS and Windows.
 - Never add disc images, game data, generated game code, saves, captures, player logs or personal paths.
 - The code is under the MIT license. Take other people's work only when its license allows it, keep their notices and credit them in the README. No GPL code.
 
@@ -21,4 +21,4 @@ Only a commit whose whole CI is green, including the nightly run over all profil
 
 | Commit | Date | CI runs |
 |---|---|---|
-| None yet. The nightly run does not exist so far. | | |
+| None yet. No nightly run has finished so far. | | |
