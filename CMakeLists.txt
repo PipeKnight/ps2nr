@@ -576,6 +576,9 @@ if(NOT EMSCRIPTEN)
     # no game needed: ninja ps2drawsetuptest
     add_executable(ps2drawsetuptest EXCLUDE_FROM_ALL tests/draw_setup.cpp)
     target_include_directories(ps2drawsetuptest PRIVATE runtime/include runtime/src)
+    # shared texture decodes found by a table against the linear search it replaced. No game needed: ninja ps2decodeindextest
+    add_executable(ps2decodeindextest EXCLUDE_FROM_ALL tests/decode_index.cpp)
+    target_include_directories(ps2decodeindextest PRIVATE runtime/include runtime/src)
     # triangle strips set up in one go (gpu::draw_strip) against one gpu::draw per triangle: records, batches, lists and GS state bit for
     # bit; gpu.cpp is compiled into the test, so no graphics chip and no game needed: ninja ps2drawstriptest
     if(EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")

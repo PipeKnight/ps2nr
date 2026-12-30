@@ -21,17 +21,7 @@
          # the smooth texture filter's two cuts in the software reference (--chip: and the draw program), no game data: ninja ps2bilinearcuttest
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
-@@ -576,6 +583,9 @@
-     # no game needed: ninja ps2drawsetuptest
-     add_executable(ps2drawsetuptest EXCLUDE_FROM_ALL tests/draw_setup.cpp)
-     target_include_directories(ps2drawsetuptest PRIVATE runtime/include runtime/src)
-+    # shared texture decodes found by a table against the linear search it replaced. No game needed: ninja ps2decodeindextest
-+    add_executable(ps2decodeindextest EXCLUDE_FROM_ALL tests/decode_index.cpp)
-+    target_include_directories(ps2decodeindextest PRIVATE runtime/include runtime/src)
-     # triangle strips set up in one go (gpu::draw_strip) against one gpu::draw per triangle: records, batches, lists and GS state bit for
-     # bit; gpu.cpp is compiled into the test, so no graphics chip and no game needed: ninja ps2drawstriptest
-     if(EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
-@@ -1039,6 +1049,13 @@
+@@ -1042,6 +1049,13 @@
      endif()
      # the depth round trip (issue #122) sent back through VIF1 and GIF chains while VU1 kicks, in every thread mode:
      # ninja ps2depthtriptest, then PS2_DEPTH_TRIP=1 ps2depthtriptest vif (without "vif" it prints the lines tests/depth_trip.py compares)
@@ -45,7 +35,7 @@
      add_executable(ps2depthtriptest EXCLUDE_FROM_ALL tests/depth_trip.cpp)
      target_include_directories(ps2depthtriptest PRIVATE runtime/src)
      target_link_libraries(ps2depthtriptest PRIVATE ps2runtime)
-@@ -1240,6 +1257,7 @@
+@@ -1243,6 +1257,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -2051,58 +2041,13 @@
 +}
 +
 +} // namespace ps2::gs
---- /dev/null
-+++ b/runtime/src/gs/gpu/decode_index.hpp
-@@ -0,0 +1,46 @@
-+#pragma once
-+#include <algorithm>
-+#include <cstddef>
-+#include <cstdint>
-+#include <vector>
-+
-+// Finds the set-up of a batch that already has a decode of the same texture. A batch can hold hundreds of set-ups and textures, and
-+// comparing each set-up with every texture took a tenth of the graphics thread. Valid for one batch: reset() before each.
-+namespace ps2::gs::gpu {
-+struct DecodeIndex {
-+    static constexpr int kKeys[] = {12, 13, 14, 15, 16, 17, 20, 22};  // the words that say which texels a decode holds
-+    static constexpr std::uint32_t kNone = ~0u;
-+    std::vector<std::uint32_t> slots;
-+    static bool same(const std::uint32_t *a, const std::uint32_t *b) {
-+        if ((a[0] ^ b[0]) & 32768u) return false;
-+        for (int k : kKeys) if (a[k] != b[k]) return false;
-+        return true;
-+    }
-+    static std::uint32_t hash(const std::uint32_t *w) {
-+        std::uint32_t x = w[0] & 32768u;
-+        for (int k : kKeys) x = (x ^ w[k]) * 16777619u;
-+        x ^= x >> 16;
-+        x *= 0x85EBCA6Bu;
-+        return x ^ (x >> 13);
-+    }
-+    void reset(std::size_t setups) {
-+        std::size_t size = 32;
-+        while (size < setups * 2) size *= 2;
-+        slots.assign(size, kNone);
-+    }
-+    // The set-up with the same texture, or kNone.
-+    std::uint32_t find(const std::uint32_t *setups, std::size_t stride, const std::uint32_t *w) const {
-+        return slots[slot_of(setups, stride, w)];
-+    }
-+    void add(const std::uint32_t *setups, std::size_t stride, std::uint32_t setup) {
-+        std::uint32_t &at = slots[slot_of(setups, stride, setups + setup * stride)];
-+        if (at == kNone) at = setup;  // the first one stays, as in a search from the front
-+    }
-+    std::uint32_t slot_of(const std::uint32_t *setups, std::size_t stride, const std::uint32_t *w) const {
-+        const std::uint32_t mask = static_cast<std::uint32_t>(slots.size() - 1);
-+        std::uint32_t slot = hash(w) & mask;
-+        while (slots[slot] != kNone && !same(setups + slots[slot] * stride, w)) slot = (slot + 1) & mask;
-+        return slot;
-+    }
-+};
-+}
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -4,6 +4,7 @@
+@@ -1,10 +1,10 @@
+-#include "decode_index.hpp"
+ #include "gpu.hpp"
+ #include "hwdraw.hpp"
+ #include "overlay.hpp"
  #include "override_arena.hpp"
  #include "pcsx2tex.hpp"
  #include "setup.hpp"
@@ -2110,7 +2055,7 @@
  #include "tiles.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/hitch.hpp"
-@@ -94,6 +95,7 @@
+@@ -95,6 +95,7 @@
  WGPUAdapter g_adapter = nullptr;
  #ifdef _WIN32
  bool g_prime_startup_uploads = false;
@@ -2118,7 +2063,7 @@
  #endif
  WGPUSurface g_surface = nullptr;
  WGPUTextureFormat g_surface_format = WGPUTextureFormat_Undefined;
-@@ -140,6 +142,13 @@
+@@ -141,6 +142,13 @@
  
  std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1u) * g_field_words; }
  
@@ -2132,28 +2077,19 @@
  bool g_timestamps = false;
  std::uint32_t g_vendor_id = 0;  // PCI vendor id of the chosen adapter (0x8086 Intel), 0 when unknown
  WGPUQuerySet g_queries = nullptr;
-@@ -3513,6 +3522,9 @@
+@@ -3514,10 +3522,10 @@
      const bool big = prims > kDecodePrims, cache = g_dec_on && !hw::enabled();
      if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
      ++g_dec_batch;
-+    static DecodeIndex index;
-+    index.reset(setups);
-+    std::size_t indexed = 0;
-     static const int kKey[] = {12, 13, 14, 15, 16, 17, 20, 22};
+-    static const int kKey[] = {12, 13, 14, 15, 16, 17, 20, 22};
+     static DecodeIndex index;
+     index.reset(setups);
+     std::size_t indexed = 0;
++    static const int kKey[] = {12, 13, 14, 15, 16, 17, 20, 22};
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
-@@ -3528,8 +3540,9 @@
-             for (int k : kKey) same = same && a[k] == c[k];
-             return same;
-         };
-+        for (; indexed < g_assigned.size(); ++indexed) index.add(b.setups.data(), kSetupWords, g_assigned[indexed].setup);
-         bool shared = false;
--        for (const Decode &d : g_assigned) {
-+        if (index.find(b.setups.data(), kSetupWords, w) != DecodeIndex::kNone) for (const Decode &d : g_assigned) {
-             const std::uint32_t *o = b.setups.data() + d.setup * kSetupWords;
-             if (!same_key(o, w)) continue;
-             // Full decodes (cached or full-height pictures) cover every row; partial picture decodes
-@@ -4167,8 +4180,34 @@
+         if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
+@@ -4172,8 +4180,34 @@
              for (std::size_t k = i; k < j; ++k) clut ? hw::live_reader(g_pre[k].range.lo, g_pre[k].range.hi) : hw::live_writer(g_pre[k].range.lo, g_pre[k].range.hi);
          }
          const std::size_t before = g_commands.size();
@@ -2190,7 +2126,7 @@
          if (g_bench.capturing && hw::enabled() && g_commands.size() > before) {
              Range both;
              for (std::size_t k = i; k < j; ++k) both.add(g_pre[k].range.lo, g_pre[k].range.hi);
-@@ -4879,14 +4918,14 @@
+@@ -4884,14 +4918,14 @@
          for (std::uint32_t i = 0; t && i < n; ++i) {
              while (info < g_command_info.size() && g_command_info[info].index < i) ++info;
              std::fprintf(g_profile_out, "%llu %u %s %llu %u %u", static_cast<unsigned long long>(frame_count()), i, kEntryPoints[g_commands[i].pipeline],
@@ -2207,7 +2143,7 @@
                           post::g_blit[1], post::g_blit[4], post::g_blit[7]);  // window size, picture size, blend of two fields, look
          wgpuBufferUnmap(g_profile_read);
      }
-@@ -4977,7 +5016,7 @@
+@@ -4982,7 +5016,7 @@
              std::uint64_t t[2];
              std::memcpy(t, mapped, sizeof t);
              if (t[1] > t[0]) {
@@ -2216,7 +2152,7 @@
                  ++g_measured;
              }
          }
-@@ -5146,7 +5185,16 @@
+@@ -5151,7 +5185,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
  
@@ -2233,7 +2169,7 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -6114,9 +6162,19 @@
+@@ -6119,9 +6162,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
  
@@ -2255,7 +2191,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -6174,6 +6232,7 @@
+@@ -6179,6 +6232,7 @@
      g_vendor_id = 0;
  #ifdef _WIN32
      g_prime_startup_uploads = false;
@@ -2263,7 +2199,7 @@
  #endif
      WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
      if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
-@@ -6182,6 +6241,7 @@
+@@ -6187,6 +6241,7 @@
          g_prime_startup_uploads = (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12) &&
                                    info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
                                    os::env("PS2_GPU_PRIME_UPLOAD") != "0";
@@ -2271,7 +2207,7 @@
  #endif
          g_gl = info.backendType == WGPUBackendType_OpenGL || info.backendType == WGPUBackendType_OpenGLES;
          g_vendor_id = info.vendorID;
-@@ -6193,12 +6253,15 @@
+@@ -6198,12 +6253,15 @@
                                                                               : "other";
          const bool software = info.adapterType == WGPUAdapterType_CPU;
  #ifdef _WIN32
@@ -2289,7 +2225,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6546,10 +6609,11 @@
+@@ -6551,10 +6609,11 @@
  #endif
      }
  #endif
@@ -2303,7 +2239,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6557,7 +6621,7 @@
+@@ -6562,7 +6621,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -2312,7 +2248,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -6583,6 +6647,12 @@
+@@ -6588,6 +6647,12 @@
          ScaleSet stale;
          exchange_programs(stale, entry);
      }
@@ -2325,7 +2261,7 @@
  
      if (const std::string spec = os::env("PS2_GPU_PROFILE"); !spec.empty()) {
          char path[512] = {};
-@@ -7776,6 +7846,7 @@
+@@ -7781,6 +7846,7 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -2333,7 +2269,7 @@
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      wt::Scope s(wt::kWait);
-@@ -7800,6 +7871,52 @@
+@@ -7805,6 +7871,52 @@
      }
  }
  
@@ -2386,7 +2322,7 @@
  void download(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes) {
      flush_all();
      if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
-@@ -7952,6 +8069,15 @@
+@@ -7957,6 +8069,15 @@
      if (clut.size() >= kClutEntries) wgpuQueueWriteBuffer(g_queue, g_clut, static_cast<std::uint64_t>(g_clut_slot) * kClutEntries * 4, clut.data(), kClutEntries * 4);
      if (g_live) hw::pal_state(from == to && to == 1 && vram.size() == words ? vram.data() : nullptr, vram.size());
      if (g_live) hw::live_state_loaded();  // memory is the truth: the card's pictures are dropped, nothing is written back
@@ -2402,7 +2338,7 @@
      wait_idle();
  }
  
-@@ -8726,6 +8852,7 @@
+@@ -8731,6 +8852,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t size = 0, order = 0;
      std::uint32_t width = 0, height = 0;
@@ -2410,7 +2346,7 @@
      bool busy = false, ready = false;
  #ifdef _WIN32
      WGPUSubmissionIndex submitted = 0;
-@@ -8734,19 +8861,11 @@
+@@ -8739,19 +8861,11 @@
  Copy g_copies[3];
  std::uint64_t g_copy_order = 0;
  
@@ -2432,7 +2368,7 @@
  #ifdef __EMSCRIPTEN__
      wgpuInstanceProcessEvents(g_instance);
  #else
-@@ -8773,13 +8892,26 @@
+@@ -8778,13 +8892,26 @@
              }
              if (c.busy && (!oldest || c.order < oldest->order)) oldest = &c;
          }
@@ -2461,7 +2397,7 @@
      // A ready buffer guarantees a slot for this picture. Let the GPU start it
      // while the CPU reads the previous picture, without mapping any buffer twice.
      const auto draw_picture = [&]() {
-@@ -8798,6 +8930,7 @@
+@@ -8803,6 +8930,7 @@
              std::memcpy(rgba.data(), mapped, bytes);
              width = newest->width;
              height = newest->height;
@@ -2469,7 +2405,7 @@
          }
          // Device polling on the submit thread can complete another mapping.
          // Join it before inspecting the ring. This does not wait for GPU idle.
-@@ -8839,6 +8972,7 @@
+@@ -8844,6 +8972,7 @@
          slot->order = ++g_copy_order;
          slot->width = src.width * g_scale;
          slot->height = src.height * g_scale;
@@ -2477,7 +2413,7 @@
          WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
          cb.mode = WGPUCallbackMode_AllowProcessEvents;
          cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void *copy, void *) {
-@@ -8895,6 +9029,9 @@
+@@ -8900,6 +9029,9 @@
          release(p.buffer, wgpuBufferRelease);
          p = PendingDownload{};
      }
@@ -3328,54 +3264,6 @@
        else
          cxx_avx2_msg="avx2: off (this PC or compiler has none)"
        fi ;;
---- /dev/null
-+++ b/tests/decode_index.cpp
-@@ -0,0 +1,45 @@
-+// The look-up of shared texture decodes (runtime/src/gs/gpu/decode_index.hpp) against the linear search it replaced. No game needed:
-+// ninja ps2decodeindextest
-+#include "gs/gpu/decode_index.hpp"
-+
-+#include <cstdio>
-+#include <random>
-+
-+int main() {
-+    using ps2::gs::gpu::DecodeIndex;
-+    constexpr std::size_t kStride = 28;
-+    std::mt19937 rng(1);
-+    DecodeIndex index;  // one for all batches, as in the renderer
-+    std::uint64_t shared = 0, total = 0;
-+    for (int batch = 0; batch < 2000; ++batch) {
-+        const std::uint32_t setups = rng() % (batch % 10 ? 40 : 900), variety = 1 + rng() % 6;
-+        std::vector<std::uint32_t> words(setups * kStride);
-+        for (std::uint32_t &w : words) w = rng() % variety;  // few values: many equal textures
-+        for (std::uint32_t i = 0; i < setups; ++i) {
-+            words[i * kStride] = rng();
-+            for (std::size_t k = 0; k + 1 < std::size(DecodeIndex::kKeys); ++k)
-+                if (rng() % 3) words[i * kStride + DecodeIndex::kKeys[k]] = 7;
-+        }
-+        std::vector<std::uint32_t> known;
-+        index.reset(setups);
-+        for (std::uint32_t i = 0; i < setups; ++i) {
-+            const std::uint32_t *w = words.data() + i * kStride;
-+            std::uint32_t want = DecodeIndex::kNone;
-+            for (std::uint32_t at : known)
-+                if (DecodeIndex::same(words.data() + at * kStride, w)) { want = at; break; }
-+            const std::uint32_t got = index.find(words.data(), kStride, w);
-+            if (got != want) {
-+                std::printf("batch %d setup %u: %u instead of %u\n", batch, i, got, want);
-+                return 1;
-+            }
-+            ++total;
-+            shared += want != DecodeIndex::kNone;
-+            if (want == DecodeIndex::kNone && rng() % 4) {  // some textures are not decoded and are asked for again
-+                known.push_back(i);
-+                index.add(words.data(), kStride, i);
-+            }
-+        }
-+    }
-+    std::printf("decode index: %llu set-ups, %llu shared, 0 differences\n", static_cast<unsigned long long>(total), static_cast<unsigned long long>(shared));
-+    return shared && shared < total ? 0 : 1;
-+}
 --- /dev/null
 +++ b/tests/field_motion.cpp
 @@ -0,0 +1,49 @@

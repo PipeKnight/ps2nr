@@ -1,3 +1,4 @@
+#include "decode_index.hpp"
 #include "gpu.hpp"
 #include "hwdraw.hpp"
 #include "overlay.hpp"
@@ -3514,6 +3515,9 @@ void plan_decodes(std::uint32_t prims) {
     if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
     ++g_dec_batch;
     static const int kKey[] = {12, 13, 14, 15, 16, 17, 20, 22};
+    static DecodeIndex index;
+    index.reset(setups);
+    std::size_t indexed = 0;
     for (std::uint32_t i = 0; i < setups; ++i) {
         std::uint32_t *w = b.setups.data() + i * kSetupWords;
         if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
@@ -3528,8 +3532,9 @@ void plan_decodes(std::uint32_t prims) {
             for (int k : kKey) same = same && a[k] == c[k];
             return same;
         };
+        for (; indexed < g_assigned.size(); ++indexed) index.add(b.setups.data(), kSetupWords, g_assigned[indexed].setup);
         bool shared = false;
-        for (const Decode &d : g_assigned) {
+        if (index.find(b.setups.data(), kSetupWords, w) != DecodeIndex::kNone) for (const Decode &d : g_assigned) {
             const std::uint32_t *o = b.setups.data() + d.setup * kSetupWords;
             if (!same_key(o, w)) continue;
             // Full decodes (cached or full-height pictures) cover every row; partial picture decodes
