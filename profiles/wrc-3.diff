@@ -29,7 +29,7 @@
      # the PS2's float arithmetic: a slow reference model against the recorded hardware results, and ps2/fpu.hpp against the model,
      # no game needed: ninja ps2floatfuzz. tests/float_fuzz.py adds both interpreters and the generated code
      add_executable(ps2floatfuzz EXCLUDE_FROM_ALL tests/float_fuzz.cpp)
-@@ -1250,6 +1265,7 @@
+@@ -1252,6 +1267,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -985,149 +985,6 @@
      std::printf("pad test: %d checks, %d failed\n", g_checks, g_failed);
      SDL_Quit();
      return g_failed ? 1 : 0;
---- a/host/stretch.cpp
-+++ b/host/stretch.cpp
-@@ -59,6 +59,7 @@
- 
- void Stretcher::flush() {
-     read_ = static_cast<std::int64_t>(head());
-+    earliest_ = read_;
-     stretching_ = false;
-     pend_pos_ = pend_len_ = 0;
-     publish_keep();
-@@ -109,7 +110,7 @@
-     // starvation, search the available part of the window while the producer
-     // catches up. The nominal position and the oldest retained sample still
-     // bound the search, even if the device continues after the game stops.
--    const std::int64_t lo = std::max<std::int64_t>(0, nom - kSeek);
-+    const std::int64_t lo = std::max(earliest_, nom - kSeek);
-     const std::int64_t hi = std::min(nom + kSeek, head - 2 * kHop);
-     if (hi < lo || cont_ + kHop > head) return false;
- 
-@@ -302,6 +303,22 @@
-     frame_gap_.store(longest, std::memory_order_relaxed);
- }
- 
-+void SoundPipe::rewind(double now) {
-+    // Both endpoints are stopped here. A deferred flush could also erase
-+    // samples from the new timeline produced before the next callback.
-+    flush_.store(false, std::memory_order_relaxed);
-+    const double before = stretcher_.position();
-+    stretcher_.flush();
-+    position_.store(stretcher_.position(), std::memory_order_relaxed);
-+    reset_cadence();
-+    level_ms_ = -1.0;
-+    starved_ = stretch_.load(std::memory_order_relaxed);
-+    fade_in_ = true;
-+    prime_until_ = now + 0.120;
-+    std::lock_guard<std::mutex> lock(stats_mutex_);
-+    stats_.discarded += stretcher_.position() - before;
-+}
-+
- // ---- device thread
- 
- double SoundPipe::choose_tempo(double now, double waiting_ms) {
-@@ -314,6 +331,12 @@
-     // Allow the observed frame interval plus 2 ms of jitter. A steady 40 FPS
-     // producer is on time at 25 ms. Never wait beyond two PAL frames.
-     const double overdue = std::clamp(gap + 0.002, 0.022, 0.040);
-+    // Keep movie playback sample-exact across brief scheduling jitter when
-+    // a full device buffer and the entire WSOLA search window still fit.
-+    const double block = device_block_ms_.load(std::memory_order_relaxed);
-+    const double lookahead = Stretcher::lookahead() * 1000.0 / kRate;
-+    if (rate >= kHealthy && gap <= 0.020 && !stretcher_.stretching() &&
-+        now - last < 0.040 && waiting_ms > block + lookahead) return 1.0;
-     const bool overdue_push = last >= 0.0 && now - last > overdue && waiting_ms < config_.pace_ms;
-     // At low speed, allow three PAL fields at the measured rate. A full
-     // queue can also block the producer and needs no extra reserve.
-@@ -353,13 +376,27 @@
-         }
-     }
-     if (flush_.exchange(false, std::memory_order_relaxed)) {
-+        const double before = stretcher_.position();
-         stretcher_.flush();
-+        position_.store(stretcher_.position(), std::memory_order_relaxed);
-+        {
-+            std::lock_guard<std::mutex> lock(stats_mutex_);
-+            stats_.discarded += stretcher_.position() - before;
-+        }
-         if (stretch && playing_) {
-             starved_ = true;
-             fade_in_ = true;
-         }
-     }
--    if (menu_hold_.load(std::memory_order_acquire)) {
-+    const bool held = menu_hold_.load(std::memory_order_acquire);
-+    if (!held && prime_until_ >= 0.0) {
-+        if (now >= prime_until_ || queued_ms() >= std::min(config_.pace_ms, 80.0)) prime_until_ = -1.0;
-+        else {
-+            std::lock_guard<std::mutex> lock(stats_mutex_);
-+            stats_.priming += frames;
-+        }
-+    }
-+    if (held || prime_until_ >= 0.0) {
-         // Preserve the queue, playback position and genuine starvation counters.
-         // Leave the device and UI tones running and keep the heard tap in time.
-         std::fill_n(out, frames * 2, std::int16_t{0});
-@@ -455,7 +492,7 @@
-     if (made > 0) stats_.slowest = std::min(stats_.slowest, tempo);
-     stats_.first = first_;
-     stats_.last = now;
--    stats_.consumed = stretcher_.position();
-+    stats_.consumed = stretcher_.position() - stats_.discarded;
- }
- 
- PipeStats SoundPipe::stats() const {
---- a/host/stretch.hpp
-+++ b/host/stretch.hpp
-@@ -57,6 +57,7 @@
-     std::atomic<std::uint64_t> head_{0}, keep_{0};  // written by the producer / the consumer: what the consumer may still read
-     // consumer only
-     std::int64_t read_ = 0;       // plain copying: the next frame to play
-+    std::int64_t earliest_ = 0;   // never search across a discontinuity
-     bool stretching_ = false;
-     double nom_ = 0.0;            // stretching: the nominal read position
-     std::int64_t cont_ = 0;       // stretching: where the sound of the last step goes on by itself
-@@ -84,6 +85,8 @@
-     double consumed = 0;                    // game frames those made up
-     double slowest = 1.0;                   // slowest tempo asked for
-     double first = -1.0, last = -1.0;       // device time of the first sound and of the latest block
-+    double discarded = 0;                   // queued game frames skipped by a flush
-+    std::uint64_t priming = 0;               // device frames waiting for new sound after a quick load
- };
- 
- // A copy of what the device thread plays, for the dump files; the emulation thread takes it away.
-@@ -106,6 +109,13 @@
-     void push(const std::int16_t *lr, std::size_t frames, double now);
-     // Once per video frame, before the wait for the sound: how fast the game runs is measured between these.
-     void frame(double now);
-+    void reset_cadence() {
-+        marks_count_ = 0;
-+        rate_.store(1.0, std::memory_order_relaxed);
-+        frame_gap_.store(0.0, std::memory_order_relaxed);
-+        pace_limit_ms_ = config_.pace_ms;
-+        last_push_t_ = -1.0;
-+    }
-     // Seconds the emulation spent waiting for the sound (that is not slowness of the game).
-     void note_wait(double seconds) { wait_since_ += seconds; }
-     // Sound waiting, in milliseconds of game time (what the title bar shows).
-@@ -121,6 +131,8 @@
-     bool stretch() const { return stretch_.load(std::memory_order_relaxed); }
-     // Drop what is waiting (a state was loaded); the device thread does it before its next block.
-     void flush() { flush_.store(true, std::memory_order_relaxed); }
-+    // Producer only, with the audio callback locked out.
-+    void rewind(double now);
- 
-     // ---- device thread. Fills `frames` frames. `overlay` (may be null) is applied to the whole block, before the taps see it.
-     void render(std::int16_t *out, std::size_t frames, double now, void (*overlay)(std::int16_t *, std::size_t) = nullptr);
-@@ -171,6 +183,7 @@
- 
-     // device thread only
-     double level_ms_ = -1.0, last_render_ = -1.0;
-+    double prime_until_ = -1.0;
-     bool stretch_was_ = true;  // what the last block was made with
-     bool starved_ = true, playing_ = false, fade_in_ = false, prev_complete_ = false, last_live_ = false;
-     std::int16_t last_[2] = {0, 0};
 --- a/host/wheel_force.hpp
 +++ b/host/wheel_force.hpp
 @@ -5,6 +5,12 @@
@@ -1238,15 +1095,7 @@
  
  #ifdef _WIN32
  #define NOMINMAX
-@@ -69,6 +71,7 @@
- 
- #include <algorithm>
- #include <atomic>
-+#include <mutex>
- #include <chrono>
- #include <cmath>
- #include <filesystem>
-@@ -81,10 +84,13 @@
+@@ -82,10 +84,13 @@
  #include <vector>
  
  #include "keymap.hpp"
@@ -1260,7 +1109,7 @@
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
  #include "ps2/hitch.hpp"
-@@ -103,6 +109,15 @@
+@@ -104,6 +109,15 @@
  #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
  #endif
  
@@ -1276,7 +1125,7 @@
  namespace {
  
  enum Button : std::uint16_t {
-@@ -207,6 +222,7 @@
+@@ -208,6 +222,7 @@
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
  bool g_block_input[4] = {};
@@ -1284,7 +1133,7 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
-@@ -421,6 +437,7 @@
+@@ -422,6 +437,7 @@
          }
          if (other_port > 0) {
              std::swap(g_pads[0], g_pads[other_port]);
@@ -1292,7 +1141,7 @@
              std::fprintf(stderr, "[pad] %s switched to port 1 (swapped with port %d)\n", dev.name.c_str(), other_port + 1);
          } else {
              if (g_pads[0]) {
-@@ -434,6 +451,7 @@
+@@ -435,6 +451,7 @@
                  std::fprintf(stderr, "[pad] cannot open controller %d: %s\n", dev.device_index, SDL_GetError());
          }
      }
@@ -1300,7 +1149,7 @@
      g_keys.controller_port1_guid = dev.guid;
      g_keys.controller_port1_name = dev.name;
      if (persist) {
-@@ -483,24 +501,33 @@
+@@ -484,24 +501,33 @@
      bind_port1_controller(next, true);
  }
  
@@ -1346,7 +1195,7 @@
  }
  
  void close_pad(SDL_JoystickID id) {
-@@ -510,7 +537,87 @@
+@@ -511,7 +537,87 @@
          std::fprintf(stderr, "[pad] %s unplugged from port %d\n", or_unknown(SDL_GameControllerName(pad)), port + 1);
          SDL_GameControllerClose(pad);
          pad = nullptr;
@@ -1401,14 +1250,14 @@
 +            if (i != device && SDL_IsGameController(i) && std::none_of(pad_guess::waiting.begin(), pad_guess::waiting.end(), waits)) open_pad(i);
 +        }
 +        return;
-     }
++    }
 +    if (on && pad_guess::offer(device)) {
 +        SDL_Joystick *j = pad_guess::waiting.back().handle;
 +        std::fprintf(stderr, "[pad] SDL knows no button layout for %s (%04x:%04x, %d axes, %d buttons, %d hats); it joins with its first button\n", name.c_str(),
 +                     SDL_JoystickGetVendor(j), SDL_JoystickGetProduct(j), SDL_JoystickNumAxes(j), SDL_JoystickNumButtons(j), SDL_JoystickNumHats(j));
 +        if (!g_pads[0] || pad_ports::missed(SDL_JoystickGetGUID(j), g_pads, ps2::pad_count())) g_pad_note = pad_guess::label(j) + ": press a button on it to play";
 +        return;
-+    }
+     }
 +    for (const auto &w : pad_guess::waiting)
 +        if (w.id == SDL_JoystickGetDeviceInstanceID(device)) return;
 +    std::fprintf(stderr, "[pad] %s is not used: SDL knows no button layout for it (docs/sound-pad.md: gamecontrollerdb.txt)\n", name.c_str());
@@ -1434,7 +1283,7 @@
  }
  
  // --- PS2_PAD_SCRIPT: virtual controllers, to test without hardware ---
-@@ -518,6 +625,8 @@
+@@ -519,6 +625,8 @@
  // PS2_PAD_SCRIPT=<file> plugs in virtual game controllers (SDL's virtual joysticks, which go through the same game controller
  // code as a real pad) and plays a sequence on them, one step per line, at a video frame of the game:
  //   <frame> plug <n>                          plugs in virtual controller n (0 to 3)
@@ -1443,7 +1292,7 @@
  //   <frame> unplug <n>                        pulls it out again
  //   <frame> button <n> <name> <frames>        holds a button: a b x y back guide start leftstick rightstick leftshoulder
  //                                             rightshoulder dpup dpdown dpleft dpright
-@@ -555,7 +664,7 @@
+@@ -556,7 +664,7 @@
          std::fprintf(stderr, "[pad] frame %llu virtual controller %d rumbles: low %u high %u\n", static_cast<unsigned long long>(ps2::frames_run()), n, low, high);
      v.low = low;
      v.high = high;
@@ -1452,7 +1301,7 @@
  }
  
  Sint16 raw_axis(int control, int value) {
-@@ -586,7 +695,10 @@
+@@ -587,7 +695,10 @@
          step.pad = pad;
          const std::string w = what;
          bool ok = fields >= 3 && pad >= 0 && pad < 4;
@@ -1464,7 +1313,7 @@
          else if (ok && w == "button" && std::sscanf(line, "%*u %*s %*d %*s %llu", &frames) == 1) {
              step.kind = Step::kButton;
              step.control = SDL_GameControllerGetButtonFromString(name);
-@@ -609,7 +721,7 @@
+@@ -610,7 +721,7 @@
      std::fprintf(stderr, "[pad] playing %zu steps from %s on virtual controllers\n", g_script.size(), path.c_str());
  }
  
@@ -1473,7 +1322,7 @@
      VirtualPad &v = g_virtual[n];
      if (on == (v.joystick != nullptr)) return;
      if (!on) {
-@@ -634,6 +746,14 @@
+@@ -635,6 +746,14 @@
      desc.name = kNames[n];
      desc.userdata = reinterpret_cast<void *>(static_cast<std::intptr_t>(n));
      desc.Rumble = virtual_rumble;
@@ -1488,7 +1337,7 @@
      const int device = SDL_JoystickAttachVirtualEx(&desc);
      v.joystick = device >= 0 ? SDL_JoystickOpen(device) : nullptr;
      if (!v.joystick) {
-@@ -669,7 +789,7 @@
+@@ -670,7 +789,7 @@
      for (; g_next_step < g_script.size() && g_script[g_next_step].frame <= now; ++g_next_step) {
          const Step &s = g_script[g_next_step];
          if (s.kind == Step::kPlug || s.kind == Step::kUnplug) {
@@ -1497,7 +1346,7 @@
              continue;
          }
          SDL_Joystick *j = g_virtual[s.pad].joystick;
-@@ -721,6 +841,13 @@
+@@ -722,6 +841,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -1511,7 +1360,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -917,7 +1044,11 @@
+@@ -918,7 +1044,11 @@
  void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
      if (ra::editing()) return;
      static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
@@ -1523,7 +1372,7 @@
      // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
      const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
      const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
-@@ -1009,18 +1140,22 @@
+@@ -1010,18 +1140,22 @@
      static std::uint16_t shifted[4] = {};
      static Uint32 select_since[4] = {}, select_tap_until[4] = {};
      static bool select_combo[4] = {};
@@ -1551,7 +1400,7 @@
      if (!use_pad) {
          shifted[port] = 0;
          select_since[port] = select_tap_until[port] = 0;
-@@ -1085,10 +1220,12 @@
+@@ -1086,10 +1220,12 @@
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
@@ -1566,7 +1415,7 @@
          pressed = 0;
          lx = ly = rx = ry = 0x80;
          l2 = r2 = 0xFF;
-@@ -1696,6 +1833,13 @@
+@@ -1697,6 +1833,13 @@
          std::fprintf(stderr, "[menu] input mode: %s\n", keymap::input_mode_name(g_keys.input_mode));
          break;
      }
@@ -1580,7 +1429,7 @@
      case Command::controller_device:
          cycle_controller_port1(step);
          g_key_note = g_controllers.empty() ? "No controllers detected." : ("Controller: " + g_keys.controller_port1_name);
-@@ -1942,6 +2086,12 @@
+@@ -1943,6 +2086,12 @@
  }
  
  void show_notice() {
@@ -1593,14 +1442,6 @@
      ps2::QuickNotice n;
      if (ps2::quick_notice(n)) {
          if (n.kind == 5) {  // the choice stays for the next start
-@@ -1962,7 +2112,6 @@
-             }
-         }
-         if (n.kind == 2) g_slow_watch.reset();
--        if (n.kind == 2 && g_pipe) g_pipe->flush();  // the sound from before the load (the tone comes on top of the game's sound, so it stays)
-         if (g_beep_on && n.kind > 0 && n.kind < 5) g_beep_request = n.kind;
-         refresh_title();
-     } else if (!g_notice_text.empty() && static_cast<Sint32>(SDL_GetTicks() - g_notice_until) >= 0) {
 @@ -1979,6 +2128,40 @@
          g_note_until = SDL_GetTicks() + 10000;
          menu_paint(false);
@@ -1751,66 +1592,7 @@
      SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
      SDL_RenderClear(g_renderer);
      SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
-@@ -2237,7 +2461,23 @@
-         SDL_PauseAudioDevice(g_audio, 0);
-     }
-     if (no_limit()) return;
--    static bool stuck = false;  // the device took no sound for a second; the clock paces the game until it takes some again
-+    static bool stuck = false;
-+    // A resumed consumer running at the producer's rate cannot catch up
-+    // with half a second of stale audio. Discard it on the device thread,
-+    // once, at its first callback. Keep the game clock running meanwhile.
-+    const auto device_stopped = [] {
-+        g_pipe->flush();
-+        stuck = true;
-+        std::fprintf(stderr, "[audio] the device stopped consuming sound; restarting from current audio on its next callback\n");
-+    };
-+    if (stuck && !g_pipe->full()) {
-+        // Dropped pushes during the outage are not slow emulation.
-+        g_pipe->reset_cadence();
-+        stuck = false;
-+        g_last = 0;
-+    } else if (stuck) {
-+        note_audio();
-+    }
-     if (g_audio && !audio_paced() && !stuck) {
-         g_pipe->frame(audio_seconds());
-         const double started = audio_seconds();
-@@ -2254,27 +2494,24 @@
-         }
-         // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
-         const double hold = audio_seconds();
--        while (g_pipe->queued_ms() > 3.0 * kSteerMs && audio_seconds() - hold < 1.0) SDL_Delay(1);
-+        const double before = g_pipe->queued_ms();
-+        while (g_pipe->queued_ms() > 3.0 * kSteerMs && audio_seconds() - hold < 0.075) SDL_Delay(1);
-         const double waited = audio_seconds() - started;
-         g_pipe->note_wait(waited);
-         note_audio();
--        if (audio_seconds() - hold >= 1.0) {
--            std::fprintf(stderr, "[audio] the sound device took no sound for a second (unplugged?); the clock paces the game until it does\n");
--            stuck = true;
--        }
-+        if (before > 3.0 * kSteerMs && g_pipe->queued_ms() >= before) device_stopped();
-         return;
-     }
--    if (g_audio && !(stuck && g_pipe->full())) {
-+    if (g_audio && !stuck) {
-         // The audio device clock paces emulation: wait while more than ~80 ms of sound is waiting. The pipe times the game between
-         // the frames (how much it slows down decides how much the sound is stretched) and does not count this wait as slowness.
-         g_pipe->frame(audio_seconds());
-         const double started = audio_seconds();
--        while (g_pipe->full() && audio_seconds() - started < 1.0) SDL_Delay(1);  // at most a second: a stopped device must not hold the game
-+        while (g_pipe->full() && audio_seconds() - started < 0.25) SDL_Delay(1);
-         const double waited = audio_seconds() - started;
-         g_pipe->note_wait(waited);
-         note_audio();
--        if (!stuck && waited >= 1.0) std::fprintf(stderr, "[audio] the sound device took no sound for a second (unplugged?); the clock paces the game until it does\n");
--        stuck = waited >= 1.0;
-+        if (g_pipe->full()) device_stopped();
-         return;
-     }
-     const std::uint64_t frequency = SDL_GetPerformanceFrequency();
-@@ -2400,8 +2637,24 @@
+@@ -2413,8 +2637,24 @@
                           target_hz, size.c_str(), tenths / 10, tenths % 10);
          }
      }
@@ -1836,36 +1618,7 @@
      char title[192];
      const double queued = queued_ms();
      char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
-@@ -2665,6 +2918,8 @@
- // The sound device asks for its next block (its own thread): the pipe hands over the game's sound, stretched when the game is slow,
- // and the tone for F5, F8 and F9 is mixed on top, and the player's volume comes last.
- // Only the device thread writes these counters. Read them after closing SDL.
-+// Protect the consumer even when SDL switches devices during a quick load.
-+static std::mutex audio_rewind;
- static std::uint64_t shutdown_frames = 0;
- static bool shutdown_fade = false;
- void audio_callback(void *, Uint8 *stream, int length) {
-@@ -2674,6 +2929,7 @@
-         ps2::crash::enter_thread(ps2::crash::Thread::Sound);
-     }
-     ps2::crash::test_poll(ps2::crash::Thread::Sound);
-+    std::lock_guard<std::mutex> guard(audio_rewind);
-     // A final card write or graphics teardown can outlive the last sample.
-     // Drain queued audio first, then use the existing click-free fade. Never
-     // enter this path for a slow or stalled race that can still produce sound.
-@@ -2728,6 +2984,11 @@
-         std::fprintf(stderr, "[audio] the device got %.2f s of sound in %.2f s; the queue ran dry %llu times (about %.2f s of silence in between), %llu samples dropped\n",
-                      static_cast<double>(s.pushed) / 48000.0, wall, static_cast<unsigned long long>(s.dry), static_cast<double>(s.silence) / 48000.0,
-                      static_cast<unsigned long long>(s.dropped));
-+        if (s.priming)
-+            std::fprintf(stderr, "[audio] %.3f s of device callbacks priming after quick load\n",
-+                         static_cast<double>(s.priming) / 48000.0);
-+        if (s.discarded > 0.0)
-+            std::fprintf(stderr, "[audio] discarded %.3f s of queued audio on reset\n", s.discarded / 48000.0);
-         if (g_pipe->stretch())
-             std::fprintf(stderr, "[audio] stretching: %.2f s of game sound played as %.2f s, %.2f s of that stretched (slowest tempo x%.2f; %.2f s at the limit of x%.1f, where it runs dry like without stretching)\n",
-                          s.consumed / 48000.0, static_cast<double>(s.played) / 48000.0, static_cast<double>(s.stretched) / 48000.0, 1.0 / s.slowest,
-@@ -2750,17 +3011,29 @@
+@@ -2771,17 +3011,29 @@
  // (exit code CFFFFFFF, no crash line in the log). So the work runs on a helper thread (with the emulation's big stack)
  // while this thread lets SDL take the window's messages. SDL_PumpEvents only queues the events: a close request waits in the queue for
  // run_window, which handles it as usual.
@@ -1896,7 +1649,7 @@
  }
  
  bool open_window(bool fullscreen) {
-@@ -2818,8 +3091,6 @@
+@@ -2839,8 +3091,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -1905,7 +1658,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -2841,6 +3112,10 @@
+@@ -2862,6 +3112,10 @@
      // Window dimensions and the guest's aspect ratio are independent.
      int width = ps2::g_options.widescreen ? 1280 : 960, height = 720;
      const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
@@ -1916,7 +1669,7 @@
      if (!requested.empty()) {
          int w = 0, h = 0;
          char tail = 0;
-@@ -2856,6 +3131,7 @@
+@@ -2877,6 +3131,7 @@
      if (g_window) {
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
@@ -1924,25 +1677,7 @@
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
                       fullscreen ? "desktop fullscreen" : "windowed");
      }
-@@ -2922,10 +3198,26 @@
-     }
-     // Also without a device: one can come later (plugged in, chosen in the menu). Until then the pipe drops what it cannot hold.
-     if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
-+    ps2::set_quick_audio([](ps2::QuickAudio event) {
-+        if (event == ps2::QuickAudio::hold) {
-+            g_pipe->hold_menu_audio(true);
-+            return;
-+        }
-+        if (event == ps2::QuickAudio::rewind) {
-+            std::lock_guard<std::mutex> guard(audio_rewind);
-+            g_pipe->rewind(audio_seconds());
-+        } else {
-+            g_pipe->reset_cadence();
-+        }
-+        g_last = 0;
-+        g_pipe->hold_menu_audio(false);
-+    });
-     ps2host::mic_start();
+@@ -2961,6 +3216,8 @@
      for (int i = 0; i < SDL_NumJoysticks(); ++i)
          if (SDL_IsGameController(i)) open_pad(i);
      match_port1_controller();
@@ -1951,7 +1686,7 @@
      SDL_ShowCursor(SDL_DISABLE);  // no pointer over the game (the title bar and the window's edge still show it)
      g_notice_text = kStartNotice;
      std::fprintf(stderr, "[menu] the quick menu: F1%s on the keyboard, hold Select then press Start (or Guide) on a controller\n",
-@@ -3036,6 +3328,17 @@
+@@ -3071,6 +3328,17 @@
  }  // namespace
  #endif
  
@@ -1969,7 +1704,7 @@
  int run_window(const std::function<int()> &emulate) {
  #ifdef _WIN32
      // The graphics start compiles the shaders: about 4 s with DXC on the test laptop (7 s without an answer from the window), 37 s with FXC
-@@ -3043,8 +3346,8 @@
+@@ -3078,8 +3346,8 @@
      // (while_window_answers). The live resolution switch, the same kind of work, gets the same through while_busy (system.hpp). wgpu's
      // device, queue and pipelines may be made on any thread; the surface is made and set up below (attach_gpu), on this thread as before.
      // Only on Windows: the other systems keep their path as it was.
@@ -1980,7 +1715,7 @@
  #else
      ps2::init_graphics();
  #endif
-@@ -3077,12 +3380,15 @@
+@@ -3112,12 +3380,15 @@
          // Windows marks the window "not responding" and ends the program when it is clicked (ee_live.cpp, while_pumping).
          ps2::g_options.keep_alive = [] { poll(); };
          const int result = emulate();
@@ -1997,7 +1732,7 @@
      }
      ps2::g_options.on_vblank = [] {
          ra::tick();
-@@ -3154,6 +3460,9 @@
+@@ -3189,6 +3460,9 @@
          if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
      }
      emulation.join();
@@ -2007,7 +1742,7 @@
      ps2::gs::close_backend();
      ps2::flush_memory_card();
      finish_audio();
-@@ -3163,6 +3472,7 @@
+@@ -3198,6 +3472,7 @@
      wheel_force::stop();
      wheel::close();
      if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
@@ -2083,17 +1818,6 @@
  
  // The key a program is built and found under, worked out from its code: VU0 keeps program_key (the address counts), VU1 has program_key_moved
  // (the same code at any address is one program). A recording of the old kind (VU1, its name holds a key that counted the address) is a
---- a/runtime/include/ps2/system.hpp
-+++ b/runtime/include/ps2/system.hpp
-@@ -224,6 +224,8 @@
- 
- // --- Keys of a window run (docs/play-keys.md): F5 quick save, F8 quick load, F9 problem report ---
- enum class QuickKey { save, load, report, renderer };  // renderer: the game goes on with the other renderer, where the program has two (gs/backend.hpp)
-+enum class QuickAudio { hold, resume, rewind };
-+void set_quick_audio(void (*callback)(QuickAudio));
- // Asks for it; any thread may call this. The emulation does the work at the next frame boundary.
- void quick_request(QuickKey key);
- // What the player should be told. kind: 0 working on it, 1 saved, 2 loaded, 3 report written, 4 trouble, 5 another renderer draws. Returns the newest message
 --- a/runtime/include/ps2/vu_cut.hpp
 +++ b/runtime/include/ps2/vu_cut.hpp
 @@ -5,6 +5,9 @@
@@ -4814,81 +4538,6 @@
          s.pod(g_pads);
          s.pod(g_mtap);
      } else {
---- a/runtime/src/quick_keys.inc
-+++ b/runtime/src/quick_keys.inc
-@@ -636,13 +636,13 @@
-     });
- }
- 
--// The window thread plays the audio queue, which still holds the sound from before the load; it clears it when it sees the notice.
--void load() {
-+// Only a successful load invalidates the paused device queue.
-+bool load() {
-     worker().drain(10000);  // a save made a moment ago must be in the folder
-     const std::vector<fs::path> all = quick_states();
-     if (all.empty()) {
-         notice(4, "No quick save yet. Press F5 to make one.");
--        return;
-+        return false;
-     }
-     const fs::path file = all.back();
-     std::vector<std::uint8_t> data;
-@@ -652,7 +652,7 @@
-             std::memcpy(&version, data.data() + sizeof kStateMagic, sizeof version);
-         notice(4, std::string(version > kStateVersion ? "The newest quick save needs a newer version of the program: " : "The newest quick save cannot be used: ") +
-                       os::utf8(file.filename()));
--        return;
-+        return false;
-     }
-     // What the machine is now, so a load that fails half way (a bug, not a damaged file: that was checked above) can be undone.
-     state::Writer before;
-@@ -672,7 +672,7 @@
-             halt("a quick load failed and could not be undone");
-             notice(4, "The quick load failed and the game cannot go on");
-         }
--        return;
-+        return false;
-     }
-     // As load_state() does: the state's memory may come from a build with other patches (a cave's data words, a switch table), and
-     // the emulation goes on from this point at once, not at the next frame boundary where the patches would be put back.
-@@ -689,6 +689,7 @@
-     std::fprintf(stderr, "[state] quick load %s (frame %llu)\n", os::utf8(file).c_str(), static_cast<unsigned long long>(g_frames));
-     const std::string note = card_note(file);
-     notice(2, note.empty() ? "Loaded (F8)" : "Loaded (F8) - " + note);
-+    return true;
- }
- 
- // ---- the picture of a report ----
-@@ -1041,6 +1042,8 @@
-     else notice(4, "Renderer not changed: " + why);
- }
- 
-+void (*audio)(QuickAudio) = nullptr;
-+
- // on the emulation thread, at the safe point
- void service() {
-     const bool lost = gs::backend_is_lost();
-@@ -1052,8 +1055,11 @@
-         want &= ~kRenderer;  // a player who pressed it as well wanted to leave, too
-     }
-     if (want & kReport) report(false);
-+    const bool pause = audio && (want & (kSave | kLoad));
-+    if (pause) audio(QuickAudio::hold);
-     if (want & kSave) save();
--    if (want & kLoad) load();
-+    const bool loaded = (want & kLoad) && load();
-+    if (pause) audio(loaded ? QuickAudio::rewind : QuickAudio::resume);
-     if (want & kRenderer) change_renderer();
-     std::fprintf(stderr, "[keys] the game stood still for %.0f ms\n", std::chrono::duration<double, std::milli>(Clock::now() - start).count());
- }
-@@ -1067,6 +1073,7 @@
- 
- }  // namespace quick
- 
-+void set_quick_audio(void (*callback)(QuickAudio)) { quick::audio = callback; }
- bool replay_active() { return quick::g_rep.active; }
- int replay_status() { return quick::g_rep.status; }
- void record_begin_run() { quick::record_run_start(); }
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
 @@ -1,3 +1,4 @@

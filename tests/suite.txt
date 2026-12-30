@@ -122,6 +122,7 @@ push  tests/card_writer.py {cxx}
 push  ps2savetest {work}
 
 # --- sound
+push  ps2stretchtest
 push  ps2spu2core0test
 push  ps2spu2mixrandomtest
 push  ps2spu2mixsaturatetest

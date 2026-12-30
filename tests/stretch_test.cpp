@@ -699,6 +699,103 @@ void test_scale_recovery() {
     check(manual.stretch_limit(1.1, true) == 3 && manual.stretch_limit(3, false) == 3, "manual limit survives stalls");
 }
 
+// ---- quick save and quick load (SoundPipe::hold_menu_audio, rewind): the sound of the run that is left is on the left channel, the sound after
+// the load on the right one, so a single sample tells which it is.
+
+struct QuickLoad {
+    SoundPipe pipe;
+    double now = 0.0, speed = 1.0, made = 0.0;
+    std::vector<std::int16_t> heard;
+    int channel = 0, tick = 0;
+    double phase = 0.0;
+
+    void push(double seconds) {
+        std::vector<std::int16_t> block(static_cast<std::size_t>(seconds * 48000.0 + 0.5) * 2);
+        for (std::size_t i = 0; i < block.size() / 2; ++i, phase += 2 * M_PI * 330 / 48000) block[2 * i + static_cast<std::size_t>(channel)] = static_cast<std::int16_t>(9000 * std::sin(phase) + 9500);
+        pipe.push(block.data(), block.size() / 2, now);
+    }
+    // The device takes 10 ms at a time; the game makes 20 ms every 20 ms / speed unless enough is waiting.
+    void run(double seconds, bool game) {
+        for (const double end = now + seconds; now < end - 1e-9; now += 0.01) {
+            if (game && now >= made) {
+                if (!pipe.full()) push(0.02);
+                pipe.frame(now);
+                made = now + 0.02 / speed;
+            }
+            std::vector<std::int16_t> out(960);
+            pipe.render(out.data(), 480, now);
+            heard.insert(heard.end(), out.begin(), out.end());
+        }
+    }
+    int samples(int ch, std::size_t from) const {
+        int n = 0;
+        for (std::size_t i = from; i + 1 < heard.size(); i += 2) n += std::abs(heard[i + static_cast<std::size_t>(ch)]) > 1;
+        return n;
+    }
+};
+
+void test_quick_load() {
+    for (const double speed : {1.0, 0.6}) {
+        std::printf("quick load at %.0f %% speed\n", speed * 100);
+        QuickLoad q;
+        q.speed = speed;
+        q.run(2.0, true);
+        q.pipe.hold_menu_audio(true);
+        const double waiting = q.pipe.queued_ms(), before = q.pipe.stats().discarded;
+        const std::size_t paused = q.heard.size();
+        q.run(0.2, false);
+        check(q.samples(0, paused + 960) == 0 && std::abs(q.pipe.queued_ms() - waiting) < 0.01, "silent while the state is read, and the queue waits", fmt("%.1f ms", waiting));
+        q.pipe.rewind(q.now);
+        q.pipe.reset_cadence();
+        const std::uint64_t pushed = q.pipe.stats().pushed;
+        check(std::abs(q.pipe.stats().discarded - before - waiting * 48.0) < 2.0, "exactly what was waiting is dropped", fmt("%.0f samples", q.pipe.stats().discarded - before));
+        q.channel = 1;
+        q.made = q.now;
+        q.push(0.02);  // made before the device asks again
+        q.pipe.hold_menu_audio(false);
+        const std::size_t loaded = q.heard.size();
+        q.run(2.0, true);
+        check(q.samples(0, loaded) == 0, "nothing of the run before is heard", fmt("%.0f samples", q.samples(0, loaded)));
+        std::size_t first = loaded;
+        while (first + 1 < q.heard.size() && std::abs(q.heard[first + 1]) <= 1) first += 2;
+        const double delay = static_cast<double>(first - loaded) / 96.0;
+        check(delay <= 180.0, "the new sound begins soon", fmt("%.0f ms", delay));
+        const PipeStats s = q.pipe.stats();
+        check(std::abs(static_cast<double>(s.pushed - pushed) - q.pipe.queued_ms() * 48.0 - (s.consumed - (static_cast<double>(pushed) - s.discarded))) < 2.0 && s.dropped == 0,
+              "none of the new sound is lost");
+    }
+    // Slowed down right after the edge, the search for a fitting piece must not go back over it, however well the old sound would fit.
+    int old_samples = 0;
+    for (int hz = 60; hz <= 600; hz += 20)
+        for (const double tempo : {0.2, 0.35, 0.6}) {
+            Stretcher s;
+            std::vector<std::int16_t> old(9600), fresh(19200), out(9600);
+            for (std::size_t i = 0; i < fresh.size() / 2; ++i) {
+                const auto v = static_cast<std::int16_t>(9000 * std::sin(2 * M_PI * hz * static_cast<double>(i) / 48000));
+                if (i < old.size() / 2) old[2 * i] = v;
+                fresh[2 * i + 1] = v;
+            }
+            s.push(old.data(), old.size() / 2);
+            s.flush();
+            s.push(fresh.data(), fresh.size() / 2);
+            const std::size_t n = s.pull(out.data(), out.size() / 2, tempo);
+            for (std::size_t i = 0; i < n; ++i) old_samples += out[2 * i] != 0;
+        }
+    check(old_samples == 0, "slowed down after the edge, nothing from before it comes back", fmt("%.0f samples", old_samples));
+    std::printf("quick save, or a quick load that was refused\n");
+    QuickLoad q;
+    q.run(2.0, true);
+    q.pipe.hold_menu_audio(true);
+    q.run(0.2, false);
+    const double waiting = q.pipe.queued_ms();
+    q.pipe.reset_cadence();
+    q.pipe.hold_menu_audio(false);
+    const std::size_t from = q.heard.size();
+    q.made = q.now;
+    q.run(1.0, true);
+    check(q.pipe.stats().discarded == 0 && waiting > 0 && q.samples(0, from) > 47000, "the sound goes on where it stopped", fmt("%.0f of 48000 samples", q.samples(0, from)));
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && std::string(argv[1]) == "trace") return trace_main(std::atof(argv[2]), std::atof(argv[3]));
     if (argc == 3 && std::string(argv[1]) == "replay") return replay_main(argv[2]);
@@ -716,6 +813,7 @@ int main(int argc, char **argv) {
         test_switching();
     }
     test_scale_recovery();
+    test_quick_load();
     const int sim = simulation_main();
     std::printf("\n%d of %d checks passed\n", g_checked - g_failed, g_checked);
     return (g_failed || sim) ? 1 : 0;

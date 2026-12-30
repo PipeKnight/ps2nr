@@ -59,6 +59,7 @@ void Stretcher::publish_keep() {
 
 void Stretcher::flush() {
     read_ = static_cast<std::int64_t>(head());
+    earliest_ = read_;
     stretching_ = false;
     pend_pos_ = pend_len_ = 0;
     publish_keep();
@@ -109,7 +110,7 @@ bool Stretcher::step(double tempo) {
     // starvation, search the available part of the window while the producer
     // catches up. The nominal position and the oldest retained sample still
     // bound the search, even if the device continues after the game stops.
-    const std::int64_t lo = std::max<std::int64_t>(0, nom - kSeek);
+    const std::int64_t lo = std::max(earliest_, nom - kSeek);
     const std::int64_t hi = std::min(nom + kSeek, head - 2 * kHop);
     if (hi < lo || cont_ + kHop > head) return false;
 
@@ -302,6 +303,22 @@ void SoundPipe::frame(double now) {
     frame_gap_.store(longest, std::memory_order_relaxed);
 }
 
+void SoundPipe::rewind(double now) {
+    // Both endpoints are stopped here. A deferred flush could also erase
+    // samples from the new timeline produced before the next callback.
+    flush_.store(false, std::memory_order_relaxed);
+    const double before = stretcher_.position();
+    stretcher_.flush();
+    position_.store(stretcher_.position(), std::memory_order_relaxed);
+    reset_cadence();
+    level_ms_ = -1.0;
+    starved_ = stretch_.load(std::memory_order_relaxed);
+    fade_in_ = true;
+    prime_until_ = now + 0.120;
+    std::lock_guard<std::mutex> lock(stats_mutex_);
+    stats_.discarded += stretcher_.position() - before;
+}
+
 // ---- device thread
 
 double SoundPipe::choose_tempo(double now, double waiting_ms) {
@@ -314,6 +331,12 @@ double SoundPipe::choose_tempo(double now, double waiting_ms) {
     // Allow the observed frame interval plus 2 ms of jitter. A steady 40 FPS
     // producer is on time at 25 ms. Never wait beyond two PAL frames.
     const double overdue = std::clamp(gap + 0.002, 0.022, 0.040);
+    // Keep movie playback sample-exact across brief scheduling jitter when
+    // a full device buffer and the entire WSOLA search window still fit.
+    const double block = device_block_ms_.load(std::memory_order_relaxed);
+    const double lookahead = Stretcher::lookahead() * 1000.0 / kRate;
+    if (rate >= kHealthy && gap <= 0.020 && !stretcher_.stretching() &&
+        now - last < 0.040 && waiting_ms > block + lookahead) return 1.0;
     const bool overdue_push = last >= 0.0 && now - last > overdue && waiting_ms < config_.pace_ms;
     // At low speed, allow three PAL fields at the measured rate. A full
     // queue can also block the producer and needs no extra reserve.
@@ -353,13 +376,27 @@ void SoundPipe::render(std::int16_t *out, std::size_t frames, double now, void (
         }
     }
     if (flush_.exchange(false, std::memory_order_relaxed)) {
+        const double before = stretcher_.position();
         stretcher_.flush();
+        position_.store(stretcher_.position(), std::memory_order_relaxed);
+        {
+            std::lock_guard<std::mutex> lock(stats_mutex_);
+            stats_.discarded += stretcher_.position() - before;
+        }
         if (stretch && playing_) {
             starved_ = true;
             fade_in_ = true;
         }
     }
-    if (menu_hold_.load(std::memory_order_acquire)) {
+    const bool held = menu_hold_.load(std::memory_order_acquire);
+    if (!held && prime_until_ >= 0.0) {
+        if (now >= prime_until_ || queued_ms() >= std::min(config_.pace_ms, 80.0)) prime_until_ = -1.0;
+        else {
+            std::lock_guard<std::mutex> lock(stats_mutex_);
+            stats_.priming += frames;
+        }
+    }
+    if (held || prime_until_ >= 0.0) {
         // Preserve the queue, playback position and genuine starvation counters.
         // Leave the device and UI tones running and keep the heard tap in time.
         std::fill_n(out, frames * 2, std::int16_t{0});
@@ -455,7 +492,7 @@ void SoundPipe::render(std::int16_t *out, std::size_t frames, double now, void (
     if (made > 0) stats_.slowest = std::min(stats_.slowest, tempo);
     stats_.first = first_;
     stats_.last = now;
-    stats_.consumed = stretcher_.position();
+    stats_.consumed = stretcher_.position() - stats_.discarded;
 }
 
 PipeStats SoundPipe::stats() const {

@@ -817,6 +817,8 @@ if(NOT EMSCRIPTEN)
     if(WIN32)
         target_link_libraries(ps2texelroundtest PRIVATE synchronization)
     endif()
+    # the queue between the game and the sound device in virtual time, no game and no device needed: ninja ps2stretchtest
+    add_executable(ps2stretchtest EXCLUDE_FROM_ALL tests/stretch_test.cpp host/stretch.cpp)
     # two faults on purpose, for a build with AddressSanitizer and UBSan (tests/suite.py --sanitized): ninja ps2sanitizertest
     add_executable(ps2sanitizertest EXCLUDE_FROM_ALL tests/sanitizer_faults.cpp)
     target_link_libraries(ps2sanitizertest PRIVATE ps2runtime)

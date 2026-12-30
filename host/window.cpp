@@ -69,6 +69,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -1962,7 +1963,6 @@ void show_notice() {
             }
         }
         if (n.kind == 2) g_slow_watch.reset();
-        if (n.kind == 2 && g_pipe) g_pipe->flush();  // the sound from before the load (the tone comes on top of the game's sound, so it stays)
         if (g_beep_on && n.kind > 0 && n.kind < 5) g_beep_request = n.kind;
         refresh_title();
     } else if (!g_notice_text.empty() && static_cast<Sint32>(SDL_GetTicks() - g_notice_until) >= 0) {
@@ -2237,7 +2237,23 @@ void pace() {
         SDL_PauseAudioDevice(g_audio, 0);
     }
     if (no_limit()) return;
-    static bool stuck = false;  // the device took no sound for a second; the clock paces the game until it takes some again
+    static bool stuck = false;
+    // A resumed consumer running at the producer's rate cannot catch up
+    // with half a second of stale audio. Discard it on the device thread,
+    // once, at its first callback. Keep the game clock running meanwhile.
+    const auto device_stopped = [] {
+        g_pipe->flush();
+        stuck = true;
+        std::fprintf(stderr, "[audio] the device stopped consuming sound; restarting from current audio on its next callback\n");
+    };
+    if (stuck && !g_pipe->full()) {
+        // Dropped pushes during the outage are not slow emulation.
+        g_pipe->reset_cadence();
+        stuck = false;
+        g_last = 0;
+    } else if (stuck) {
+        note_audio();
+    }
     if (g_audio && !audio_paced() && !stuck) {
         g_pipe->frame(audio_seconds());
         const double started = audio_seconds();
@@ -2254,27 +2270,24 @@ void pace() {
         }
         // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
         const double hold = audio_seconds();
-        while (g_pipe->queued_ms() > 3.0 * kSteerMs && audio_seconds() - hold < 1.0) SDL_Delay(1);
+        const double before = g_pipe->queued_ms();
+        while (g_pipe->queued_ms() > 3.0 * kSteerMs && audio_seconds() - hold < 0.075) SDL_Delay(1);
         const double waited = audio_seconds() - started;
         g_pipe->note_wait(waited);
         note_audio();
-        if (audio_seconds() - hold >= 1.0) {
-            std::fprintf(stderr, "[audio] the sound device took no sound for a second (unplugged?); the clock paces the game until it does\n");
-            stuck = true;
-        }
+        if (before > 3.0 * kSteerMs && g_pipe->queued_ms() >= before) device_stopped();
         return;
     }
-    if (g_audio && !(stuck && g_pipe->full())) {
+    if (g_audio && !stuck) {
         // The audio device clock paces emulation: wait while more than ~80 ms of sound is waiting. The pipe times the game between
         // the frames (how much it slows down decides how much the sound is stretched) and does not count this wait as slowness.
         g_pipe->frame(audio_seconds());
         const double started = audio_seconds();
-        while (g_pipe->full() && audio_seconds() - started < 1.0) SDL_Delay(1);  // at most a second: a stopped device must not hold the game
+        while (g_pipe->full() && audio_seconds() - started < 0.25) SDL_Delay(1);
         const double waited = audio_seconds() - started;
         g_pipe->note_wait(waited);
         note_audio();
-        if (!stuck && waited >= 1.0) std::fprintf(stderr, "[audio] the sound device took no sound for a second (unplugged?); the clock paces the game until it does\n");
-        stuck = waited >= 1.0;
+        if (g_pipe->full()) device_stopped();
         return;
     }
     const std::uint64_t frequency = SDL_GetPerformanceFrequency();
@@ -2665,6 +2678,8 @@ void finish_block(std::int16_t *samples, std::size_t frames) {
 // The sound device asks for its next block (its own thread): the pipe hands over the game's sound, stretched when the game is slow,
 // and the tone for F5, F8 and F9 is mixed on top, and the player's volume comes last.
 // Only the device thread writes these counters. Read them after closing SDL.
+// Protect the consumer even when SDL switches devices during a quick load.
+static std::mutex audio_rewind;
 static std::uint64_t shutdown_frames = 0;
 static bool shutdown_fade = false;
 void audio_callback(void *, Uint8 *stream, int length) {
@@ -2674,6 +2689,7 @@ void audio_callback(void *, Uint8 *stream, int length) {
         ps2::crash::enter_thread(ps2::crash::Thread::Sound);
     }
     ps2::crash::test_poll(ps2::crash::Thread::Sound);
+    std::lock_guard<std::mutex> guard(audio_rewind);
     // A final card write or graphics teardown can outlive the last sample.
     // Drain queued audio first, then use the existing click-free fade. Never
     // enter this path for a slow or stalled race that can still produce sound.
@@ -2728,6 +2744,11 @@ void finish_audio() {
         std::fprintf(stderr, "[audio] the device got %.2f s of sound in %.2f s; the queue ran dry %llu times (about %.2f s of silence in between), %llu samples dropped\n",
                      static_cast<double>(s.pushed) / 48000.0, wall, static_cast<unsigned long long>(s.dry), static_cast<double>(s.silence) / 48000.0,
                      static_cast<unsigned long long>(s.dropped));
+        if (s.priming)
+            std::fprintf(stderr, "[audio] %.3f s of device callbacks priming after quick load\n",
+                         static_cast<double>(s.priming) / 48000.0);
+        if (s.discarded > 0.0)
+            std::fprintf(stderr, "[audio] discarded %.3f s of queued audio on reset\n", s.discarded / 48000.0);
         if (g_pipe->stretch())
             std::fprintf(stderr, "[audio] stretching: %.2f s of game sound played as %.2f s, %.2f s of that stretched (slowest tempo x%.2f; %.2f s at the limit of x%.1f, where it runs dry like without stretching)\n",
                          s.consumed / 48000.0, static_cast<double>(s.played) / 48000.0, static_cast<double>(s.stretched) / 48000.0, 1.0 / s.slowest,
@@ -2922,6 +2943,20 @@ bool open_window(bool fullscreen) {
     }
     // Also without a device: one can come later (plugged in, chosen in the menu). Until then the pipe drops what it cannot hold.
     if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
+    ps2::set_quick_audio([](ps2::QuickAudio event) {
+        if (event == ps2::QuickAudio::hold) {
+            g_pipe->hold_menu_audio(true);
+            return;
+        }
+        if (event == ps2::QuickAudio::rewind) {
+            std::lock_guard<std::mutex> guard(audio_rewind);
+            g_pipe->rewind(audio_seconds());
+        } else {
+            g_pipe->reset_cadence();
+        }
+        g_last = 0;
+        g_pipe->hold_menu_audio(false);
+    });
     ps2host::mic_start();
     for (int i = 0; i < SDL_NumJoysticks(); ++i)
         if (SDL_IsGameController(i)) open_pad(i);

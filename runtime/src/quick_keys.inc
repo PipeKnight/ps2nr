@@ -636,13 +636,13 @@ void save() {
     });
 }
 
-// The window thread plays the audio queue, which still holds the sound from before the load; it clears it when it sees the notice.
-void load() {
+// Only a successful load invalidates the paused device queue.
+bool load() {
     worker().drain(10000);  // a save made a moment ago must be in the folder
     const std::vector<fs::path> all = quick_states();
     if (all.empty()) {
         notice(4, "No quick save yet. Press F5 to make one.");
-        return;
+        return false;
     }
     const fs::path file = all.back();
     std::vector<std::uint8_t> data;
@@ -652,7 +652,7 @@ void load() {
             std::memcpy(&version, data.data() + sizeof kStateMagic, sizeof version);
         notice(4, std::string(version > kStateVersion ? "The newest quick save needs a newer version of the program: " : "The newest quick save cannot be used: ") +
                       os::utf8(file.filename()));
-        return;
+        return false;
     }
     // What the machine is now, so a load that fails half way (a bug, not a damaged file: that was checked above) can be undone.
     state::Writer before;
@@ -672,7 +672,7 @@ void load() {
             halt("a quick load failed and could not be undone");
             notice(4, "The quick load failed and the game cannot go on");
         }
-        return;
+        return false;
     }
     // As load_state() does: the state's memory may come from a build with other patches (a cave's data words, a switch table), and
     // the emulation goes on from this point at once, not at the next frame boundary where the patches would be put back.
@@ -689,6 +689,7 @@ void load() {
     std::fprintf(stderr, "[state] quick load %s (frame %llu)\n", os::utf8(file).c_str(), static_cast<unsigned long long>(g_frames));
     const std::string note = card_note(file);
     notice(2, note.empty() ? "Loaded (F8)" : "Loaded (F8) - " + note);
+    return true;
 }
 
 // ---- the picture of a report ----
@@ -1041,6 +1042,8 @@ void change_renderer() {
     else notice(4, "Renderer not changed: " + why);
 }
 
+void (*audio)(QuickAudio) = nullptr;
+
 // on the emulation thread, at the safe point
 void service() {
     const bool lost = gs::backend_is_lost();
@@ -1052,8 +1055,11 @@ void service() {
         want &= ~kRenderer;  // a player who pressed it as well wanted to leave, too
     }
     if (want & kReport) report(false);
+    const bool pause = audio && (want & (kSave | kLoad));
+    if (pause) audio(QuickAudio::hold);
     if (want & kSave) save();
-    if (want & kLoad) load();
+    const bool loaded = (want & kLoad) && load();
+    if (pause) audio(loaded ? QuickAudio::rewind : QuickAudio::resume);
     if (want & kRenderer) change_renderer();
     std::fprintf(stderr, "[keys] the game stood still for %.0f ms\n", std::chrono::duration<double, std::milli>(Clock::now() - start).count());
 }
@@ -1067,6 +1073,7 @@ void finish() {
 
 }  // namespace quick
 
+void set_quick_audio(void (*callback)(QuickAudio)) { quick::audio = callback; }
 bool replay_active() { return quick::g_rep.active; }
 int replay_status() { return quick::g_rep.status; }
 void record_begin_run() { quick::record_run_start(); }

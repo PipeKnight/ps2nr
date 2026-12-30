@@ -57,6 +57,7 @@ private:
     std::atomic<std::uint64_t> head_{0}, keep_{0};  // written by the producer / the consumer: what the consumer may still read
     // consumer only
     std::int64_t read_ = 0;       // plain copying: the next frame to play
+    std::int64_t earliest_ = 0;   // never search across a discontinuity
     bool stretching_ = false;
     double nom_ = 0.0;            // stretching: the nominal read position
     std::int64_t cont_ = 0;       // stretching: where the sound of the last step goes on by itself
@@ -84,6 +85,8 @@ struct PipeStats {
     double consumed = 0;                    // game frames those made up
     double slowest = 1.0;                   // slowest tempo asked for
     double first = -1.0, last = -1.0;       // device time of the first sound and of the latest block
+    double discarded = 0;                   // queued game frames skipped by a flush
+    std::uint64_t priming = 0;               // device frames waiting for new sound after a quick load
 };
 
 // A copy of what the device thread plays, for the dump files; the emulation thread takes it away.
@@ -106,6 +109,13 @@ public:
     void push(const std::int16_t *lr, std::size_t frames, double now);
     // Once per video frame, before the wait for the sound: how fast the game runs is measured between these.
     void frame(double now);
+    void reset_cadence() {
+        marks_count_ = 0;
+        rate_.store(1.0, std::memory_order_relaxed);
+        frame_gap_.store(0.0, std::memory_order_relaxed);
+        pace_limit_ms_ = config_.pace_ms;
+        last_push_t_ = -1.0;
+    }
     // Seconds the emulation spent waiting for the sound (that is not slowness of the game).
     void note_wait(double seconds) { wait_since_ += seconds; }
     // Sound waiting, in milliseconds of game time (what the title bar shows).
@@ -121,6 +131,8 @@ public:
     bool stretch() const { return stretch_.load(std::memory_order_relaxed); }
     // Drop what is waiting (a state was loaded); the device thread does it before its next block.
     void flush() { flush_.store(true, std::memory_order_relaxed); }
+    // Producer only, with the audio callback locked out.
+    void rewind(double now);
 
     // ---- device thread. Fills `frames` frames. `overlay` (may be null) is applied to the whole block, before the taps see it.
     void render(std::int16_t *out, std::size_t frames, double now, void (*overlay)(std::int16_t *, std::size_t) = nullptr);
@@ -171,6 +183,7 @@ private:
 
     // device thread only
     double level_ms_ = -1.0, last_render_ = -1.0;
+    double prime_until_ = -1.0;
     bool stretch_was_ = true;  // what the last block was made with
     bool starved_ = true, playing_ = false, fade_in_ = false, prev_complete_ = false, last_live_ = false;
     std::int16_t last_[2] = {0, 0};
