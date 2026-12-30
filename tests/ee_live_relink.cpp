@@ -122,5 +122,5 @@ int main() {
         check(got == 0x456, "the second overlay's own code runs");
     }
     std::printf("ee live relink: %d failed\n", g_failed);
-    return g_failed != 0;
+    return ps2::os::end_of_run(g_failed != 0);
 }
