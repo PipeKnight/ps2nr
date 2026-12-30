@@ -639,9 +639,14 @@ void set_video_options(std::uint32_t options) { g_video_options.store(options, s
 std::uint32_t video_options() { return g_video_options.load(std::memory_order_relaxed); }
 void set_video_scale(std::uint32_t scale) { g_video_scale.store(scale, std::memory_order_relaxed); }
 std::uint32_t video_scale() { return g_video_scale.load(std::memory_order_relaxed); }
-static std::atomic<int> g_deinterlace_mode{std::getenv("PS2_NO_DEINTERLACE") != nullptr ? 1 : 0};
+static std::atomic<int> g_deinterlace_mode{-1};  // -1: nothing chosen yet, PS2_NO_DEINTERLACE decides
 void set_deinterlace_mode(int mode) { g_deinterlace_mode.store(mode < 0 ? 0 : (mode > 2 ? 2 : mode), std::memory_order_relaxed); }
-int deinterlace_mode() { return g_deinterlace_mode.load(std::memory_order_relaxed); }
+int deinterlace_mode() {
+    const int mode = g_deinterlace_mode.load(std::memory_order_relaxed);
+    if (mode >= 0) return mode;
+    static const bool off = std::getenv("PS2_NO_DEINTERLACE") != nullptr;  // asked here and not at the start, when switches.txt is not read yet
+    return off ? 1 : 0;
+}
 void set_tex_pack_loaded(bool loaded) { g_tex_pack_loaded.store(loaded, std::memory_order_relaxed); }
 bool tex_pack_loaded() { return g_tex_pack_loaded.load(std::memory_order_relaxed); }
 void set_tex_pack_on(bool on) { g_tex_pack_on.store(on, std::memory_order_relaxed); }
