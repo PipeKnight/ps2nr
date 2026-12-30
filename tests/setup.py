@@ -45,6 +45,11 @@ class SetupTest(unittest.TestCase):
         path.chmod(0o755)
 
     def command(self, name, body):
+        if name.startswith('clang'):
+            # A compiler that is given its source on standard input ("-") reads it. One that ends first breaks the pipe now and then.
+            # A stand-in that hands -fsyntax-only on to the real compiler leaves the source to it.
+            real = '*-fsyntax-only*) ;; ' if 'exec ' in body else ''
+            body = f'case " $* " in {real}*" - "*) while read -r line; do :; done ;; esac\n' + body
         self.script(self.bin / name, body)
 
     def run_setup(self, *args, install=True, **env):
