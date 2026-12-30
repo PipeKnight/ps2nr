@@ -810,7 +810,7 @@ def test_boundary_edge_cases_and_linear_scaling(recomp, tmp):
         for k in range(n_ch):
             pc = BASE + 0x100 + 8 * k
             words.extend([beq(4, 0, pc, pc + 8), sw(9, 8, 0)])
-            entries += ["--entry", f"{pc:08x}"]
+            entries += ["--entry", f"{pc:x}"]  # short: a command line on Windows ends at 32767 characters
         words.extend([JR_RA, NOP])
         put(big_ch, 0x100, words)
         entries += ["--entry", f"{BASE + 0x100 + 8 * n_ch:08x}"]

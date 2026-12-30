@@ -65,7 +65,7 @@ def main():
             with open(iso, 'wb') as f:
                 f.write(image)
             shutil.rmtree(os.path.join(ROOT, 'games', game), ignore_errors=True)
-            run = subprocess.run(['bash', os.path.join(ROOT, 'scripts', 'port.sh'), game, iso, '--native-only'],
+            run = subprocess.run([shutil.which('bash') or 'bash', os.path.join(ROOT, 'scripts', 'port.sh'), game, iso, '--native-only'],
                                  capture_output=True, text=True, env=env)
             last = (run.stderr.strip().splitlines() or [''])[-1]
             if expect is None:

@@ -68,7 +68,7 @@ def main():
             with open(iso, 'wb') as f:
                 f.write(mkiso.build(elf, [], cnf))
             shutil.rmtree(os.path.join(ROOT, 'games', game), ignore_errors=True)
-            run = subprocess.run(['bash', os.path.join(ROOT, 'scripts', 'port.sh'), game, iso, '--native-only'],
+            run = subprocess.run([shutil.which('bash') or 'bash', os.path.join(ROOT, 'scripts', 'port.sh'), game, iso, '--native-only'],
                                  capture_output=True, text=True, env=env)
             boots = [l for l in run.stdout.splitlines() if l.startswith('boots ')]
             check((run.returncode == 0 and bool(boots)) == good, '%s: port.sh %s (%s)' % (

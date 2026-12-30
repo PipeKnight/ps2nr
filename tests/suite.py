@@ -126,6 +126,9 @@ def run(test, names, logs):
     else:
         command = [str(Path(names['bin']) / (words[0] + exe)), *words[1:]]
     env = dict(os.environ, **{k: fill(v) for k, v in test.env.items()})
+    dlls = ROOT / 'third_party/sdl2/bin'
+    if os.name == 'nt' and dlls.is_dir():
+        env['PATH'] = f'{dlls}{os.pathsep}{env["PATH"]}'  # SDL2.dll, which a finished game has beside it
     log = logs / f'{name}.log'
     started = time.monotonic()
     with open(log, 'wb') as out:
@@ -228,7 +231,8 @@ def main():
         if why:
             failed.append((test, why))
             text = log.read_text(encoding='utf-8', errors='replace').splitlines()
-            print('\n'.join('     | ' + line for line in text[-40:]), flush=True)
+            early = [line for line in text[:-40] if 'FAIL' in line]  # the reason may stand far above the end
+            print('\n'.join('     | ' + line for line in early[:10] + text[-40:]), flush=True)
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         # the ones with the longest limit first, so that none of them runs on by itself at the end

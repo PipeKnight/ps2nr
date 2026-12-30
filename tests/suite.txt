@@ -135,8 +135,8 @@ push  ps2pcsx2textest
 push  ps2overridearenatest
 push  ps2drawsetuptest
 push  ps2drawstriptest
-push  ps2tilelisttest
-push  ps2striplisttest
+push  @seconds=900 ps2tilelisttest
+push  @seconds=900 ps2striplisttest
 push  ps2displaylinestest
 push  ps2timewaittest
 push  @alone @seconds=600 ps2queuestresstest
@@ -161,7 +161,7 @@ push  tests/analysis_tailcall.py --recompiler {eerecomp}
 push  tests/analysis_weak_checks.py --recompiler {eerecomp}
 push  tests/elf_bss.py --recompiler {eerecomp}
 push  tests/init_tables.py --recompiler {eerecomp}
-push  tests/codegen_countdown.py --recompiler {eerecomp}
+push  @seconds=900 tests/codegen_countdown.py --recompiler {eerecomp}
 push  tests/codegen_fallthrough.py --recompiler {eerecomp}
 push  tests/codegen_labels.py --recompiler {eerecomp}
 push  tests/codegen_vu0_flags.py --recompiler {eerecomp}
@@ -201,7 +201,7 @@ push  tests/port_stale.py
 push  tests/switch_early.py
 push  @unix tests/setup.py
 push  @unix tests/sdl2_configure.py
-push  tests/pcsx2_setup.py
+push  @unix tests/pcsx2_setup.py
 push  tests/fetch_unzip.py
 # Run-ahead needs runtime/src/snapshot_pages.cpp, which has no way yet to follow changed pages on a Mac (docs/qa-plan.md).
 push  @linux @x86 @seconds=600 tests/run_ahead.py {bin}/ps2snapshottest
@@ -249,6 +249,7 @@ card  @seconds=900 tests/scale_nearest_rt.py --runtime {runtime}
 card  @seconds=900 tests/scale_shrunk_sprite.py --runtime {runtime}
 card  @seconds=900 tests/self_read_tri.py --runtime {runtime}
 card  @seconds=900 tests/zmerge_alias.py --runtime {runtime}
+card  @profile ps2perspectivetest
 card  @profile ps2striporder
 card  @profile ps2wrcroadtest
 
