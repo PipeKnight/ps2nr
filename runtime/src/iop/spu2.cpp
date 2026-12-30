@@ -691,7 +691,11 @@ enum { kApf1Size, kApf2Size, kSameLDst, kSameRDst, kComb1L, kComb1R, kComb2L, kC
        kComb4L, kComb4R, kDiffLSrc, kDiffRSrc, kApf1LDst, kApf1RDst, kApf2LDst, kApf2RDst };
 enum { kVolIir, kVolComb1, kVolComb2, kVolComb3, kVolComb4, kVolWall, kVolApf1, kVolApf2, kVolInL, kVolInR };
 
-std::int32_t mul15(std::int32_t sample, std::uint16_t volume) { return sample * static_cast<std::int16_t>(volume) >> 15; }
+// The sums between two of the reverb's steps are wider than 16 bits (only what goes into its memory or out is cut), so their product with a
+// volume needs more than 32: a loud echo wrapped around and changed its sign (tests/spu2_reverb_loud.cpp).
+std::int32_t mul15(std::int32_t sample, std::uint16_t volume) {
+    return static_cast<std::int32_t>(static_cast<std::int64_t>(sample) * static_cast<std::int16_t>(volume) >> 15);
+}
 
 // The reverb works at half the chip's rate, the left side in the even samples and the right side in the odd ones. A filter of 39 weights
 // (psx-spx, "Reverb Buffer Resampling"; PCSX2, ReverbResample.cpp) takes the sound down to that rate and brings the result up again. Every

@@ -794,6 +794,13 @@ if(NOT EMSCRIPTEN)
     if(WIN32)
         target_link_libraries(ps2ipubdecintratest PRIVATE synchronization)
     endif()
+    # a loud reverb keeps its sign (no game needed): ninja ps2spu2reverbloudtest
+    add_executable(ps2spu2reverbloudtest EXCLUDE_FROM_ALL tests/spu2_reverb_loud.cpp)
+    target_include_directories(ps2spu2reverbloudtest PRIVATE runtime/src)
+    target_link_libraries(ps2spu2reverbloudtest PRIVATE ps2runtime)
+    if(WIN32)
+        target_link_libraries(ps2spu2reverbloudtest PRIVATE synchronization)
+    endif()
     # a core's mix is saturated to 16 bits before its master volume (no game needed): ninja ps2spu2mixsaturatetest
     add_executable(ps2spu2mixsaturatetest EXCLUDE_FROM_ALL tests/spu2_mix_saturate.cpp)
     target_include_directories(ps2spu2mixsaturatetest PRIVATE runtime/src)

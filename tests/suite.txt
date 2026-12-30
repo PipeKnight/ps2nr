@@ -118,6 +118,7 @@ push  ps2savetest {work}
 push  ps2spu2core0test
 push  ps2spu2mixrandomtest
 push  ps2spu2mixsaturatetest
+push  ps2spu2reverbloudtest
 push  ps2spu2envxtest
 push  ps2spu2summarytest
 push  ps2spustoppedtest
