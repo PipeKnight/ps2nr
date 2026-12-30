@@ -541,23 +541,8 @@ void install_thbase() {
         t->context.r[29] = sp - 0x10u;
         c.r[2] = 0;
     });
-    auto exit_thread = [](Cpu &c) {
-        Thread *t = current();
-        if (!t) return;
-        t->context = c;
-        t->status = kDormant;
-        auto on_exit = std::move(t->on_exit);
-        t->on_exit = nullptr;
-        if (on_exit) on_exit();
-        reschedule();
-    };
-    def("thbase", 8, "ExitThread", exit_thread);
-    def("thbase", 9, "ExitDeleteThread", [exit_thread](Cpu &c) {
-        Thread *t = current();
-        const int id = t ? t->id : 0;
-        exit_thread(c);
-        if (id) schedule(now() + 1, Job{kJobDeleteThread, static_cast<std::uint32_t>(id)});
-    });
+    def("thbase", 8, "ExitThread", [](Cpu &c) { exit_current_thread(c, false); });
+    def("thbase", 9, "ExitDeleteThread", [](Cpu &c) { exit_current_thread(c, true); });
     auto terminate = [](Cpu &c) {
         Thread *t = thread(static_cast<int>(arg(c, 0)));
         if (t && (t != current() || in_interrupt())) {

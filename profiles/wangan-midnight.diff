@@ -2698,64 +2698,9 @@
  };
  DisplayRegs display_regs();
  
---- a/runtime/src/iop/kernel.cpp
-+++ b/runtime/src/iop/kernel.cpp
-@@ -449,6 +449,26 @@
-     g_switch = true;
- }
- 
-+void exit_current_thread(Cpu &c, bool remove) {
-+    Thread *t = current();
-+    if (!t) return;
-+    const int id = t->id;
-+    t->context = c;
-+    t->status = kDormant;
-+    auto done = std::move(t->on_exit);
-+    t->on_exit = nullptr;
-+    if (done) {
-+        // The temporary loader thread has returned its result and cannot be started again.
-+        done();
-+        remove = true;
-+    }
-+    if (remove) {
-+        if (g_current == id) set_current(0);
-+        delete_thread(id);
-+    }
-+    g_switch = true;
-+}
-+
- void start_thread(int id, std::uint32_t a0, std::uint32_t a1) {
-     Thread *t = thread(id);
-     if (!t) return;
-@@ -721,16 +741,7 @@
-     g_interrupts.clear();
-     std::memset(&g_cpu, 0, sizeof g_cpu);
-     g_return_stub = hle_stub([](Cpu &) { g_nested_done = true; });
--    g_exit_stub = hle_stub([](Cpu &c) {
--        Thread *t = current();
--        if (!t) return;
--        t->context = c;
--        t->status = kDormant;
--        auto on_exit = std::move(t->on_exit);
--        t->on_exit = nullptr;
--        if (on_exit) on_exit();
--        g_switch = true;
--    });
-+    g_exit_stub = hle_stub([](Cpu &c) { exit_current_thread(c, false); });
-     install_libraries();
-     install_io();
-     install_cdvd();
 --- a/runtime/src/iop/kernel.hpp
 +++ b/runtime/src/iop/kernel.hpp
-@@ -91,6 +91,7 @@
- int create_thread(std::uint32_t entry, std::uint32_t stack_size, int priority, std::uint32_t gp, std::uint32_t attr, std::uint32_t option);
- void start_thread(int id, std::uint32_t a0, std::uint32_t a1 = 0);
- bool delete_thread(int id);
-+void exit_current_thread(Cpu &c, bool remove);
- void drop_current();                // the running thread has ended: nothing of it is kept at the next thread switch
- void ready(Thread &t);
- void block(Cpu &c, WaitKind kind, int id);
-@@ -135,6 +136,7 @@
+@@ -136,6 +136,7 @@
  void install_sif();
  void install_cdvdfsv();
  void install_cdvd();
@@ -2763,34 +2708,6 @@
  std::uint32_t cd_status();
  std::uint64_t cd_ee_seek_cycles(std::uint32_t lsn, std::uint32_t sectors);  // PS2_CD_SEEK_MS for a read of the EE (cdvdfsv.cpp), 0 without it
  std::uint32_t cd_tray_req(std::uint32_t mode);
---- a/runtime/src/iop/libs.cpp
-+++ b/runtime/src/iop/libs.cpp
-@@ -541,23 +541,8 @@
-         t->context.r[29] = sp - 0x10u;
-         c.r[2] = 0;
-     });
--    auto exit_thread = [](Cpu &c) {
--        Thread *t = current();
--        if (!t) return;
--        t->context = c;
--        t->status = kDormant;
--        auto on_exit = std::move(t->on_exit);
--        t->on_exit = nullptr;
--        if (on_exit) on_exit();
--        reschedule();
--    };
--    def("thbase", 8, "ExitThread", exit_thread);
--    def("thbase", 9, "ExitDeleteThread", [exit_thread](Cpu &c) {
--        Thread *t = current();
--        const int id = t ? t->id : 0;
--        exit_thread(c);
--        if (id) schedule(now() + 1, Job{kJobDeleteThread, static_cast<std::uint32_t>(id)});
--    });
-+    def("thbase", 8, "ExitThread", [](Cpu &c) { exit_current_thread(c, false); });
-+    def("thbase", 9, "ExitDeleteThread", [](Cpu &c) { exit_current_thread(c, true); });
-     auto terminate = [](Cpu &c) {
-         Thread *t = thread(static_cast<int>(arg(c, 0)));
-         if (t && (t != current() || in_interrupt())) {
 --- a/runtime/src/iop/sio2.cpp
 +++ b/runtime/src/iop/sio2.cpp
 @@ -1160,7 +1160,16 @@
@@ -3392,22 +3309,6 @@
 +    std::printf(failed ? "%d checks failed\n" : "field motion: all checks passed\n", failed);
 +    return failed != 0;
 +}
---- a/tests/iop_thbase.cpp
-+++ b/tests/iop_thbase.cpp
-@@ -170,7 +170,13 @@
-         g_thbase[index] = op & 0x03FFFFFFu;
-     }
-     for (unsigned index : kThsemap) g_thsemap[index] = iop::ram32(stub_address(kThsemap, index, 0x100)) & 0x03FFFFFFu;
-+    const auto starters = kernel::thread_ids();
-+    check(starters.size() == 1, "loading creates one temporary module start thread");
-+    const std::uint32_t startup_stack = starters.empty() ? 0 : kernel::thread(starters.front())->stack_size;
-+    const std::uint32_t memory_during_start = kernel::free_total();
-     run();  // finish the module's start thread
-+    check(kernel::thread_ids().empty(), "the temporary module start thread is reaped after it returns");
-+    check(kernel::free_total() >= memory_during_start + startup_stack, "reaping the module start thread returns its stack memory");
-     g_scratch = kernel::alloc(0x1000);
- 
-     // 42 GetThreadCurrentPriority: no thread running means the idle thread (127)
 --- /dev/null
 +++ b/host/pad_ports.hpp
 @@ -0,0 +1,69 @@

@@ -449,6 +449,26 @@ void drop_current() {
     g_switch = true;
 }
 
+void exit_current_thread(Cpu &c, bool remove) {
+    Thread *t = current();
+    if (!t) return;
+    const int id = t->id;
+    t->context = c;
+    t->status = kDormant;
+    auto done = std::move(t->on_exit);
+    t->on_exit = nullptr;
+    if (done) {
+        // The temporary loader thread has returned its result and cannot be started again.
+        done();
+        remove = true;
+    }
+    if (remove) {
+        if (g_current == id) set_current(0);
+        delete_thread(id);
+    }
+    g_switch = true;
+}
+
 void start_thread(int id, std::uint32_t a0, std::uint32_t a1) {
     Thread *t = thread(id);
     if (!t) return;
@@ -721,16 +741,7 @@ void boot() {
     g_interrupts.clear();
     std::memset(&g_cpu, 0, sizeof g_cpu);
     g_return_stub = hle_stub([](Cpu &) { g_nested_done = true; });
-    g_exit_stub = hle_stub([](Cpu &c) {
-        Thread *t = current();
-        if (!t) return;
-        t->context = c;
-        t->status = kDormant;
-        auto on_exit = std::move(t->on_exit);
-        t->on_exit = nullptr;
-        if (on_exit) on_exit();
-        g_switch = true;
-    });
+    g_exit_stub = hle_stub([](Cpu &c) { exit_current_thread(c, false); });
     install_libraries();
     install_io();
     install_cdvd();

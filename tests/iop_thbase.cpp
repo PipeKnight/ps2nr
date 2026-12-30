@@ -170,7 +170,13 @@ int main() {
         g_thbase[index] = op & 0x03FFFFFFu;
     }
     for (unsigned index : kThsemap) g_thsemap[index] = iop::ram32(stub_address(kThsemap, index, 0x100)) & 0x03FFFFFFu;
+    const auto starters = kernel::thread_ids();
+    check(starters.size() == 1, "loading creates one temporary module start thread");
+    const std::uint32_t startup_stack = starters.empty() ? 0 : kernel::thread(starters.front())->stack_size;
+    const std::uint32_t memory_during_start = kernel::free_total();
     run();  // finish the module's start thread
+    check(kernel::thread_ids().empty(), "the temporary module start thread is reaped after it returns");
+    check(kernel::free_total() >= memory_during_start + startup_stack, "reaping the module start thread returns its stack memory");
     g_scratch = kernel::alloc(0x1000);
 
     // 42 GetThreadCurrentPriority: no thread running means the idle thread (127)
