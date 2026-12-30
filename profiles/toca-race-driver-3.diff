@@ -2120,7 +2120,7 @@
 +    std::error_code error;
 +    if (std::filesystem::is_directory(os::path(path), error)) {
 +        auto image = std::make_shared<TocaDvdDirectory>();
-+        if (!image->open(path)) return false;
++        if (!image->open(path)) return open_folder(path);  // or a folder made by scripts/extract_disc.py
 +        return open(path, image->size(), [image](std::uint64_t offset, void *out, std::size_t bytes) {
 +            return image->read(offset, out, bytes);
 +        });
