@@ -42,7 +42,7 @@
      # triangle strips set up in one go (gpu::draw_strip) against one gpu::draw per triangle: records, batches, lists and GS state bit for
      # bit; gpu.cpp is compiled into the test, so no graphics chip and no game needed: ninja ps2drawstriptest
      if(EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
-@@ -1032,6 +1049,13 @@
+@@ -1039,6 +1056,13 @@
      endif()
      # the depth round trip (issue #122) sent back through VIF1 and GIF chains while VU1 kicks, in every thread mode:
      # ninja ps2depthtriptest, then PS2_DEPTH_TRIP=1 ps2depthtriptest vif (without "vif" it prints the lines tests/depth_trip.py compares)
@@ -56,7 +56,7 @@
      add_executable(ps2depthtriptest EXCLUDE_FROM_ALL tests/depth_trip.cpp)
      target_include_directories(ps2depthtriptest PRIVATE runtime/src)
      target_link_libraries(ps2depthtriptest PRIVATE ps2runtime)
-@@ -1233,6 +1257,7 @@
+@@ -1240,6 +1264,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -3978,29 +3978,6 @@
      for (std::uint32_t n = 0; n < num; ++n) {
          const bool fill = wl > cl && cycle >= cl;
          std::uint32_t value[4] = {0, 0, 0, 0};
-@@ -762,6 +817,22 @@
-         return;
-     }
-     const std::size_t old = u.pending.size();
-+    if (!u.stalled) {
-+        // Not stalled, what waits is one command without all of its data. Only the words it misses are copied behind it; the rest of the
-+        // block is read where it lies, as above.
-+        const std::size_t whole = 1 + static_cast<std::size_t>(data_words(u.pending[0], u));
-+        if (whole > old && whole - old < count) {
-+            const std::uint32_t missing = static_cast<std::uint32_t>(whole - old);
-+            const std::uint64_t at = g_hist[hist_index(unit)].received - count;  // the stream position of words[0]
-+            u.pending.insert(u.pending.end(), words, words + missing);
-+            run(unit, u.pending.data(), whole, at - old);
-+            u.pending.clear();
-+            const std::size_t left = count - missing;
-+            const std::size_t pos = u.stalled ? 0 : run(unit, words + missing, left, at + missing);
-+            if (pos < left) u.pending.assign(words + missing + pos, words + count);
-+            return;
-+        }
-+    }
-     u.pending.resize(old + static_cast<std::size_t>(count));
-     std::memcpy(u.pending.data() + old, words, static_cast<std::size_t>(count) * 4);
-     process(unit);
 --- a/runtime/src/vu_micro.cpp
 +++ b/runtime/src/vu_micro.cpp
 @@ -1206,6 +1206,26 @@

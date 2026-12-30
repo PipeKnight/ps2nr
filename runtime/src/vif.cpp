@@ -762,6 +762,22 @@ void transfer_words(int unit, const std::uint32_t *words, std::uint32_t count) {
         return;
     }
     const std::size_t old = u.pending.size();
+    if (!u.stalled) {
+        // Not stalled, what waits is one command without all of its data. Only the words it misses are copied behind it; the rest of the
+        // block is read where it lies, as above.
+        const std::size_t whole = 1 + static_cast<std::size_t>(data_words(u.pending[0], u));
+        if (whole > old && whole - old < count) {
+            const std::uint32_t missing = static_cast<std::uint32_t>(whole - old);
+            const std::uint64_t at = g_hist[hist_index(unit)].received - count;  // the stream position of words[0]
+            u.pending.insert(u.pending.end(), words, words + missing);
+            run(unit, u.pending.data(), whole, at - old);
+            u.pending.clear();
+            const std::size_t left = count - missing;
+            const std::size_t pos = u.stalled ? 0 : run(unit, words + missing, left, at + missing);
+            if (pos < left) u.pending.assign(words + missing + pos, words + count);
+            return;
+        }
+    }
     u.pending.resize(old + static_cast<std::size_t>(count));
     std::memcpy(u.pending.data() + old, words, static_cast<std::size_t>(count) * 4);
     process(unit);
