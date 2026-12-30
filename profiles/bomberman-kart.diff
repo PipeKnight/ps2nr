@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1274,6 +1274,7 @@
+@@ -1281,6 +1281,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)

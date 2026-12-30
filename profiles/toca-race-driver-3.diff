@@ -67,7 +67,7 @@
  
  if(NOT EMSCRIPTEN)
      # Rewritten EE instructions after FlushCache/iFlushCache, no game needed.
-@@ -1188,6 +1211,9 @@
+@@ -1195,6 +1218,9 @@
  
      add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
      target_link_libraries(ps2run PRIVATE ps2game ps2runtime)
@@ -77,7 +77,7 @@
      if(PS2_GS_PCSX2)
          ps2_link_pcsx2_gs(ps2run)
          target_compile_definitions(ps2run PRIVATE PS2_GS_PCSX2)  # host/main.cpp offers it to the runtime; PS2_GS=pcsx2 takes it
-@@ -1273,7 +1299,10 @@
+@@ -1280,7 +1306,10 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest

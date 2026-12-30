@@ -81,6 +81,7 @@ push  ps2texelroundtest
 push  ps2decodeindextest
 push  ps2vifpiecestest
 push  ps2path3heldtest
+push  ps2alarmtest
 
 # --- the IOP, its modules, the disc and the cards
 push  ps2thbasetest

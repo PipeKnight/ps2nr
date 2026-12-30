@@ -1,9 +1,9 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -383,6 +383,16 @@
+@@ -382,6 +382,16 @@
+     if(WIN32)
          target_link_libraries(ps2savetest PRIVATE synchronization)
      endif()
-     # which graphics chips get the draw program without wgpu's run-time checks by default (no game, no graphics): ninja ps2trustedtest
 +    # the level register of a voice read between two sound batches, no game needed: ninja ps2soundstarttest
 +    add_executable(ps2soundstarttest EXCLUDE_FROM_ALL tests/sound_level.cpp)
 +    target_include_directories(ps2soundstarttest PRIVATE runtime/src)
@@ -14,10 +14,10 @@
 +    # the last bit of the main processor's mul.s, madd.s, msub.s and div.s, no game and no runtime needed: ninja ps2floattest
 +    add_executable(ps2floattest EXCLUDE_FROM_ALL tests/ee_last_bits.cpp)
 +    target_include_directories(ps2floattest PRIVATE runtime/include)
-     add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
-     target_include_directories(ps2trustedtest PRIVATE runtime/src)
-     # triangle texel read bounds (runtime/src/gs/gpu/texel_bounds.hpp) against random UV and STQ triangles sampled like gs.wgsl: ninja ps2triangletexeltest
-@@ -1273,7 +1283,11 @@
+     # cancelled alarms of the IOP leave nothing behind, no game needed: ninja ps2alarmtest
+     add_executable(ps2alarmtest EXCLUDE_FROM_ALL tests/iop_alarms.cpp)
+     target_include_directories(ps2alarmtest PRIVATE runtime/src)
+@@ -1280,7 +1290,11 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest

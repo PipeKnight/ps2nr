@@ -382,6 +382,13 @@ if(NOT EMSCRIPTEN)
     if(WIN32)
         target_link_libraries(ps2savetest PRIVATE synchronization)
     endif()
+    # cancelled alarms of the IOP leave nothing behind, no game needed: ninja ps2alarmtest
+    add_executable(ps2alarmtest EXCLUDE_FROM_ALL tests/iop_alarms.cpp)
+    target_include_directories(ps2alarmtest PRIVATE runtime/src)
+    target_link_libraries(ps2alarmtest PRIVATE ps2runtime)
+    if(WIN32)
+        target_link_libraries(ps2alarmtest PRIVATE synchronization)
+    endif()
     # which graphics chips get the draw program without wgpu's run-time checks by default (no game, no graphics): ninja ps2trustedtest
     add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
     target_include_directories(ps2trustedtest PRIVATE runtime/src)
