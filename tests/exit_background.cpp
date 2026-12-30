@@ -6,6 +6,7 @@
 #include "ps2/os.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -32,7 +33,8 @@ static void start_worker(int stop_takes_ms) {
     g_working = true;
     std::thread([stop_takes_ms] {
         while (!g_stop.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        for (int ms = 0; ms < stop_takes_ms; ++ms) {  // the part that cannot be broken off
+        // the part that cannot be broken off; by the clock, since a sleep of 1 ms takes 16 ms on Windows, and longer on a busy machine
+        for (const auto began = std::chrono::steady_clock::now(); std::chrono::steady_clock::now() - began < std::chrono::milliseconds(stop_takes_ms);) {
             if (g_gone.load()) {
                 std::printf("CRASH ");
                 std::fflush(stdout);
@@ -48,7 +50,7 @@ static void start_worker(int stop_takes_ms) {
 static int child(const std::string &mode) {
     ps2::os::at_exit([] { std::printf("work "); });
     if (mode != "none") {
-        start_worker(mode == "stuck" ? 5000 : 100);
+        start_worker(mode == "stuck" ? 60000 : mode == "old" ? 5000 : 100);
         ps2::os::at_run_end([] {
             g_stop = true;
             return !g_working.load();
@@ -63,7 +65,7 @@ static int child(const std::string &mode) {
         g_stop = true;
         return 7;
     }
-    return ps2::os::end_of_run(7, mode == "stuck" ? 300 : 3000);
+    return ps2::os::end_of_run(7, mode == "stuck" ? 300 : 30000);  // a thread that does stop has time enough, however slow the machine is
 }
 
 static bool check(const std::string &self, const char *mode, const std::string &want) {
