@@ -13,6 +13,7 @@
 #   tool      measures, makes files or takes a recording: not a test by itself
 #
 # @unix, @windows, @linux, @macos, @not-macos, @x86: only there. @needs=FILE: skipped, and counted as skipped, where the file is missing.
+# @may-skip: may end with 77 where this computer lacks something, after a line "SKIP: what". Counted as skipped, never as passed.
 # @profile: a program that only some profiles have. @alone: nothing beside it (it measures time). @seconds=N: its time limit (default 300).
 # @sanitized=nightly: too long with the sanitizers for every push; that build runs it at night only.
 # {eerecomp} {vurecomp} {chdunpack} {runtime} {cxx} {bin} {root} {work}: filled in by suite.py. A first word that ends in .py is a script
@@ -252,7 +253,18 @@ host  tests/audio_menu.py {bin}/ps2audiomenutest
 # --- pictures
 card  ps2mipmaptest
 card  ps2bilinearcuttest
-card  ps2scaletransitiontest
+card  @seconds=900 PS2_SCALE=2 ps2scaletransitiontest
+card  @seconds=900 @may-skip PS2_SCALE=6 PS2_TEST_SCALE_CASE=high ps2scaletransitiontest
+card  @seconds=900 @may-skip PS2_SCALE=2 PS2_TEST_SCALE_CASE=high ps2scaletransitiontest
+card  @seconds=900 @may-skip PS2_SCALE=2 PS2_TEST_SCALE_CASE=allocation PS2_TEST_REJECT_ULTRA=1 ps2scaletransitiontest
+card  @seconds=900 @may-skip PS2_SCALE=2 PS2_TEST_SCALE_CASE=pipeline PS2_TEST_REJECT_PIPELINE=1 ps2scaletransitiontest
+card  @seconds=900 @may-skip PS2_SCALE=6 PS2_TEST_SCALE_CASE=fallback PS2_TEST_REJECT_ULTRA=1 ps2scaletransitiontest
+card  @seconds=900 PS2_SCALE=2 PS2_TEST_SCALE_FAIL=boot:allocation ps2scaletransitiontest
+card  @seconds=900 PS2_SCALE=2 PS2_TEST_SCALE_FAIL=boot:bindings ps2scaletransitiontest
+card  @seconds=900 PS2_SCALE=2 PS2_TEST_SCALE_FAIL=boot:shader ps2scaletransitiontest
+card  @seconds=900 PS2_SCALE=2 PS2_TEST_SCALE_FAIL=live:allocation ps2scaletransitiontest
+card  @seconds=900 PS2_SCALE=2 PS2_TEST_SCALE_FAIL=live:bindings ps2scaletransitiontest
+card  @seconds=900 PS2_SCALE=2 PS2_TEST_SCALE_FAIL=live:shader ps2scaletransitiontest
 card  ps2texnamestest
 card  ps2blitlookstest {root}/runtime/src/gs/gpu/blit.wgsl
 card  @seconds=900 tests/depth_trip.py --runtime {runtime}

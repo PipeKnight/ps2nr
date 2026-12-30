@@ -11,8 +11,8 @@ import suite  # noqa: E402
 
 
 class SuiteTests(unittest.TestCase):
-    def run_script(self, body, seconds=30):
-        test = suite.Test(f'push @seconds={seconds} tests/x.py', 1)
+    def run_script(self, body, seconds=30, words=''):
+        test = suite.Test(f'push @seconds={seconds} {words} tests/x.py', 1)
         with tempfile.TemporaryDirectory() as folder:
             script = Path(folder) / 'x.py'
             script.write_text(body, encoding='utf-8')
@@ -45,6 +45,16 @@ class SuiteTests(unittest.TestCase):
         self.assertEqual(self.run_script('print("fine")'), ('', 'fine\n'.replace('\n', os.linesep) if os.name == 'nt' else 'fine\n'))
         self.assertEqual(self.run_script('raise SystemExit(77)')[0], 'ended with 77')
         self.assertIn('ended with', self.run_script('import os; os.abort()')[0])
+
+    def test_a_skip_needs_leave_and_a_reason(self):
+        says = 'print("SKIP: no room for 6x"); raise SystemExit(77)'
+        allowed = self.run_script(says, words='@may-skip')[0]
+        self.assertIsInstance(allowed, suite.Skip)
+        self.assertEqual(allowed, 'no room for 6x')
+        for body, words in ((says, ''), ('raise SystemExit(77)', '@may-skip'), (says.replace('77', '1'), '@may-skip')):
+            result = self.run_script(body, words=words)[0]
+            self.assertNotIsInstance(result, suite.Skip)
+            self.assertIn('ended with', result)
 
     def test_findings_of_the_sanitizers_count_once(self):
         text = ('ok\nruntime/src/a.cpp:3:5: runtime error: left shift of 1 by 40 places\n    #0 0x1 in main\n'

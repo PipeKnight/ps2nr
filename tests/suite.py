@@ -6,11 +6,13 @@
     python3 tests/suite.py --build build/ci --only vif         only the lines that contain this text
     python3 tests/suite.py --build build/san --sanitized       a build with ASan and UBSan: only what runs its programs, with four times the time
     python3 tests/suite.py --build build/ci --unlisted         in an exported SDK: also the tests its profile brings along
+    python3 tests/suite.py --build build/ci --group card --profile    in an exported SDK: only the programs its profile brings along
     python3 tests/suite.py --list                              what would run on this system
     python3 tests/suite.py --check                             is every test of the repository in the list?
 
 A test passes when it ends with 0. Nothing else counts as passed: a program that cannot be built, one that ends with 77 ("skipped, no
-compiler"), one that crashes and one that runs past its limit all fail the run. Every test has a folder of its own as its current folder.
+compiler"), one that crashes and one that runs past its limit all fail the run. Only a line with @may-skip may end with 77; it is then named
+as skipped, with its reason, at the end of the run like the failed ones. Every test has a folder of its own as its current folder.
 What a test printed is shown when it fails and is kept in <build>/suite/<number>-<name>.log.
 """
 import argparse
@@ -42,12 +44,15 @@ class Test:
         self.group, words = words[0], words[1:]
         self.sanitized_nightly = False
         self.env, self.alone, self.seconds, self.here, self.needs, self.profile = {}, False, 300, True, None, False
+        self.may_skip = False
         while words and (words[0][0] == '@' or re.match(r'[A-Z][A-Z0-9_]*=', words[0])):
             word = words.pop(0)
             if word == '@alone':
                 self.alone = True
             elif word == '@profile':
                 self.profile = True
+            elif word == '@may-skip':
+                self.may_skip = True
             elif word.startswith('@needs='):
                 self.needs = word[7:]
             elif word == '@sanitized=nightly':
@@ -111,6 +116,18 @@ def stop(process):
     process.wait()
 
 
+class Skip(str):
+    """Why a test could not run here."""
+
+
+def skip_reason(test, code, log):
+    """The reason after 'SKIP:' when this test may skip and did. Without a reason it is a failure like any other."""
+    if code != 77 or not test.may_skip:
+        return None
+    said = log.read_text(encoding='utf-8', errors='replace').splitlines()
+    return next((Skip(line[5:].strip()) for line in said if line.startswith('SKIP:') and line[5:].strip()), None)
+
+
 def run(test, names, logs):
     name = re.sub(r'[^\w.-]+', '_', f'{test.number:03}-{Path(test.words[0]).name}')
     work = logs / name
@@ -148,7 +165,7 @@ def run(test, names, logs):
             return test, 'does not start', 0.0, log
         try:
             code = process.wait(timeout=test.seconds)
-            result = '' if code == 0 else f'ended with {code if code < 0x80000000 else hex(code)}'
+            result = '' if code == 0 else reason if (reason := skip_reason(test, code, log)) else f'ended with {code if code < 0x80000000 else hex(code)}'
         except subprocess.TimeoutExpired:
             stop(process)
             result = f'ran past its limit of {test.seconds} s'
@@ -214,6 +231,7 @@ def main():
     parser.add_argument('--jobs', type=int, default=min(4, os.cpu_count() or 1))
     parser.add_argument('--no-build', action='store_true', help='the programs are there already')
     parser.add_argument('--unlisted', action='store_true')
+    parser.add_argument('--profile', action='store_true', help='only the programs that this SDK has from its profile')
     parser.add_argument('--sanitized', action='store_true', help='a finding of ASan or UBSan in the output of a test fails it')
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--check', action='store_true')
@@ -229,7 +247,7 @@ def main():
         return 1 if absent or gone else 0
 
     groups = args.group or ['push']
-    tests = [t for t in read_list() if t.group in groups and t.here and args.only in t.name]
+    tests = [t for t in read_list() if t.group in groups and t.here and args.only in t.name and (t.profile or not args.profile)]
     if args.sanitized:
         # Left out: scripts that test the recompilers or Python code, or build programs of their own. Nothing of this build runs in them.
         # The rest is stopped by the same limits as always, four times as long.
@@ -255,10 +273,15 @@ def main():
     logs = build / 'suite'
     logs.mkdir(exist_ok=True)
 
-    skipped = [t for t in tests if t.needs and not (ROOT / t.needs).exists()]
-    tests = [t for t in tests if t not in skipped]
-    for test in skipped:
-        print(f'skip          {test.name}: {test.needs} is not here')
+    skipped = []
+
+    def skip(test, why):
+        print(f'skip          {test.name}: {why}', flush=True)
+        skipped.append((test, why))
+
+    for test in [t for t in tests if t.needs and not (ROOT / t.needs).exists()]:
+        skip(test, f'{test.needs} is not here')
+        tests.remove(test)
 
     code = 0
     if not args.no_build and any(t.programs() or '{' in t.text for t in tests):
@@ -270,8 +293,7 @@ def main():
         ninja = cached(build, 'CMAKE_MAKE_PROGRAM') or 'ninja'
         known = targets_in(subprocess.run([ninja, '-C', str(build), '-t', 'targets', 'all'], capture_output=True, text=True, check=True).stdout)
         for test in [t for t in tests if (t.profile or not t.number) and not set(t.programs()) <= known]:
-            print(f'skip          {test.name}: this build has no such program')
-            skipped.append(test)
+            skip(test, 'only the SDKs of some games have this program' if test.profile else 'this build has no such program')
             tests.remove(test)
         programs = sorted(programs & known)
         started = time.monotonic()
@@ -292,6 +314,9 @@ def main():
 
     def report(result):
         test, why, seconds, log = result
+        if isinstance(why, Skip):
+            skip(test, why)
+            return
         if test.sanitized and (found := reports(text := findings(log))):
             why = ', '.join(filter(None, [why, f'{len(found)} findings of the sanitizers']))
             for line in found:
@@ -319,9 +344,12 @@ def main():
         print(f'suite: {len(places)} places the sanitizers object to, with the number of tests that get there:')
         for line, *where in sorted(places.values(), key=lambda p: -len(p)):
             print(f'  {len(where):3} {line[:260]}   [{where[0]}]')
+    for test, why in skipped:
+        print(f'SKIPPED {test.name}: {why}')
     for test, why in failed:
         print(f'FAILED  {test.name}: {why}')
-    print(f'suite: {len(tests)} tests, {len(failed)} failed, {len(skipped)} skipped' + ('' if code == 0 else '; the build had errors'))
+    passed = len(times) - len(failed)
+    print(f'suite: {passed + len(failed) + len(skipped)} tests, {passed} passed, {len(failed)} failed, {len(skipped)} skipped' + ('' if code == 0 else '; the build had errors'))
     return 1 if failed or code else 0
 
 

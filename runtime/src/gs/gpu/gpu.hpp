@@ -76,6 +76,7 @@ bool suspended();
 bool resume(std::uint32_t scale);
 bool present(const DisplaySource &src);
 std::uint32_t scale();
+bool scale_fits(std::uint32_t scale);  // has this device room for the memory of that scale?
 void set_scale(std::uint32_t s);
 double busy_ms();
 void stats();

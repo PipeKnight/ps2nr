@@ -6383,7 +6383,7 @@ static unsigned painter_scale(unsigned value) {
     return std::clamp(value, 1u, 4u);
 }
 
-static bool scale_fits(unsigned scale) {
+bool scale_fits(std::uint32_t scale) {
     if (scale > 4 && (hw::enabled() || hwcache::g_on || g_bench.configured)) return false;
 #ifdef __EMSCRIPTEN__
     return scale <= 4;

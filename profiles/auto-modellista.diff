@@ -2791,7 +2791,7 @@
 -    return std::clamp(value, 1u, 4u);
 -}
 -
--static bool scale_fits(unsigned scale) {
+-bool scale_fits(std::uint32_t scale) {
 -    if (scale > 4 && (hw::enabled() || hwcache::g_on || g_bench.configured)) return false;
 -#ifdef __EMSCRIPTEN__
 -    return scale <= 4;
@@ -3051,7 +3051,12 @@
      WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
      bd.layout = g_blit_layout;
      bd.entryCount = 2;
-@@ -8406,10 +8345,11 @@
+@@ -8402,14 +8341,16 @@
+ }
+ 
+ std::uint32_t scale() { return g_installed_scale.load(); }
++bool scale_fits(std::uint32_t scale) { return scale >= 1 && scale <= 4; }
+ 
  static void discard_readbacks();
  
  void set_scale(std::uint32_t new_scale) {
@@ -3064,7 +3069,7 @@
      if (new_scale == g_scale || g_mode == Mode::off || !g_device) {
          ps2::set_video_scale(g_scale);
          return;
-@@ -8430,7 +8370,6 @@
+@@ -8430,7 +8371,6 @@
      // the depth round trip's copies stay: each knows its scale, so a read still gives the game its bytes and a put-back at the new scale is refused
  
      if (!prepare_scale(new_scale, false)) {
@@ -3072,7 +3077,7 @@
          ps2::set_video_scale(g_scale);
          return;
      }
-@@ -8443,9 +8382,10 @@
+@@ -8443,9 +8383,10 @@
          const std::uint32_t param = display_params(g_last_src, current);
          push_display(g_last_src, current, param);
          const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3085,7 +3090,7 @@
          wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
          ++g_field;
          g_have_previous = true;
-@@ -8457,7 +8397,7 @@
+@@ -8457,7 +8398,7 @@
  }
  
  void apply_pending_scale() {
@@ -3094,7 +3099,7 @@
      if (wanted == g_scale) return;
      // the calling thread (the window's) waits for it either way; with while_busy it takes the window's messages meanwhile (system.hpp)
      if (g_options.while_busy) g_options.while_busy([wanted] { set_scale(wanted); });
-@@ -8489,7 +8429,7 @@
+@@ -8489,7 +8430,7 @@
      const DisplayOverlay &o = src.overlay;
      const std::uint32_t words[30] = {src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby,
                                       static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height, g_surface_width, g_surface_height,
@@ -3103,7 +3108,7 @@
                                       static_cast<std::uint32_t>(ps2::deinterlace_mode())};
      std::memcpy(key, words, sizeof words);
  }
-@@ -8545,10 +8485,11 @@
+@@ -8545,10 +8486,11 @@
      const std::uint32_t param = display_params(src, current);
      push_display(src, current, param);
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3117,7 +3122,7 @@
      std::memcpy(post::g_blit, blit, sizeof blit);  // written by the next submit (its job with the submit thread), before the frame's other writes
      post::g_blit_pending = true;
      ++g_field;
-@@ -8592,7 +8533,7 @@
+@@ -8592,7 +8534,7 @@
          ps2::hitch::enter_present_stage("presenting the picture (wgpuSurfacePresent)");
          {
              wt::Scope s(wt::kPresent);
@@ -3126,7 +3131,7 @@
          }
  #endif
          ps2::hitch::enter_present_stage(nullptr);
-@@ -8755,9 +8696,10 @@
+@@ -8755,9 +8697,10 @@
      // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
      // window's size, the picture look and the Deinterlace choice of now
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3139,7 +3144,7 @@
      wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
      WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
      wgpuSurfaceGetCurrentTexture(g_surface, &st);
-@@ -8769,7 +8711,7 @@
+@@ -8769,7 +8712,7 @@
      WGPUTextureView target = wgpuTextureCreateView(st.texture, nullptr);
      submit(target);
  #ifndef __EMSCRIPTEN__
@@ -3148,7 +3153,7 @@
  #endif
      wgpuTextureViewRelease(target);
      wgpuTextureRelease(st.texture);
-@@ -8993,13 +8935,12 @@
+@@ -8993,13 +8936,12 @@
  
  bool resume(std::uint32_t wanted_scale) {
      if (!g_suspended) return false;

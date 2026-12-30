@@ -4896,8 +4896,8 @@
 +void prepare_rest(bool wait = false);
 +void finish_preparation();
  std::uint32_t scale();
+ bool scale_fits(std::uint32_t scale);  // has this device room for the memory of that scale?
  void set_scale(std::uint32_t s);
- double busy_ms();
 --- a/runtime/src/gs/gpu/tiles.cpp
 +++ b/runtime/src/gs/gpu/tiles.cpp
 @@ -39,6 +39,7 @@
@@ -6005,15 +6005,15 @@
 +}  // namespace ps2::gs::gpu
 --- a/tests/scale_transition.cpp
 +++ b/tests/scale_transition.cpp
-@@ -17,6 +17,7 @@
+@@ -42,6 +42,7 @@
      const unsigned expected_start = test == "fallback" || fault.starts_with("boot:") ? 1u :
-                                     start == "8" ? 8u : start == "6" ? 6u : 2u;
-     if (initial != expected_start) return 1;
+                                     start == "8" ? 8u : start == "6" ? 6u : start == "2" ? 2u : 1u;
+     if (initial != expected_start) return failed(1, "started at %ux, expected %ux (PS2_SCALE=\"%s\", case \"%s\")", initial, expected_start, start.c_str(), test.c_str());
 +    if (test == "background") gpu::prepare_rest(true);
      std::mt19937 rnd(586);
      std::vector<std::uint32_t> vram(kMemorySize / 4 * initial * initial), clut(512), raw(kMemorySize / 4);
      for (auto &v : clut) v = rnd();
-@@ -93,5 +94,6 @@
+@@ -127,5 +128,6 @@
          }
      }
      gpu::wait_idle();
