@@ -1,9 +1,8 @@
-# Deinterlacing and bilinear filter (classic renderer only)
+# Deinterlacing and bilinear filter
 
-The quick menu (`F1`) has two rows for the picture of the **classic renderer** (`runtime/src/gs/gpu/blit.wgsl`): **Deinterlace** and
+The quick menu (`F1`) has two rows for the picture (`runtime/src/gs/gpu/blit.wgsl`): **Deinterlace** and
 **Bilinear filter**. A change shows at once and is written to `games/<name>/keys.ini`. With both on `auto`, the default, the picture is
-exactly what it was before these rows existed. While **PCSX2's renderer** draws (`renderer = pcsx2`), both rows are hidden and the two
-lines in `keys.ini` are kept but not used.
+exactly what it was before these rows existed.
 
 ## Deinterlace
 

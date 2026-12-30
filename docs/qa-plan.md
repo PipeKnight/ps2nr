@@ -57,7 +57,7 @@ The same script runs `ps2snapshottest disk-pads` with `PS2_MULTITAP=0` and `1`. 
 
 ### Fixed-scale window replays
 
-Use the classic WebGPU renderer. Start with one completed recording containing a fixed RTC, explicit card mode and at least one checkpoint. Preserve the original inputs, state and card. Use a fresh private directory per run. Copy the recording there as `run.inputs`. For a state start, pass the same state to the runner and `manifest`. For `card file` or `card state`, run on a **disposable copy** with `--memcard trial.ps2` and pass the untouched initial image to `manifest --card`. Omit unused arguments. Prepare the caches separately before measuring.
+Use the WebGPU renderer. Start with one completed recording containing a fixed RTC, explicit card mode and at least one checkpoint. Preserve the original inputs, state and card. Use a fresh private directory per run. Copy the recording there as `run.inputs`. For a state start, pass the same state to the runner and `manifest`. For `card file` or `card state`, run on a **disposable copy** with `--memcard trial.ps2` and pass the untouched initial image to `manifest --card`. Omit unused arguments. Prepare the caches separately before measuring.
 
 Example for a power-on recording with `card none`, a 59.94 Hz display and an already prepared cache. Set the variables to your local files and experiment labels. Run from the repository root with absolute paths for the runner, disc and settings. Keep the runner's command line and environment identical except for the run ID and the option under test.
 
@@ -67,7 +67,7 @@ cp "$recording" "$work/a1/run.inputs"
 (
   cd "$work/a1" || exit 1
   PS2_QA_RUN=1 PS2_FRAME_LOG=frames.csv PS2_SCALE=1 PS2_AUTO_SCALE=0 \
-    PS2_KEYS="$settings" PS2_GS_PCSX2=0 "$exe" --window --disc "$disc" \
+    PS2_KEYS="$settings" "$exe" --window --disc "$disc" \
     --replay run.inputs >runner.log 2>&1
 )
 python3 -B -m tools.qa manifest "$work/a1" --exe "$exe" --disc "$disc" \

@@ -450,7 +450,7 @@ the PS2's main processor into C++ and compiles it into a normal program. That gi
 
 ### Two ways to draw
 
-**New in v0.1.0: a much faster renderer.** PCSX2's graphics code is now built in, and the game's main code is still recompiled. The God of War fights I tested run more than twice as fast as before on my Intel laptop, and more than four times as fast at 4x resolution on an RTX 3070 Ti. It's new and off by default, so tell me if something looks wrong.
+*From the original project's notes. This renderer is not part of ps2nr.* **New in v0.1.0: a much faster renderer.** PCSX2's graphics code is now built in, and the game's main code is still recompiled. The God of War fights I tested run more than twice as fast as before on my Intel laptop, and more than four times as fast at 4x resolution on an RTX 3070 Ti. It's new and off by default, so tell me if something looks wrong.
 
 Under the hood, the rest of the console (graphics chip, vector units, sound, disc, controller, memory card) is rebuilt
 in a runtime. My own renderer draws with WebGPU (wgpu-native, on Vulkan or Direct3D 12). [How that works](#the-graphics-chip).
