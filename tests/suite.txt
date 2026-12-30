@@ -111,6 +111,7 @@ push  ps2discinputtest
 push  ps2usbsingstartest
 push  ps2usbsingstartest off
 push  ps2cardfilestest
+push  tests/card_writer.py {cxx}
 push  ps2savetest {work}
 
 # --- sound
