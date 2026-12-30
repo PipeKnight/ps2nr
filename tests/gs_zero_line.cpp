@@ -52,7 +52,7 @@ State make_state() {
 void clear() {
     std::vector<std::uint32_t> words(kMemorySize / 4, 0), clut(512, 0);
     std::memset(memory(), 0, kMemorySize);
-    gpu::write_state(words, 1, clut);
+    if (gpu::mode() == gpu::Mode::primary) gpu::write_state(words, 1, clut);  // without a card there is nothing to clear
 }
 
 // A line strip with a doubled point: the pieces are drawn one pair of points at a time, as the strip's vertex queue hands them over (gs.cpp, kick),

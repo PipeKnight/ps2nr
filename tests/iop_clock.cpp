@@ -443,7 +443,7 @@ std::vector<u32> ten_polls() {
 void the_switch(Numbers &n) {
     set_env("PS2_IOP_HLE_CYCLES", "100");
     check_pairs(ten_polls(), 1000, 1999, "PS2_IOP_HLE_CYCLES=100, ten PollSema", n);
-    set_env("PS2_IOP_HLE_CYCLES", "");
+    set_env("PS2_IOP_HLE_CYCLES", "0");
     check_pairs(ten_polls(), 30, 99, "without the switch, ten PollSema", n);
 }
 
@@ -521,7 +521,7 @@ std::string output_of(const std::string &command) {
 }  // namespace
 
 int main(int argc, char **argv) {
-    set_env("PS2_IOP_HLE_CYCLES", "");
+    set_env("PS2_IOP_HLE_CYCLES", "0");  // said outright: a profile may give library calls a cost of their own
     if (argc > 1 && std::string(argv[1]) == "numbers") {  // the child of (e): PS2_IOP_BLOCKS=0 is read once per process
         quiet = true;
         std::printf("%016llx\n", static_cast<unsigned long long>(hash(all_numbers())));

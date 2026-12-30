@@ -2,9 +2,12 @@
 // reaches them: whatever does ends the test, except for a few questions that are asked at the start.
 #include "../runtime/src/gs/gif.hpp"
 #include "../runtime/src/gs/queue.hpp"
+#include "../runtime/src/dispatch_cache.hpp"
+#include "../runtime/src/ee_tier1.hpp"
 #include "../runtime/src/hw.hpp"
 #include "../runtime/src/interp.hpp"
 #include "../runtime/src/vif.hpp"
+#include "ps2/ee_live.hpp"
 #include "ps2/generated.hpp"
 #include "ps2/memory.hpp"
 #include "ps2/system.hpp"
@@ -51,6 +54,9 @@ STUB(void, vu0_wait, Cpu &)
 STUB(std::uint8_t *, vu0_data)
 STUB(bool, same_image, std::uint32_t, std::uint32_t)
 STUB(bool, interp_forced_any)
+STUB(void, missing_code, Cpu &, std::uint32_t)
+bool interp_forced(std::uint32_t) { return false; }
+const std::uint64_t *soft_epoch_ptr() { static const std::uint64_t epoch = 0; return &epoch; }
 STUB(std::uint32_t, modules_epoch)
 STUB(bool, code_translated, std::uint32_t)
 STUB(void, interp_note_miss, std::uint32_t)
@@ -70,6 +76,15 @@ STUB(void, st16_other, std::uint32_t, std::uint16_t)
 STUB(void, st32_other, std::uint32_t, std::uint32_t)
 STUB(void, st64_other, std::uint32_t, std::uint64_t)
 STUB(void, st128_other, std::uint32_t, const Reg128 &)
+
+namespace ee::live {
+bool nothing_at(std::uint32_t) { return false; }
+}
+namespace ee::tier1 {  // off: the interpreter itself is compared
+Stats stats() { return {}; }
+bool enabled() { return false; }
+STUB(Result, run, Cpu &, std::uint32_t, const std::uint64_t *, std::uint64_t)
+}
 
 namespace gif {
 STUB(void, transfer, int, const std::uint8_t *, std::uint32_t)

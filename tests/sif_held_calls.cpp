@@ -51,6 +51,12 @@ void wr(std::uint32_t a, std::uint32_t v) { std::memcpy(ps2::g_ram + a, &v, 4); 
 struct MemoryStream : ps2::state::Stream {
     std::vector<std::uint8_t> data;
     std::size_t at = 0;
+    // As a state file answers it: some profiles tell two layouts of version 12 apart by the tag that follows. The engine does not ask.
+    bool tag_at(std::size_t offset, const char *name) const {
+        char tag[8]{};
+        std::strncpy(tag, name, sizeof tag);
+        return at + offset + sizeof tag <= data.size() && std::memcmp(data.data() + at + offset, tag, sizeof tag) == 0;
+    }
     explicit MemoryStream(bool saving, std::uint32_t version) : Stream(saving) { set_version(version); }
     void bytes(void *p, std::size_t n) override {
         if (saving()) {

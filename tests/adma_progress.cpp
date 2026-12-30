@@ -56,6 +56,7 @@ int main() {
     for (unsigned i = 0; i < 2048; ++i) data[i] = static_cast<std::uint16_t>(0x100 * (i / 256 + 1) + i % 256);
     reg(0x19A, 0x8000);  // core 0 on
     reg(0x1B0, 1);       // ADMA on for core 0
+    hw::write(kDicr, 0x00900000u, 4);  // the driver has switched on channel 4's interrupt: only then is its end noted (hw.cpp, dma_done)
     // libsd's block transfer: 16-word blocks, 64 of them (4096 bytes), from the IOP to the chip, start
     hw::write(kBcr4, (64u << 16) | 16u, 4);
     hw::write(kMadr4, kBuffer, 4);

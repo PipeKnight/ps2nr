@@ -106,9 +106,9 @@ int main(){
 }
 '''
 (d/'native.cpp').write_text(harness);exe=d/('fixture.exe')
-cmd=[str(a.compiler.resolve()),'-std=c++20','-O2','-ffp-contract=off','-Werror=array-bounds','-I'+str(root/'runtime/include'),'-I'+str(d),str(d/'native.cpp')]+list(map(str,(d/'generated').glob('*.cpp')))+['-o',str(exe)]
+cmd=[str(a.compiler.absolute()),'-std=c++20','-O2','-ffp-contract=off','-Werror=array-bounds','-I'+str(root/'runtime/include'),'-I'+str(d),str(d/'native.cpp')]+list(map(str,(d/'generated').glob('*.cpp')))+['-o',str(exe)]
 if platform.machine().lower() in ('amd64','x86_64'):cmd.insert(1,'-mavx2')
 if a.compiler.suffix.lower()=='.exe':cmd[1:1]=['-static-libgcc','-static-libstdc++']
 build=subprocess.run(cmd,capture_output=True,text=True);(d/'build.log').write_text(build.stdout+build.stderr)
-if build.returncode:raise SystemExit('Native fixture compilation failed; see '+str(d/'build.log'))
+if build.returncode:raise SystemExit('Native fixture compilation failed; see '+str(d/'build.log')+'\n'+(build.stdout+build.stderr)[:4000])
 run=subprocess.run([str(exe)],capture_output=True,text=True);(d/'result.json').write_text(json.dumps(dict(cases=len(cases),exit_code=run.returncode,stdout=run.stdout,stderr=run.stderr),indent=2));print(run.stdout+run.stderr);assert run.returncode==0

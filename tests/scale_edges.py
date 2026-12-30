@@ -10,6 +10,7 @@ when it is so.
 import argparse
 import glob
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -24,11 +25,15 @@ def build(runtime, src, out):
         sys.exit('no clang++ on PATH')
     wgpu = os.path.join(ROOT, 'third_party', 'wgpu-native')
     flags = ['-DPS2_GPU', '-I' + os.path.join(ROOT, 'runtime', 'include'), '-I' + os.path.join(ROOT, 'runtime', 'src'),
-             '-I' + os.path.join(wgpu, 'include'), '-mavx2', '-ffp-contract=off', '-O2', '-std=gnu++20']
+             '-I' + os.path.join(wgpu, 'include'), '-ffp-contract=off', '-O2', '-std=gnu++20']
+    if platform.machine().lower() in ('amd64', 'x86_64'):
+        flags.append('-mavx2')
     libs = [runtime, os.path.join(wgpu, 'lib', 'libwgpu_native.a')]
     if os.name == 'nt':
         libs += ['-static-libgcc', '-static-libstdc++', '-lws2_32', '-luserenv', '-lntdll', '-lsynchronization', '-lpthread', '-lm',
                  '-lkernel32', '-luser32', '-lgdi32', '-lshell32', '-lole32', '-loleaut32', '-luuid', '-ladvapi32', '-lwinmm', '-ld3dcompiler', '-lopengl32']
+    elif sys.platform == 'darwin':
+        libs += ['-lobjc'] + [w for f in ('Metal', 'QuartzCore', 'Foundation', 'CoreFoundation', 'IOKit', 'IOSurface') for w in ('-framework', f)]
     else:
         libs += ['-ldl', '-lpthread', '-lm']
     r = subprocess.run([cxx] + flags + [src, '-o', out] + libs, capture_output=True, text=True)
