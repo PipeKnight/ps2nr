@@ -45,3 +45,16 @@ fetch_download() {
   echo "  To get it by hand: open that link in a browser, save the file as $fd_name, put it into $fd_show, then run this again (in the app: press Try again)." >&2
   return 1
 }
+
+# fetch_unzip <folder> <zip in it> [<folder in it to unpack into>]
+# MinGit has no unzip. Windows' own tar.exe reads zip files, but Git Bash finds its GNU tar first, which does not, so tar.exe is named by its
+# place. It runs inside the folder with plain file names (see fetch_download).
+# -m: some drives (exFAT, SD cards) cannot set a file's time, and tar then ends with an error. GNU's and BSD's tar both know it.
+fetch_unzip() {
+  fu_into=${3:-.}
+  mkdir -p "$1/$fu_into" || return 1
+  if command -v unzip > /dev/null; then (cd "$1" && unzip -o -q "$2" -d "$fu_into"); return; fi
+  fu_tar=${SYSTEMROOT:-${WINDIR:-}}/System32/tar.exe
+  [ -f "$fu_tar" ] || fu_tar=tar
+  (cd "$1" && "$fu_tar" -xmf "$2" -C "$fu_into")
+}

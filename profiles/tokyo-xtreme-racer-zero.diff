@@ -3057,7 +3057,7 @@
  fetch_download dxc "$target" dxc.zip "https://github.com/microsoft/DirectXShaderCompiler/releases/download/$version/$file" "$sha256" || exit 1
  got=$(fetch_sha256 "$target/dxc.zip")
  if [ "$got" != "$sha256" ]; then rm -f "$target/dxc.zip"; echo "dxc: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
-@@ -27,4 +27,5 @@
+@@ -26,4 +26,5 @@
  done
  cp "$target/unpacked/"LICEN[CS]E*.txt "$target/"
  rm -rf "$target/unpacked" "$target/dxc.zip"
@@ -3174,7 +3174,7 @@
    if command -v cygpath > /dev/null; then fd_show=$(cygpath -w "$fd_show"); fi
 --- a/scripts/fetch_sdl2.sh
 +++ b/scripts/fetch_sdl2.sh
-@@ -9,13 +9,13 @@
+@@ -9,17 +9,18 @@
  [ -n "$sha256" ] || [ "$version" != "$pinned" ] || sha256=f15cff5fca62ec9381a016ef1d42a95c638cd72d2f226ba5781c76fe43dbd1ac
  [ -n "$sha256" ] || { echo "SDL2: no SHA-256 known for $version: pass it as the second argument" >&2; exit 1; }
  here=$(cd "$(dirname "$0")/.." && pwd)
@@ -3190,8 +3190,7 @@
  fetch_download SDL2 "$target" sdl2.zip "$url" "$sha256" || exit 1
  got=$(fetch_sha256 "$target/sdl2.zip")
  if [ "$got" != "$sha256" ]; then rm -f "$target/sdl2.zip"; echo "SDL2: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
-@@ -23,4 +23,5 @@
- if command -v unzip > /dev/null; then unzip -o -q "$target/sdl2.zip" -d "$target"; else (cd "$target" && tar -xmf sdl2.zip); fi
+ fetch_unzip "$target" sdl2.zip
  cp -R "$target/SDL2-$version/x86_64-w64-mingw32/." "$target"
  rm -rf "$target/SDL2-$version" "$target/sdl2.zip"
 -echo "SDL2 $version in $target"
@@ -3207,7 +3206,7 @@
  os=$(uname -s | sed "s/Darwin/macos/;s/Linux/linux/;s/MINGW.*/windows/;s/MSYS.*/windows/")
  arch=$(uname -m | sed "s/arm64/aarch64/")
  [ "$os" = windows ] && arch=$arch-gnu
-@@ -22,16 +21,18 @@
+@@ -22,15 +21,17 @@
    esac
  fi
  [ -n "$sha256" ] || { echo "wgpu-native: no SHA-256 known for $version: pass it as the second argument" >&2; exit 1; }
@@ -3222,8 +3221,7 @@
  fetch_download wgpu-native "$target" wgpu.zip "$url" "$sha256" || exit 1
  got=$(fetch_sha256 "$target/wgpu.zip")
  if [ "$got" != "$sha256" ]; then rm -f "$target/wgpu.zip"; echo "wgpu-native: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
- # -m: some drives (exFAT, SD cards) cannot set a file's time, and tar then ends with an error. GNU's and BSD's tar both know it.
- if command -v unzip > /dev/null; then unzip -o -q "$target/wgpu.zip" -d "$target"; else (cd "$target" && tar -xmf wgpu.zip); fi
+ fetch_unzip "$target" wgpu.zip
  rm "$target/wgpu.zip"
 -echo "wgpu-native $version in $target"
 +fetch_finish

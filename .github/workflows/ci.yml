@@ -189,6 +189,7 @@ jobs:
         run: |
           ROOT="$PWD"
           . scripts/cxx.sh
+          mkdir -p build/ci   # not there yet when the step before stopped early
           for t in stretch switch_file; do
             "$cxx_bin" -std=c++20 $cxx_stdlib -O2 tests/${t}_test.cpp host/$t.cpp -o build/ci/${t}_test
             build/ci/${t}_test
