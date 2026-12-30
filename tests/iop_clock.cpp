@@ -370,6 +370,12 @@ public:
             at_ += n;
         }
     }
+    // As a state file answers it: some profiles tell their older layouts apart by the tag that follows. The engine does not ask.
+    bool tag_at(std::size_t ahead, const char *name) const {
+        char tag[8]{};
+        std::strncpy(tag, name, sizeof tag);
+        return at_ + ahead + sizeof tag <= data_.size() && std::memcmp(data_.data() + at_ + ahead, tag, sizeof tag) == 0;
+    }
     bool at_end() const { return at_ == data_.size(); }
 
 private:

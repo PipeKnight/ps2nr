@@ -25,7 +25,9 @@ class SetupTest(unittest.TestCase):
         (self.root / 'scripts/cxx.sh').write_text('cxx_flags=()\ncxx_bin=clang++\n')
         self.script(self.root / 'scripts/fetch_wgpu.sh',
                     'echo fetch-wgpu >> "$LOG"\nmkdir -p "$ROOT/third_party/wgpu-native/lib"\n'
-                    'touch "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a"\n')
+                    'mkdir -p "$ROOT/third_party/wgpu-native/include/webgpu"\n'  # complete, as some profiles look for all three
+                    'for f in lib/libwgpu_native.a include/webgpu/webgpu.h include/webgpu/wgpu.h; do\n'
+                    '  echo x > "$ROOT/third_party/wgpu-native/$f"\ndone\n')
         for name in ('sdl2', 'dxc'):
             self.script(self.root / ('scripts/fetch_' + name + '.sh'), 'echo fetch-' + name + ' >> "$LOG"\n')
         for name in ('dirname', 'mkdir', 'touch', 'mktemp', 'rm'):

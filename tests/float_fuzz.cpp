@@ -7,7 +7,8 @@
 //     float_fuzz [--cases N] [--seed S] [--threads T] [--long] [--table] [--rates] [--only NAME]
 //
 // Every implementation has a profile: the console, except for a list of known deviations. A result that is not exactly the profile's
-// (value, accumulator, flags, everything else untouched) is an unexplained mismatch and fails the test.
+// (value, accumulator, flags, everything else untouched) is an unexplained mismatch and fails the test. The console's own result always passes:
+// some game profiles compute closer to the console than the list says. The table counts those.
 #include "float_ops.hpp"
 
 #include "ps2/fpu.hpp"
@@ -375,14 +376,14 @@ int hardware() {
 // ------------------------------------------------------------------------------------------------------------------------- fuzzing
 
 struct Tally {
-    std::uint64_t cases = 0, unexplained = 0, known = 0, value = 0, flags = 0;  // the last two: not what the console gives
+    std::uint64_t cases = 0, unexplained = 0, known = 0, closer = 0, value = 0, flags = 0;  // the last two: not what the console gives
     std::vector<std::string> samples;
 };
 std::mutex g_lock;
 
 void merge(Tally &to, Tally &from) {
     const std::lock_guard lock(g_lock);
-    to.cases += from.cases, to.unexplained += from.unexplained, to.known += from.known, to.value += from.value, to.flags += from.flags;
+    to.cases += from.cases, to.unexplained += from.unexplained, to.known += from.known, to.closer += from.closer, to.value += from.value, to.flags += from.flags;
     for (auto &s : from.samples)
         if (to.samples.size() < 4) to.samples.push_back(std::move(s));
 }
@@ -411,7 +412,9 @@ void fuzz_ee(const std::vector<Ee> &list, unsigned op, std::uint64_t cases, std:
             ++t[k].cases;
             t[k].value += value != console.value;
             t[k].flags += c.fcr31 != console.fcr;
-            if (value != wanted.value || c.fcr31 != wanted.fcr || !rest) {
+            if ((value == wanted.value || value == console.value) && (c.fcr31 == wanted.fcr || c.fcr31 == console.fcr) && rest) {
+                t[k].closer += value != wanted.value || c.fcr31 != wanted.fcr;
+            } else {
                 ++t[k].unexplained;
                 if (t[k].samples.size() < 4)
                     t[k].samples.push_back(std::format("{}: acc {:08X}, {:08X}, {:08X}, FCR31 {:08X} = {:08X}, {:08X}; expected {:08X}, {:08X}", name, x.acc, x.a, x.b, fcr, value, c.fcr31, wanted.value, wanted.fcr));
@@ -474,6 +477,19 @@ void fuzz_vu(const std::vector<Vu> &list, const VuOp &o, unsigned op, std::uint6
             t[k].value += !values(console);
             t[k].flags += !flags(console);
             if (values(wanted) && flags(wanted)) continue;
+            // lane by lane, because one lane can be exact by luck and the next one not
+            const auto lanes = [&](const auto &have, const auto &want, const auto &real) {
+                for (int i = 0; i < 4; ++i)
+                    if (have.w[i] != want.w[i] && have.w[i] != real.w[i]) return false;
+                return true;
+            };
+            Vu0Regs rest = got;
+            rest.vf[3] = wanted.vf[3], rest.acc = wanted.acc, rest.q = wanted.q;
+            const bool untouched = rest.clip == wanted.clip && same(rest.vf[1], in.vf[1]) && same(rest.vf[2], in.vf[2]) && same(rest.vf[0], in.vf[0]) && rest.i == in.i;
+            if (untouched && lanes(got.vf[3], wanted.vf[3], console.vf[3]) && lanes(got.acc, wanted.acc, console.acc) && (got.q == wanted.q || got.q == console.q) && (flags(wanted) || flags(console))) {
+                ++t[k].closer;
+                continue;
+            }
             if (o.kind == kRsqrt && flags(wanted) && double_tie(in.vf[1].w[o.dest & 3], in.vf[2].w[o.dest >> 2], got.q, wanted.q)) {
                 Vu0Regs other = wanted;
                 other.q = got.q;
@@ -571,9 +587,10 @@ int main(int argc, char **argv) {
         unsigned count = 0;
         for (const auto &row : total) {
             const Tally &t = row[k];
-            count += t.cases != 0, sum.cases += t.cases, sum.unexplained += t.unexplained, sum.known += t.known, sum.value += t.value, sum.flags += t.flags;
+            count += t.cases != 0, sum.cases += t.cases, sum.unexplained += t.unexplained, sum.known += t.known, sum.closer += t.closer, sum.value += t.value, sum.flags += t.flags;
         }
         std::printf("%-30s %6u %14llu %12llu   %llu, %llu\n", name.c_str(), count, static_cast<unsigned long long>(sum.cases), static_cast<unsigned long long>(sum.unexplained), static_cast<unsigned long long>(sum.value), static_cast<unsigned long long>(sum.flags));
+        if (sum.closer) std::printf("    and %llu results that are the console's where the list expects a deviation\n", static_cast<unsigned long long>(sum.closer));
         if (sum.known) std::printf("    and %llu RSQRT results on the other side of a float than the profile, too close to it for a double\n", static_cast<unsigned long long>(sum.known));
         int shown = 0;
         for (std::size_t i = 0; i < total.size(); ++i) {
