@@ -672,6 +672,11 @@ void load() {
     program_after_load();
     apply_patches(false);
     check_program_units();   // as load_state(): look at the units again now that the patches are back
+    {
+        // As load_state() does: a button that was held when the state was saved and is not now would stay down until it is pressed again.
+        std::lock_guard<std::mutex> hold(g_pad_lock);
+        g_pad_dirty = (1u << kPads) - 1;
+    }
     g_resumed = true;
     record_for_state(file, CardAt::own);  // a new recording from this state; the card is the one in use now, not the copy beside the state
     std::fprintf(stderr, "[state] quick load %s (frame %llu)\n", os::utf8(file).c_str(), static_cast<unsigned long long>(g_frames));

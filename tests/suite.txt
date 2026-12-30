@@ -223,6 +223,7 @@ push  @windows tests/portable_unpack.ps1
 # --- a made-up game, built the way a developer builds a real one
 port  @seconds=2400 tests/exec_chain.py
 port  @seconds=2400 tests/delay_branch.py
+port  @seconds=2400 tests/quick_load_pads.py
 port  @not-macos @seconds=2400 tests/run_ahead_elf.py
 
 # --- the player's window
