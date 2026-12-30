@@ -48,6 +48,7 @@ std::string text_of(const std::filesystem::path &path) {
 int main(int argc, char **argv) {
     const std::filesystem::path folder = argc > 1 ? argv[1] : ".", log = folder / "stderr.txt";
     ps2::os::set_env("PS2_VU_LIVE_DELAY_MS", "0");
+    ps2::os::set_env("PS2_VU_LIVE_STARVE_S", "0");  // no line about a slow compiler: it would wait for the held stderr before the library is there
     if (!std::freopen(log.string().c_str(), "w", stderr)) return 2;
     std::setvbuf(stderr, nullptr, _IONBF, 0);
     live::start((folder / "cache").string());
@@ -70,11 +71,12 @@ int main(int argc, char **argv) {
         const std::uint32_t pair[2] = {0x8000033Cu, 0x000002FFu | (at == 0 ? 1u << 30 : 0u)};  // no operation; the first one ends the program
         std::copy_n(reinterpret_cast<const std::uint8_t *>(pair), 8, code.data() + at);
     }
-    std::atomic<bool> held{false};
+    std::atomic<bool> held{false}, loaded{false};
     std::thread holder([&] {
         hold(stderr);
         held = true;
         for (const auto end = Clock::now() + std::chrono::seconds(120); !live::ready() && Clock::now() < end;) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        loaded = live::ready();
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
         release(stderr);
     });
@@ -86,6 +88,7 @@ int main(int argc, char **argv) {
     const std::string said = text_of(log);  // at once: this is what is left if the program ends here
     holder.join();
     check(drained, "the program was compiled");
+    check(loaded, "the library was loaded while stderr was held");
     check(said.find("1 new vector programs compiled") != std::string::npos && said.ends_with("switched in\n"), "its line was complete when drain() returned");
     const std::vector<ps2::vu::Program> programs = live::take();
     check(programs.size() == 1 && programs[0].key == key && programs[0].function, "the vector unit gets it");
