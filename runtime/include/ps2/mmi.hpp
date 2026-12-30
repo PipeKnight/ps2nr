@@ -287,12 +287,12 @@ inline void pmulth(Cpu &c, Reg128 &d, const Reg128 &s, const Reg128 &t, int mode
         if (mode == 0) {
             c.lo.sw[k] = p[kLo[k]];
             c.hi.sw[k] = p[kHi[k]];
-        } else if (mode == 1) {
-            c.lo.sw[k] += p[kLo[k]];
-            c.hi.sw[k] += p[kHi[k]];
+        } else if (mode == 1) {  // sums and differences wrap around, which C++ promises for unsigned numbers only
+            c.lo.w[k] += static_cast<std::uint32_t>(p[kLo[k]]);
+            c.hi.w[k] += static_cast<std::uint32_t>(p[kHi[k]]);
         } else {
-            c.lo.sw[k] -= p[kLo[k]];
-            c.hi.sw[k] -= p[kHi[k]];
+            c.lo.w[k] -= static_cast<std::uint32_t>(p[kLo[k]]);
+            c.hi.w[k] -= static_cast<std::uint32_t>(p[kHi[k]]);
         }
     }
     Reg128 r;

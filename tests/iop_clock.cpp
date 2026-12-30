@@ -366,7 +366,7 @@ public:
             data_.insert(data_.end(), b, b + n);
         } else {
             if (n > data_.size() - at_) throw std::runtime_error("the state is too short");
-            std::memcpy(p, data_.data() + at_, n);
+            if (n) std::memcpy(p, data_.data() + at_, n);
             at_ += n;
         }
     }

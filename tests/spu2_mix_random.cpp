@@ -172,7 +172,7 @@ bool check_rewind(bool transient) {
             if (saving()) data.insert(data.end(), src, src + size);
             else {
                 if (size > data.size() - offset) throw std::runtime_error("truncated test checkpoint");
-                std::memcpy(p, data.data() + offset, size);
+                if (size) std::memcpy(p, data.data() + offset, size);
                 offset += size;
             }
         }

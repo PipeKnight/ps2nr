@@ -2,6 +2,7 @@ name: ci
 
 # Builds the tools and the runtime on Linux, macOS and Windows and runs what needs no disc image and no graphics card:
 #   tests     tests/suite.txt, group "push" (nightly also "nightly"), and a made-up game built with scripts/port.sh (group "port")
+#             the test programs once more with AddressSanitizer and UBSan (linux-sanitizers)
 #   autotests the free ps2autotests programs
 #   exports   every profile's SDK is exported twice and has to come out the same; what is in it, its setup progress and scale planner
 #   sdk       exported SDKs built and tested: one of each family on a push, all of them in the nightly run
@@ -95,12 +96,13 @@ jobs:
       matrix:
         include:
           - { name: linux-tests, os: ubuntu-24.04, groups: --group push }
+          - { name: linux-sanitizers, os: ubuntu-24.04, groups: --group push --sanitized, sanitize: 'address,undefined' }
           - { name: linux-made-up-game, os: ubuntu-24.04, groups: --group port }
           - { name: windows-tests, os: windows-2022, groups: --group push }
           - { name: windows-made-up-game, os: windows-2022, groups: --group port }
           - { name: macos-arm64, os: macos-15, groups: --group push --group port }   # Macs are scarce: one job
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.sanitize && 90 || 60 }}
     defaults:
       run:
         shell: bash
@@ -174,6 +176,9 @@ jobs:
       - name: Build and run the tests
         run: |
           ROOT="$PWD"
+          if [ -n "$SANITIZE" ]; then  # before cxx.sh, which hands $CXXFLAGS to CMake
+            export CXXFLAGS="-fsanitize=$SANITIZE -fno-omit-frame-pointer -g1" LDFLAGS="-fsanitize=$SANITIZE"
+          fi
           . scripts/cxx.sh
           "$cxx_bin" --version | head -n 1
           cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2_REQUIRE_SDL2=ON "${cxx_flags[@]}"
@@ -183,9 +188,10 @@ jobs:
           "$PY" -B tests/suite.py --build build/ci $GROUPS_HERE $extra
         env:
           GROUPS_HERE: ${{ matrix.groups }}
+          SANITIZE: ${{ matrix.sanitize }}
 
       - name: Small programs that CMake does not know
-        if: contains(matrix.groups, 'push') && !cancelled()
+        if: contains(matrix.groups, 'push') && !matrix.sanitize && !cancelled()
         run: |
           ROOT="$PWD"
           . scripts/cxx.sh
@@ -215,6 +221,7 @@ jobs:
           name: logs-${{ matrix.name }}
           path: |
             build/ci/suite/*.log
+            build/ci/suite/*/sanitizer.*
             build/*-test/*.log
           if-no-files-found: ignore
           retention-days: 7

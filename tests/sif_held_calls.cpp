@@ -63,7 +63,7 @@ struct MemoryStream : ps2::state::Stream {
             data.insert(data.end(), static_cast<std::uint8_t *>(p), static_cast<std::uint8_t *>(p) + n);
             return;
         }
-        std::memcpy(p, data.data() + at, n);
+        if (n) std::memcpy(p, data.data() + at, n);
         at += n;
     }
 };

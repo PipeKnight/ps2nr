@@ -14,6 +14,7 @@
 #
 # @unix, @windows, @linux, @macos, @not-macos, @x86: only there. @needs=FILE: skipped, and counted as skipped, where the file is missing.
 # @profile: a program that only some profiles have. @alone: nothing beside it (it measures time). @seconds=N: its time limit (default 300).
+# @sanitized=nightly: too long with the sanitizers for every push; that build runs it at night only.
 # {eerecomp} {vurecomp} {chdunpack} {runtime} {cxx} {bin} {root} {work}: filled in by suite.py. A first word that ends in .py is a script
 # in the repository, .ps1 runs in Windows PowerShell 5.1, anything else is a program of the build folder.
 
@@ -58,7 +59,7 @@ push  ps2threadreporttest
 push  ps2vu0inlinetest
 push  ps2vu0polltest
 push  ps2vuregtest
-push  ps2vucleanuptest
+push  @sanitized=nightly ps2vucleanuptest
 push  ps2vucliptest quick
 nightly @seconds=1200 ps2vucliptest
 push  ps2vuroundtest
@@ -137,11 +138,11 @@ push  ps2pcsx2textest
 push  ps2overridearenatest
 push  ps2drawsetuptest
 push  ps2drawstriptest
-push  @seconds=900 ps2tilelisttest
-push  @seconds=900 ps2striplisttest
+push  @sanitized=nightly @seconds=900 ps2tilelisttest
+push  @sanitized=nightly @seconds=900 ps2striplisttest
 push  ps2displaylinestest
 push  ps2timewaittest
-push  @seconds=600 ps2queuestresstest
+push  @sanitized=nightly @seconds=600 ps2queuestresstest
 push  @macos @seconds=600 PS2_QUEUE_SLEEP=1 ps2queuestresstest   # the way of macOS before 14.4
 nightly @seconds=1200 PS2_STRESS_ROUNDS=3 ps2queuestresstest
 push  ps2idctexacttest 1000000
@@ -269,6 +270,7 @@ push  @unix CXX={cxx} tests/linux_names.py
 own   tests/gs_auto.py                 # the same, on Windows
 own   tests/ee_tier1_suite.py          # after scripts/autotests.py
 own   tests/vu_efu.py                  # after scripts/autotests.py vu/lower/efu
+own   ps2sanitizertest                 # makes faults on purpose; tests/suite.py --sanitized runs it first
 own   tests/disc_layer1_cases.py       # after scripts/autotests.py cpu/ee/alu
 own   tests/win_imports.py             # reads a Windows ps2run.exe
 own   ps2snapshottest                  # tests/run_ahead.py drives it

@@ -46,6 +46,26 @@ class SuiteTests(unittest.TestCase):
         self.assertEqual(self.run_script('raise SystemExit(77)')[0], 'ended with 77')
         self.assertIn('ended with', self.run_script('import os; os.abort()')[0])
 
+    def test_findings_of_the_sanitizers_count_once(self):
+        text = ('ok\nruntime/src/a.cpp:3:5: runtime error: left shift of 1 by 40 places\n    #0 0x1 in main\n'
+                'runtime/src/a.cpp:3:5: runtime error: left shift of 1 by 40 places\n==7==ERROR: AddressSanitizer: heap-buffer-overflow\n'
+                'a sentence about a runtime error or an AddressSanitizer is none\n')
+        self.assertEqual(len(suite.reports(text)), 2)
+
+    @unittest.skipIf(os.name == 'nt', 'the stand-in is a shell script')
+    def test_planted_faults_have_to_be_reported(self):
+        # a stand-in for ps2sanitizertest in a build that sees everything, only one of the two faults, or nothing
+        report = 'log=${ASAN_OPTIONS##*log_path=}\n'
+        read = '[ "$1" != read ] || printf "ERROR: AddressSanitizer: heap-buffer-overflow\\n #0 inflate_raw\\n" > "$log.1"\n'
+        overflow = '[ "$1" != overflow ] || echo "a.cpp:1:1: runtime error: signed integer overflow" > "$log.2"\n'
+        for body, wrong in ((read + overflow, ()), (read, ('overflow',)), (overflow, ('read',)), ('', ('read', 'overflow'))):
+            with tempfile.TemporaryDirectory() as folder:
+                program = Path(folder) / 'ps2sanitizertest'
+                program.write_text('#!/bin/sh\necho "$1"\n' + report + body)
+                program.chmod(0o755)
+                said = suite.find_planted_faults({'bin': folder}, Path(folder) / 'logs')
+                self.assertEqual([w for w in ('none', 'read', 'overflow') if f'{w}: ' in said], list(wrong), said)
+
     def test_a_hanging_test_is_stopped(self):
         self.assertIn('limit', self.run_script('import time; time.sleep(60)', seconds=1)[0])
 

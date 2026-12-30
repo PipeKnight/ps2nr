@@ -157,11 +157,19 @@ Decoded decode(std::uint32_t w) {
 // another block ended, which cannot change it), never in a delay slot.
 namespace {
 
+// Sanitizers put so many checks into the block code that its labels lie more than 32 KB apart. Such a build keeps the label's number instead
+// and looks it up in the table for every operation, which is slower.
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(undefined_behavior_sanitizer)
+#define PS2_BLOCK_NUMBERS 1
+#else
+#define PS2_BLOCK_NUMBERS 0
+#endif
+
 // 8 bytes, so a block touches no more memory than the one-by-one loop's table: the word itself (also what is checked against RAM;
 // the operation takes its fields from it), and where its code is
 struct BlockOp {
     std::uint32_t w;
-    std::int16_t code;   // the operation's block label, as an offset from the block code's first label
+    std::int16_t code;   // the operation's block label, as an offset from the block code's first label (or its number, see PS2_BLOCK_NUMBERS)
     std::uint8_t idx;    // the instruction's place in the block
     std::uint8_t unused;
 };
@@ -324,13 +332,22 @@ void execute(Cpu &c, std::int64_t &budget_out) {
     static const std::array<std::int16_t, kBad + 1> kBlockOff = [] {
         std::array<std::int16_t, kBad + 1> off{};
         for (unsigned i = 0; i <= kBad; ++i) {
+#if PS2_BLOCK_NUMBERS
+            const std::ptrdiff_t d = i;
+#else
             const std::ptrdiff_t d = kBlockCode[i] ? static_cast<const char *>(kBlockCode[i]) - static_cast<const char *>(kBlockCode[0]) : 0;
+#endif
             if (d < INT16_MIN || d > INT16_MAX) std::abort();  // the block code is a few kilobytes
             off[i] = static_cast<std::int16_t>(d);
         }
         return off;
     }();
+#if PS2_BLOCK_NUMBERS
+#define BLOCK_LABEL(n) kBlockCode[n]
+#else
     const char *const block_code = static_cast<const char *>(kBlockCode[0]);
+#define BLOCK_LABEL(offset) (block_code + (offset))
+#endif
     if (live::g_ready.load(std::memory_order_acquire) && !snapshot::speculating()) [[unlikely]] drain_native();
     const bool live_on = live::active() && !snapshot::speculating();
     const std::uint32_t hot_limit = live_on ? live::hot_threshold() : 0u;
@@ -482,7 +499,7 @@ enter: {
     bbytes = bn * 4;
     cur_at = at;
     e = g_arena.data() + at + kHeadOps;
-    goto *(block_code + e->code);
+    goto *BLOCK_LABEL(e->code);
 }
 step:
     STEP();
@@ -499,7 +516,7 @@ step:
     do {                                                                                                                         \
         ++e;                                                                                                                     \
         asm volatile("" ::"i"(__COUNTER__));                                                                                     \
-        goto *(block_code + e->code);                                                                                            \
+        goto *BLOCK_LABEL(e->code);                                                                                              \
     } while (0)
 #define GIVE_UP(op)                                                                                                              \
     do {                                                                                                                         \

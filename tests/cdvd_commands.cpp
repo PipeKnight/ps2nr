@@ -124,7 +124,7 @@ struct MemoryStream : ps2::state::Stream {
     MemoryStream(bool saving, bool transient) : Stream(saving, transient) {}
     void bytes(void *p, std::size_t n) override {
         if (saving()) { data.insert(data.end(), static_cast<std::uint8_t *>(p), static_cast<std::uint8_t *>(p) + n); return; }
-        std::memcpy(p, data.data() + at, n);
+        if (n) std::memcpy(p, data.data() + at, n);
         at += n;
     }
 };

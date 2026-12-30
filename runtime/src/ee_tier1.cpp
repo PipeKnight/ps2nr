@@ -434,6 +434,8 @@ bool enabled() {
     return available && (override_enabled == -1 ? on : override_enabled != 0);
 }
 
+// UBSan looks for a function's type in the 8 bytes before it. Code generated here has none, and at the start of its pages there is no memory.
+__attribute__((no_sanitize("function")))
 Result run(Cpu &c, Word pc, const Wide *labels, Wide generation) {
     if (pc >= kRamSize || (pc & 3) || !available) return {};
     static BlockCache &cache = *new BlockCache;
