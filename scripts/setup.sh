@@ -282,7 +282,21 @@ if [ "$web" = 1 ] && [ ! -f "$EMSDK/emsdk_env.sh" ]; then
   "$EMSDK/emsdk" activate "$EMSDK_VERSION"
 fi
 
-if [ ! -f "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ]; then
+if [ -n "${PS2_JOBS:-}" ]; then
+  case "$PS2_JOBS" in ''|*[!0-9]*|0*) echo "PS2_JOBS=$PS2_JOBS: expected a positive number" >&2; exit 2 ;; esac
+fi
+
+# The archive goes last: where it is still there, an older setup was closed while unpacking and the folder may hold half a library.
+for half in wgpu-native/wgpu.zip sdl2/sdl2.zip dxc/dxc.zip; do
+  if [ -e "$ROOT/third_party/$half" ]; then
+    echo "== replacing ${half%%/*}, which an earlier setup did not finish"
+    rm -rf "$ROOT/third_party/${half%%/*}"
+  fi
+done
+
+if [ ! -f "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ] || [ ! -s "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ] ||
+   [ ! -f "$ROOT/third_party/wgpu-native/include/webgpu/webgpu.h" ] || [ ! -s "$ROOT/third_party/wgpu-native/include/webgpu/webgpu.h" ] ||
+   [ ! -f "$ROOT/third_party/wgpu-native/include/webgpu/wgpu.h" ] || [ ! -s "$ROOT/third_party/wgpu-native/include/webgpu/wgpu.h" ]; then
   echo "== fetching wgpu-native for the native runner"
   "$ROOT/scripts/fetch_wgpu.sh"
 fi
@@ -302,5 +316,5 @@ esac
 . "$ROOT/scripts/configure.sh"
 check_configuration "$ROOT/build/tools" CMAKE_BUILD_TYPE
 configure_folder "$ROOT/build/tools" CMAKE_BUILD_TYPE -DCMAKE_BUILD_TYPE=Release -DPS2_REQUIRE_SDL2=ON "${cxx_flags[@]}" || exit 1
-ninja -C "$ROOT/build/tools" eerecomp vurecomp
+ninja -C "$ROOT/build/tools" ${PS2_JOBS:+-j$PS2_JOBS} eerecomp vurecomp
 echo "== ready"

@@ -131,6 +131,9 @@ forget_moved_builds() {
 }
 forget_moved_builds
 
+if [ -n "${PS2_JOBS:-}" ]; then
+  case "$PS2_JOBS" in ''|*[!0-9]*|0*) echo "PS2_JOBS=$PS2_JOBS: expected a positive number" >&2; exit 2 ;; esac
+fi
 setup=()
 [ "$web" = 1 ] || setup=(--native-only)
 need_sdl=0
@@ -138,12 +141,19 @@ case "$(uname -s)" in
   Linux|Darwin) command -v sdl2-config > /dev/null || need_sdl=1 ;;
   MINGW*|MSYS*) [ -f "$ROOT/third_party/sdl2/lib/libSDL2.dll.a" ] || need_sdl=1 ;;
 esac
-if { [ "$web" = 1 ] && [ ! -f "$EMSDK/emsdk_env.sh" ]; } || [ ! -x "$tools/eerecomp" ] || [ ! -x "$tools/vurecomp" ] || [ ! -f "$tools/build.ninja" ] || [ "$need_sdl" = 1 ]; then "$here/setup.sh" "${setup[@]}"; fi
+unfinished=
+for half in wgpu-native/wgpu.zip sdl2/sdl2.zip dxc/dxc.zip; do
+  if [ -e "$ROOT/third_party/$half" ]; then unfinished=1; break; fi
+done
+if [ ! -f "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ] || [ ! -s "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ] ||
+   [ ! -f "$ROOT/third_party/wgpu-native/include/webgpu/webgpu.h" ] || [ ! -s "$ROOT/third_party/wgpu-native/include/webgpu/webgpu.h" ] ||
+   [ ! -f "$ROOT/third_party/wgpu-native/include/webgpu/wgpu.h" ] || [ ! -s "$ROOT/third_party/wgpu-native/include/webgpu/wgpu.h" ]; then unfinished=1; fi
+if [ -n "$unfinished" ] || { [ "$web" = 1 ] && [ ! -f "$EMSDK/emsdk_env.sh" ]; } || [ ! -x "$tools/eerecomp" ] || [ ! -x "$tools/vurecomp" ] || [ ! -f "$tools/build.ninja" ] || [ "$need_sdl" = 1 ]; then "$here/setup.sh" "${setup[@]}"; fi
 portable_tools
 # An update can bring a newer translator (the app replaces recomp/ but keeps build/): ninja compiles the tools again when their
 # sources changed, about a second when nothing did. Without this, games built after an update would still use the old translator.
 if [ -f "$tools/build.ninja" ]; then
-  ninja -C "$tools" eerecomp vurecomp > "$tools/ninja-port.log" 2>&1 || { tail -n 30 "$tools/ninja-port.log" >&2; echo "building the translator tools failed" >&2; exit 1; }
+  ninja -C "$tools" ${PS2_JOBS:+-j$PS2_JOBS} eerecomp vurecomp > "$tools/ninja-port.log" 2>&1 || { tail -n 30 "$tools/ninja-port.log" >&2; echo "building the translator tools failed" >&2; exit 1; }
 fi
 mkdir -p "$game/disc" "$game/vu1" "$game/vu0" "$game/shots" "$generated"
 
@@ -163,7 +173,7 @@ else
       # is there and does the same alone, about ten times slower, when it is not (a build that failed, a tools folder from before it existed)
       if [ -f "$tools/build.ninja" ] && [ ! -x "$tools/chdunpack" ]; then
         echo "Building the disc image unpacker"
-        ninja -C "$tools" chdunpack > "$tools/ninja-chdunpack.log" 2>&1 || echo "the unpacker could not be built (see $tools/ninja-chdunpack.log): using the slower Python code"
+        ninja -C "$tools" ${PS2_JOBS:+-j$PS2_JOBS} chdunpack > "$tools/ninja-chdunpack.log" 2>&1 || echo "the unpacker could not be built (see $tools/ninja-chdunpack.log): using the slower Python code"
       fi
       if [ -x "$tools/chdunpack" ]; then
         echo "Unpacking the .chd disc image into a normal disc image (the game keeps it): this takes a few minutes"
@@ -287,7 +297,6 @@ translate
 
 ninja_jobs=
 if [ -n "${PS2_JOBS:-}" ]; then
-  case "$PS2_JOBS" in ''|*[!0-9]*|0*) echo "PS2_JOBS=$PS2_JOBS: expected a positive number" >&2; exit 2 ;; esac
   ninja_jobs="-j$PS2_JOBS"
 fi
 . "$here/runtime.sh"

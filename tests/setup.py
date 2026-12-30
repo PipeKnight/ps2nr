@@ -100,6 +100,23 @@ fi
         self.assertNotIn('sudo', self.log())
         self.assertNotIn('fetch-wgpu', self.log())
 
+    def test_a_library_that_an_earlier_setup_did_not_finish_is_fetched_again(self):
+        self.assertEqual(self.run_setup('--native-only').returncode, 0)
+        folder = self.root / 'third_party/wgpu-native'
+        for file, text, fetched in ((None, None, 0), ('wgpu.zip', 'half', 1), ('lib/libwgpu_native.a', '', 1), ('include/webgpu/wgpu.h', '', 1)):
+            (self.root / 'log').unlink()
+            if file:
+                (folder / file).write_text(text)
+            done = self.run_setup('--native-only')
+            self.assertEqual((done.returncode, self.log().count('fetch-wgpu')), (0, fetched), (file, done.stdout, done.stderr))
+            self.assertFalse((folder / 'wgpu.zip').exists())
+
+    def test_the_number_of_jobs(self):
+        self.assertEqual(self.run_setup('--native-only', PS2_JOBS='2').returncode, 0)
+        self.assertIn('-j2 eerecomp vurecomp', self.log())
+        for wrong in ('0', '-1', 'two'):
+            self.assertEqual(self.run_setup('--native-only', PS2_JOBS=wrong).returncode, 2)
+
     def test_package_failure_stops_setup(self):
         (self.bin / 'sdl2-config').unlink()
         self.command('apt-get', 'echo "apt-get $*" >> "$LOG"\nexit 1\n')

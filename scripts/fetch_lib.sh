@@ -5,6 +5,64 @@
 #  2. A file that the player saved by hand into <repo>/downloads/ (under the exact name from the URL) is used instead of
 #     downloading, when its SHA-256 is the expected one.
 
+# Everything is loaded and unpacked in a folder of its own, third_party/.<name>-new-<number>, and gets its real name only when it
+# is complete. setup.sh asks for one file in the real folder: a setup that was closed while unpacking left half a library there,
+# and every later setup took it for finished.
+fetch_begin() { # <name>: sets $final and $target
+  final="$here/third_party/$1"
+  # Only discard a staging directory whose owner has gone away.
+  for fd_stage in "$here/third_party/.$1-new-"*; do
+    [ -d "$fd_stage" ] && [ ! -L "$fd_stage" ] || continue
+    fd_pid=${fd_stage##*-}
+    case "$fd_pid" in ''|*[!0-9]*) continue ;; esac
+    if [ "$fd_pid" = "$$" ] || ! kill -0 "$fd_pid" 2>/dev/null; then
+      rm -rf "$fd_stage" 2>/dev/null || true
+    fi
+  done
+  target="$here/third_party/.$1-new-$$"
+  mkdir -p "$here/third_party"
+  mkdir "$target"
+}
+fetch_finish() (
+  # A second setup may have finished the same download in the meantime.
+  # Use a rename, never mv into an existing directory. The lock is released
+  # by the operating system even if setup is interrupted.
+  cd "$here/third_party" || exit 1
+  for candidate in python3 python "py -3"; do
+    if $candidate -I -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1; then
+      $candidate -I - "${target##*/}" "${final##*/}" <<'PY'
+import os, shutil, sys, time
+from pathlib import Path
+stage, dest = map(Path, sys.argv[1:])
+with open("." + dest.name + ".install.lock", "a+b") as lock:
+    if os.name == "nt":
+        import msvcrt
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    if dest.is_symlink() or getattr(dest, "is_junction", lambda: False)():
+        raise SystemExit("Refusing to replace a linked library folder: " + dest.name)
+    # A virus scanner can hold new files for a moment.
+    for attempt in range(10):
+        try:
+            if dest.exists():
+                shutil.rmtree(dest)
+            stage.rename(dest)
+            break
+        except PermissionError:
+            if attempt == 9:
+                raise
+            time.sleep(1)
+PY
+      exit $?
+    fi
+  done
+  echo "Python 3 is needed to install $final" >&2
+  exit 1
+)
+
 # SHA-256 of a file: sha256sum on Linux, Git Bash and BusyBox, shasum on macOS, Python as the last resort.
 # The hash runs inside the file's folder with the plain file name: Git Bash does not turn a path that holds an apostrophe
 # ("D:/Sam's Games/...") into a Windows path for a program that is not a bash one, so BusyBox's sha256sum could not open it
@@ -16,6 +74,16 @@ fetch_sha256() {
   else (cd "$fs_dir" && python -I -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "$fs_name"); fi
 }
 
+# Keeps a complete download for the next version. That it cannot be kept is no fault.
+fetch_keep() {
+  [ "${PS2_KEEP_DOWNLOADS:-}" = 1 ] && [ "$(fetch_sha256 "$fd_dir/$fd_out")" = "$fd_sha" ] || return 0
+  { mkdir -p "$here/../downloads" && cp "$fd_dir/$fd_out" "$here/../downloads/$fd_name.part-$$" &&
+    mv -f "$here/../downloads/$fd_name.part-$$" "$here/../downloads/$fd_name"; } 2> /dev/null || true
+}
+
+# fetch_step <number 0 to 1> <words>: a line for a launcher that shows the progress of the setup (PS2_PROGRESS=1)
+fetch_step() { [ "${PS2_PROGRESS:-}" != 1 ] || printf 'progress %s %s\n' "$1" "$2"; }
+
 # fetch_download <label> <folder> <file name to write there> <url> <expected sha256>
 # Returns 0 when <folder>/<file name> exists afterwards, 1 (after a message that says what to do by hand) when not.
 # curl runs inside <folder> with a plain file name: curl from Git for Windows reads its command line in the ANSI code page
@@ -24,6 +92,14 @@ fetch_download() {
   fd_label=$1; fd_dir=$2; fd_out=$3; fd_url=$4; fd_sha=$5
   fd_name=${fd_url##*/}
   fd_hand="$here/downloads/$fd_name"
+  # A launcher that keeps the sources of each version in a folder of its own asks for the downloads to stay beside them.
+  if [ "${PS2_KEEP_DOWNLOADS:-}" = 1 ] && [ ! -f "$fd_hand" ]; then
+    fd_kept="$here/../downloads/$fd_name"
+    if [ -f "$fd_kept" ] && [ "$(fetch_sha256 "$fd_kept")" = "$fd_sha" ] && cp "$fd_kept" "$fd_dir/$fd_out"; then
+      echo "$fd_label: already downloaded"
+      return 0
+    fi
+  fi
   if [ -f "$fd_hand" ]; then
     if [ "$(fetch_sha256 "$fd_hand")" = "$fd_sha" ] && cp "$fd_hand" "$fd_dir/$fd_out"; then
       echo "$fd_label: using the file you saved by hand: $fd_hand"
@@ -37,7 +113,7 @@ fetch_download() {
     fd_flags="$fd_flags --retry-all-errors"
   fi
   # shellcheck disable=SC2086
-  if (cd "$fd_dir" && curl -fL $fd_flags -o "$fd_out" "$fd_url"); then return 0; fi
+  if (cd "$fd_dir" && curl -fL $fd_flags -o "$fd_out" "$fd_url"); then fetch_keep; return 0; fi
   rm -f "$fd_dir/$fd_out"
   fd_show="$here/downloads"
   if command -v cygpath > /dev/null; then fd_show=$(cygpath -w "$fd_show"); fi

@@ -214,6 +214,7 @@ push  @unix tests/setup.py
 push  @unix tests/sdl2_configure.py
 push  @unix tests/pcsx2_setup.py
 push  tests/fetch_unzip.py
+push  tests/fetch_unfinished.py
 # Run-ahead needs runtime/src/snapshot_pages.cpp, which has no way yet to follow changed pages on a Mac (docs/qa-plan.md).
 push  @linux @x86 @seconds=600 tests/run_ahead.py {bin}/ps2snapshottest
 push  CXX={cxx} tests/gs_zero_line.py --runtime {runtime}
