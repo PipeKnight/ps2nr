@@ -1,0 +1,8 @@
+schema = 1
+game = "rumble-racing"
+title = "Rumble Racing"
+genre = "racing"
+
+[[disc]]
+serial = "SLUS-20174"
+tested = ["1.00"]

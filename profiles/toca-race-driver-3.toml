@@ -1,0 +1,15 @@
+schema = 1
+game = "toca-race-driver-3"
+title = "TOCA Race Driver 3"
+genre = "racing"
+
+[achievements]
+id = 22388
+
+[[disc]]
+serial = "SLUS-21182"
+tested = ["1.02"]
+
+[[disc]]
+serial = "SLES-53087"
+tested = ["1.01"]

@@ -1,0 +1,8 @@
+schema = 1
+game = "battle-gear-3"
+title = "Battle Gear 3"
+genre = "racing"
+
+[[disc]]
+serial = "SLPM-65434"
+tested = ["1.02"]

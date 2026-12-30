@@ -1,0 +1,11 @@
+schema = 1
+game = "kaido-battle-2"
+title = "Kaido Racer / Kaido Battle 2: Chain Reaction"
+genre = "racing"
+
+[achievements]
+names = ["kaidobattle2", "kaidoracer", "kaidobattle2chainreaction"]
+
+[[disc]]
+serial = "SLES-53191"
+tested = ["1.02"]

@@ -1,0 +1,20 @@
+schema = 1
+game = "r-racing-evolution"
+title = "R: Racing Evolution"
+genre = "racing"
+
+[achievements]
+id = 22885
+
+[[disc]]
+serial = "SLUS-20721"
+tested = ["1.00"]
+
+[[disc]]
+serial = "SLES-52309"
+
+[[disc]]
+serial = "SLPS-25300"
+
+[[disc]]
+serial = "SCAJ-20048"

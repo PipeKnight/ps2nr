@@ -1,0 +1,8 @@
+schema = 1
+game = "wangan-midnight"
+title = "Wangan Midnight"
+genre = "racing"
+
+[[disc]]
+serial = "SLPS-20185"
+tested = ["1.02"]

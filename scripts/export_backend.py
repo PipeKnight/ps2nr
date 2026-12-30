@@ -10,11 +10,13 @@ import tarfile
 import tempfile
 import zipfile
 
+from game_profile import load, parse
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Keep the service IDs and regional title checks from the game projects.
-# Without a confirmed ID, only accept an exact normalized PS2 title.
+# For revisions from before profiles/GAME.toml, whose exports have to stay as they were. Newer ones take both from that file:
+# the service ID, or without a confirmed one only an exact normalized PS2 title.
 GAME_IDS = {
     "r-racing-evolution": 22885,
     "toca-race-driver-3": 22388,
@@ -33,28 +35,40 @@ ALIASES = {
 }
 
 
-def achievement_identity(game):
+def achievement_identity(game, profile=None):
     agent = "".join(word.capitalize() for word in game.split("-")) + "Recomp"
-    if game in GAME_IDS:
-        rule = f"(id) == {GAME_IDS[game]}"
+    number = profile["achievement_id"] if profile else GAME_IDS.get(game)
+    if number:
+        rule = f"(id) == {number}"
     else:
-        names = (game.replace("-", ""), *ALIASES.get(game, ()))
+        names = profile["achievement_names"] if profile else (game.replace("-", ""), *ALIASES.get(game, ()))
         rule = " || ".join(f'(name) == "{name}"' for name in names)
     return (f'#pragma once\n#define PS2_RA_AGENT "{agent}"\n'
             f'#define PS2_RA_MATCH(id, name) ({rule})\n').encode("ascii")
 
 
-def export(game, revision, archive, expected=None, new_game=False):
+def export(game, revision, archive, expected=None, new_game=False, profile=None):
     if not re.fullmatch(r"[a-z0-9-]+", game) or not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Expected a project slug and a full Git commit")
     archive.parent.mkdir(parents=True, exist_ok=True)
     overlay = f"profiles/{game}.diff"
     inputs = ["CMakeLists.txt", "LICENSE", "cmake", "host", "recomp", "runtime",
               "scripts", "tests", "tools/ps2_disc_toolkit"]
-    # A game without a profile gets the engine as it is (docs/new-game.md). It has to be asked for, so that a misspelt name fails.
-    found = bool(subprocess.check_output(["git", "-C", ROOT, "ls-tree", revision, "--", overlay]))
-    if found == new_game:
-        raise ValueError(f"{game} already has a profile" if found else f"No profile for {game} at {revision}")
+    # A game without a profile gets the engine as it is (docs/new-game.md). It has to be asked for, or come with a file of its own (profile),
+    # so that a misspelt name fails.
+    described = f"profiles/{game}.toml"
+    names = subprocess.check_output(["git", "-C", ROOT, "ls-tree", "--name-only", revision, "--", overlay, described], text=True).split()
+    if bool(names) == (new_game or profile is not None):
+        raise ValueError(f"{game} already has a profile" if names else f"No profile for {game} at {revision}")
+    if profile is not None:
+        known = load(profile)
+        if known["game"] != game:
+            raise ValueError(f"{profile} is for {known['game']}, not for {game}")
+    elif described in names:
+        known = parse(subprocess.check_output(["git", "-C", ROOT, "show", f"{revision}:{described}"]).decode("utf-8"), game)
+    else:
+        known = None
+    found = overlay in names
     if found:
         inputs.append(overlay)
     # Include the offline readers used by tests/synthetic, when present at
@@ -83,7 +97,7 @@ def export(game, revision, archive, expected=None, new_game=False):
             subprocess.run(["git", "-c", "core.autocrlf=false", "apply", "--no-index",
                             "--whitespace=nowarn", patch], cwd=source, env=env, check=True)
         patch.unlink(missing_ok=True)
-        (source / "host/ra_game.hpp").write_bytes(achievement_identity(game))
+        (source / "host/ra_game.hpp").write_bytes(achievement_identity(game, known))
         (source / "PIPEKNIGHT").write_bytes(f"{game}\n{revision}\n".encode())
         out = stage / "sdk.zip"
         # Stable across Git versions, time zones, Windows file modes and zlib releases.
@@ -111,5 +125,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--sha256")
     parser.add_argument("--new-game", action="store_true", help="export the engine for a game that has no profile yet")
+    parser.add_argument("--profile", type=Path, help="GAME.toml of a game that is not in ps2nr (scripts/game_profile.py says what it holds)")
     args = parser.parse_args()
-    print(export(args.game, args.revision, args.output, args.sha256, args.new_game))
+    print(export(args.game, args.revision, args.output, args.sha256, args.new_game, args.profile))

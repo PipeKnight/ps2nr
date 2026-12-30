@@ -1,0 +1,8 @@
+schema = 1
+game = "bomberman-kart"
+title = "Bomberman Kart"
+genre = "racing"
+
+[[disc]]
+serial = "SLES-51302"
+tested = ["1.01"]

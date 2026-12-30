@@ -1,0 +1,14 @@
+schema = 1
+game = "wrc-rally-evolved"
+title = "WRC: Rally Evolved"
+genre = "racing"
+
+[achievements]
+id = 19283
+
+[[disc]]
+serial = "SCES-53247"
+tested = ["1.01", "2.00"]
+
+[[disc]]
+serial = "SCES-53680"

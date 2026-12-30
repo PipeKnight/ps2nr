@@ -1,0 +1,11 @@
+schema = 1
+game = "auto-modellista"
+title = "Auto Modellista"
+genre = "racing"
+
+[[disc]]
+serial = "SLUS-20642"
+tested = ["1.02"]
+
+[[disc]]
+serial = "SLES-51191"

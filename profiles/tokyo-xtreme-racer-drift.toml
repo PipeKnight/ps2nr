@@ -1,0 +1,17 @@
+schema = 1
+game = "tokyo-xtreme-racer-drift"
+title = "Tokyo Xtreme Racer Drift"
+genre = "racing"
+
+[achievements]
+names = ["tokyoxtremeracerdrift", "kaidobattle"]
+
+[[disc]]
+serial = "SLUS-21236"
+tested = ["1.00"]
+
+[[disc]]
+serial = "SLPM-65246"
+
+[[disc]]
+serial = "SLKA-25063"

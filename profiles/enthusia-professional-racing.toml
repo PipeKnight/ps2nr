@@ -1,0 +1,12 @@
+schema = 1
+game = "enthusia-professional-racing"
+title = "Enthusia Professional Racing"
+genre = "racing"
+
+[[disc]]
+serial = "SLUS-20967"
+tested = ["1.01"]
+
+[[disc]]
+serial = "SLES-53125"
+tested = ["1.01"]

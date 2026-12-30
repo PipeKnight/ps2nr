@@ -1,0 +1,8 @@
+schema = 1
+game = "racing-battle-c1-grand-prix"
+title = "Racing Battle: C1 Grand Prix"
+genre = "racing"
+
+[[disc]]
+serial = "SLPM-65897"
+tested = ["1.03"]

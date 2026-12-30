@@ -1,0 +1,15 @@
+schema = 1
+game = "tourist-trophy"
+title = "Tourist Trophy"
+genre = "racing"
+
+[achievements]
+names = ["touristtrophy", "touristtrophytherealridingsimulator"]
+
+[[disc]]
+serial = "SCUS-97502"
+tested = ["1.00"]
+
+[[disc]]
+serial = "SCES-53372"
+tested = ["1.00"]

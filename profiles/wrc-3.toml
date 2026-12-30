@@ -1,0 +1,11 @@
+schema = 1
+game = "wrc-3"
+title = "WRC 3"
+genre = "racing"
+
+[achievements]
+names = ["wrc3", "wrc3worldrallychampionship"]
+
+[[disc]]
+serial = "SCES-51684"
+tested = ["1.01"]

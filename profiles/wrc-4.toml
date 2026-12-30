@@ -1,0 +1,11 @@
+schema = 1
+game = "wrc-4"
+title = "WRC 4"
+genre = "racing"
+
+[achievements]
+names = ["wrc4", "wrc4worldrallychampionship"]
+
+[[disc]]
+serial = "SCES-52389"
+tested = ["1.00"]

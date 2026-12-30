@@ -1,0 +1,8 @@
+schema = 1
+game = "the-fast-and-the-furious"
+title = "The Fast and the Furious"
+genre = "racing"
+
+[[disc]]
+serial = "SLUS-21449"
+tested = ["1.01"]

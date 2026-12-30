@@ -1,0 +1,26 @@
+schema = 1
+game = "tokyo-xtreme-racer-zero"
+title = "Tokyo Xtreme Racer Zero"
+genre = "racing"
+
+[achievements]
+id = 20774
+
+[[disc]]
+serial = "SLES-50115"
+tested = ["1.01"]
+
+[[disc]]
+serial = "SLUS-20189"
+
+[[disc]]
+serial = "SLPS-25028"
+
+[[disc]]
+serial = "SLPS-73402"
+
+[[disc]]
+serial = "SLPM-74211"
+
+[[disc]]
+serial = "PBPX-95506"

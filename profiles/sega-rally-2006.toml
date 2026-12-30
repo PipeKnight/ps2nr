@@ -1,0 +1,8 @@
+schema = 1
+game = "sega-rally-2006"
+title = "Sega Rally 2006"
+genre = "racing"
+
+[[disc]]
+serial = "SLPM-66212"
+tested = ["1.00"]

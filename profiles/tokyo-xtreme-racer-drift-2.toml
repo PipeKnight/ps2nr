@@ -1,0 +1,18 @@
+schema = 1
+game = "tokyo-xtreme-racer-drift-2"
+title = "Tokyo Xtreme Racer Drift 2"
+genre = "racing"
+
+[achievements]
+id = 20775
+
+[[disc]]
+serial = "SLUS-21394"
+tested = ["1.00"]
+
+[[disc]]
+serial = "SLES-53900"
+tested = ["1.01"]
+
+[[disc]]
+serial = "SLPM-66022"

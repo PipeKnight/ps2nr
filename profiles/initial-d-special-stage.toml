@@ -1,0 +1,8 @@
+schema = 1
+game = "initial-d-special-stage"
+title = "Initial D: Special Stage"
+genre = "racing"
+
+[[disc]]
+serial = "SLPM-65268"
+tested = ["1.01", "2.00"]

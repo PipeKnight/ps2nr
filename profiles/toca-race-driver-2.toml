@@ -1,0 +1,23 @@
+schema = 1
+game = "toca-race-driver-2"
+title = "TOCA Race Driver 2"
+genre = "racing"
+
+[achievements]
+names = ["tocaracedriver2", "dtmracedriver2", "v8supercars2"]
+
+[[disc]]
+serial = "SLES-52638"
+tested = ["1.02"]
+
+[[disc]]
+serial = "SLES-52637"
+
+[[disc]]
+serial = "SLES-52639"
+
+[[disc]]
+serial = "SLUS-21039"
+
+[[disc]]
+serial = "SLPM-66498"

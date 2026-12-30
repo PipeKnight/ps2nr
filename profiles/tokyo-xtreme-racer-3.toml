@@ -1,0 +1,23 @@
+schema = 1
+game = "tokyo-xtreme-racer-3"
+title = "Tokyo Xtreme Racer 3"
+genre = "racing"
+
+[achievements]
+id = 20776
+
+[[disc]]
+serial = "SLUS-20831"
+tested = ["1.00"]
+
+[[disc]]
+serial = "SLPM-65308"
+
+[[disc]]
+serial = "SLPM-74204"
+
+[[disc]]
+serial = "SLAJ-25018"
+
+[[disc]]
+serial = "PBPX-95506"
