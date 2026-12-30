@@ -5,8 +5,16 @@
 ## PipeKnight's PS2 recompilation backend
 
 Credit to exoteric33 for main project,
-Samir Nuri for ps2-web-recomp and the contributors credited below. The original MIT license
-and component notices remain in place. The original documentation below describes the
+Samir Nuri for ps2-web-recomp and the contributors credited below. The game SDK uses ps2nr's own
+renderers. It excludes the optional PCSX2 renderer, the reference SPU2
+test and the notice-removal script from the supplied snapshot. The
+[PCSX2 Dev Team's graphics sources](https://github.com/PCSX2/pcsx2/tree/fd9d310ccbb6b8b62c976da8886a3c8fd3a10ff3/pcsx2/GS)
+and [SPU2 sources](https://github.com/PCSX2/pcsx2/tree/cf68d5193/pcsx2/SPU2)
+in earlier snapshots are GPL-3.0-or-later and are outside this project's
+MIT license. The optional renderer described in the historical notes is
+unavailable in this build. The texture reader follows PCSX2's format
+conventions. The SPU2 interpolation weights are numerical data; the
+table generator is credited to Near, nocash and Ryphecha. The original documentation below describes the
 imported project; its compatibility claims and support channels belong to that project.
 
 Use Git to update this checkout. This build disables online app updates and report
@@ -37,6 +45,14 @@ On Direct3D 12 with the fallback FXC compiler, fixed scales skip optional warmup
 Standard prewarming defaults to windowed runs on other compilers. `PS2_PREWARM_STANDARD=0`
 disables it, and `PS2_PREWARM_ULTRA=1` also prepares 6× and 8× if supported.
 Auto Modellista retains its own graphics menu and 1× to 4× range.
+In widescreen mode the renderer counts projected triangles in strips
+so it can distinguish a race from the menus and place the HUD at the
+screen edges. The 4:3 mode keeps the batched strip path.
+
+The X11 fullscreen fallback, Linux Vulkan upload fallback and their tests
+come from [PipeKnight's Auto Modellista](https://github.com/PipeKnight/auto-modellista/tree/6f457e847bf885d81f4d1b8d592c4041587e3b7c)
+(MIT). The profile applies them to the shared renderer and keeps fullscreen
+changes in the game's graphics preferences.
 R: Racing Evolution, Sega Rally, TOCA and the four Tokyo Xtreme Racer
 profiles adapt the optional perspective and mip filters from
 [Sega Rally 2006](https://github.com/PipeKnight/sega-rally-2006/tree/df5abff43e6f67b0d55dbf1457d08ccf92811c73/patches).
@@ -154,7 +170,92 @@ to the hardware-only probe and multiline notifications. Enthusia and
 [Kaido](https://github.com/PipeKnight/kaido-battle-2/tree/b028623253a9da9f4d26b8b9c32acb8ef17f74ed/patches)
 log graphics waits during slow seconds. [Wangan Midnight](https://github.com/PipeKnight/wangan-midnight/tree/b0cf188b2efd5aaed039ba75601552f397515204/patches)
 also logs these waits and adapts its driving keys and startup hint to
-ps2nr's controller mappings and notifications. The Wangan profile adapts
+ps2nr's controller mappings and notifications. Wangan Midnight uses the same borderless X11 fallback and window geometry
+test as WRC Rally Evolved, matching PipeKnight's MIT
+[fullscreen patch](https://github.com/PipeKnight/wangan-midnight/blob/60b8bfeabba92331b7d6ba0f4b6f3e523c9ee713/patches/fullscreen-guard.patch).
+[Initial D's launcher](https://github.com/PipeKnight/initial-d-special-stage/blob/5f1fe0ee00640c57deba2ae617a0f25c9f2bf42e/tools/desktop.py)
+uses the WRC dispatch fallback for programs with incomplete entry lists.
+On hosts using synchronous EE compilation, a repeated miss can switch that
+entry to the interpreter when `PS2_EE_LIVE_REPEATED_INTERPRET=1`.
+
+All profiles share the SDL startup and frame clock from
+[Battle Gear 3](https://github.com/PipeKnight/battle-gear-3/tree/d1ca7e5ca21008a1d7cb78accc81037d7b1b486d/patches)
+(`sound-driver.patch` and `silent-clock.patch`, MIT). A missing sound driver
+leaves video and controllers available. The clock uses ps2nr's PAL and
+fractional NTSC field periods. Both TOCA games and Tokyo Xtreme Racer 3
+also use Rally Evolved's interrupted download recovery. The TOCA games
+validate the job count before compiling the CHD reader.
+The nine setup profiles serialize library installation with an operating
+system file lock so overlapping downloads cannot create nested folders.
+The [Kaido Racer 1.0.2 profile](https://github.com/PipeKnight/kaido-battle-2/commit/2620eb3a87a3e7ecac0a520474c33b6d2867a9ce)
+uses the common ps2nr generator 34 without the extra immediate operand
+guard. The game withdrew the five vector patches pending race tests and
+the sound recovery worker after a shutdown crash. Silent startup remains
+available through the common SDL code.
+
+These profiles adapt the following MIT patches from PipeKnight's game
+repositories. The original patches and author credits remain in each game.
+
+* [Kaido Racer](https://github.com/PipeKnight/kaido-battle-2/tree/2620eb3a87a3e7ecac0a520474c33b6d2867a9ce/patches) restores the saved video rate.
+* [Initial D](https://github.com/PipeKnight/initial-d-special-stage/tree/12b8220b234bf6d083060922e9e4c42a35e27f3c/patches), [Racing Battle](https://github.com/PipeKnight/racing-battle-c1-grand-prix/tree/5c66b80bc4994f4f6e309b04859648ca4113e399/patches),
+  [Enthusia](https://github.com/PipeKnight/enthusia-professional-racing/tree/651a90af2e8303be15af8e66076d0e2e26c6f036/patches), Kaido Racer and
+  [Battle Gear 3](https://github.com/PipeKnight/battle-gear-3/tree/d1ca7e5ca21008a1d7cb78accc81037d7b1b486d/patches) prepare VU1 programs through the live
+  compiler. Racing Battle adds the immediate operand guard to ps2nr's
+  generator, retaining its rounding, division and jump handling. Its patch
+  notes credit exoteric33 and ripsnort. Initial D keeps the common generator
+  after withdrawing its five vector patches. Racing Battle keeps stream
+  diagnostics without the withdrawn VIF shortcut.
+  Battle Gear uses the
+  R: Racing alignment rule for VU0 sums with ps2nr's sticky overflow flags.
+* [Tourist Trophy](https://github.com/PipeKnight/tourist-trophy/tree/9b699e4acefbe6deb9cc0db178023010581a45fd/patches) uses the rewritten EE arithmetic
+  and SPU2 envelope patches from 1.0.0. Its profile keeps ps2nr's FCR31,
+  MADD and RSQRT rules. [R: Racing Evolution](https://github.com/PipeKnight/r-racing-evolution/tree/837a1f5a3eb3b9054d3f43443dbb38201496c0ea/patches) shares the
+  envelope timing with its own mixer level. R: Racing, Kaido and Initial D
+  remove cancelled IOP alarms, following João Alano's finding.
+* [Sega Rally 2006](https://github.com/PipeKnight/sega-rally-2006/tree/dc2a3d904095cd90e714b6c81014462c83e17bb0/patches), [Tokyo Xtreme Racer Drift](https://github.com/PipeKnight/tokyo-xtreme-racer-drift/tree/c514c65f5ceb2e09f472a1f7b9b68c528bc4c728/patches),
+  [Tokyo Xtreme Racer Zero](https://github.com/PipeKnight/tokyo-xtreme-racer-zero/tree/c4cf9f422ef5a7b5fa10a84064df620b40a3ce46/patches), R: Racing, Tourist Trophy and
+  [WRC Rally Evolved](https://github.com/PipeKnight/wrc-rally-evolved/tree/e34ac733df77fa8414f0d805353137a5b030a75f/patches) switch away from slow GPU uploads.
+  [Rumble Racing](https://github.com/PipeKnight/rumble-racing/tree/20896cf64ddd287384d4f8b158d50b3e485b0bd3/patches) also adapts the helper wait to the Windows
+  message loop and aligns thread data to 16 bytes.
+* [Tokyo Xtreme Racer Drift 2](https://github.com/PipeKnight/tokyo-xtreme-racer-drift-2/tree/00cdacfdec9dd2c594cabfc0deec04176f79dc6f/patches) stages library downloads
+  before installation, reuses verified archives and reports setup progress.
+  [Tokyo Xtreme Racer Zero](https://github.com/PipeKnight/tokyo-xtreme-racer-zero/tree/dc41131142bc6fb345fbc992781506a2d8cbf1af/patches)
+  and [Tokyo Xtreme Racer 3](https://github.com/PipeKnight/tokyo-xtreme-racer-3/tree/8541bdef9be8818cea0751325da65be35e1f054e/patches)
+  use those same download, translator and Ninja progress steps. Racer 3
+  also adapts PipeKnight's MIT upload fallback to the ps2nr GPU and CMake files.
+  Rally Evolved uses the same installation checks and reports progress
+  for its translator, runtime and two game builds separately. Both keep
+  ps2nr's path handling, compiler configuration checks and slow upload fallback.
+  R: Racing, Sega Rally, Drift and Zero also adapt Rally Evolved's
+  `speed-52-complete-downloads.patch`. All six check for the library and
+  both wgpu headers even when the translators are already built. They
+  validate `PS2_JOBS` before building any tools.
+* Rally Evolved, [WRC 3](https://github.com/PipeKnight/wrc-3/tree/9e4b40f12f07453ed0b1462dfe1e80f5f615cb3c/patches), [WRC 4](https://github.com/PipeKnight/wrc-4/tree/0d6151ac8759ccf93935517625297de340e46bf3/patches) and
+  [The Fast and the Furious](https://github.com/PipeKnight/the-fast-and-the-furious/tree/1ee0df67ae4b2b6f744157cb17003a80f737a5c3/patches) defer extra graphics programs
+  until the first pictures. The worker stops before device shutdown.
+  The Fast and the Furious caches DXC results and tries Vulkan before
+  falling back to FXC, unless the player explicitly selects a backend.
+  Its [alarm patch](https://github.com/PipeKnight/the-fast-and-the-furious/blob/beeebd7e2437b05455839f6ae5c1a3c85e090aaf/patches/alarm-cancel.patch)
+  by PipeKnight (MIT), based on João Alano's fix in gt4-staticrecomp
+  (`3254ddb`), removes cancelled IOP alarms immediately. The profile adapts
+  the CMake target to ps2nr and keeps the test of 10,000 cancellations.
+* Rumble Racing also uses the community controller database, alarm
+  cancellation, VU0 sums with sticky overflow and VU1 preparation above.
+  R: Racing adds setup progress and adapts PipeKnight's SDL recovery
+  (after João Alano's device-loss report) to named devices and microphone
+  capture. It waits for the worker on normal return. On immediate process
+  exit it leaves SDL running if the device is still opening after a second.
+  The shutdown test holds a simulated open until the timeout and waits
+  for the worker to finish using the simulated device before teardown.
+* [Sega Rally 2006](https://github.com/PipeKnight/sega-rally-2006/tree/5552d371bb725f1830f0509708bc5f8077344608/patches)
+  uses PipeKnight's MIT setup progress patches shared with Drift 2.
+  The scripts retain ps2nr's runtime target selection, library checks,
+  installation locks and job limits.
+* [Tokyo Xtreme Racer Drift](https://github.com/PipeKnight/tokyo-xtreme-racer-drift/tree/4308752916600416cfb159222711dcb6512c29dd/patches)
+  uses the same PipeKnight MIT setup patches as Sega Rally 2006 and Drift 2.
+  The SDK check simulates successful and failed Ninja builds with progress on and off.
+
+The Wangan profile adapts
 PipeKnight's [disc type patch](https://github.com/PipeKnight/wangan-midnight/blob/c242b92b17934cf198d92e3faae83198b54d4d9f/patches/disc-type.patch)
 to both the IOP import and the EE drive service. Both report a PS2 CD for
 `PS2_DISC_TYPE=cd` and a DVD otherwise. The `ps2cdvdreadytest` and
@@ -750,7 +851,7 @@ runs the same build steps as the command line.
 The recompiler and the runtime started as [ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp) by Samir Nuri,
 which also runs on macOS and in the browser; its README explains how the recompiler and the runtime work.
 
-See [LICENSE](LICENSE). The graphics part in `pcsx2-gs` is by the PCSX2 Dev Team. The VLC
+See [LICENSE](LICENSE). The VLC
 tables of the MPEG decoder are adapted from Jean-Philip Desjardins's
 [Play! Framework](https://github.com/jpd002/Play--Framework/tree/587f278917acc0026bf5fc34b39f995fc26bd015/src/mpeg2).
 The game SDK includes the [BSD 2-clause notice](runtime/src/ipu/NOTICE) for these tables.
@@ -817,6 +918,8 @@ the game's driving function to distinguish pedals from menu input.
 Sega Rally, TOCA and Tokyo Xtreme Racer also use the WRC fullscreen
 guard, controller list and port tracking described above.
 
+- [battle-gear-3](https://github.com/PipeKnight/battle-gear-3/tree/e8b79ce963c8691fb54c4043a0a1602c05d7548c/patches)
+- [bomberman-kart](https://github.com/PipeKnight/bomberman-kart/tree/33b159feb3f6f3943c933ee51be60cb8c78c2634/patches)
 - [enthusia-professional-racing](https://github.com/PipeKnight/enthusia-professional-racing/tree/489ef472243b90b42325027d3f62d9cd02421275/patches)
 - [initial-d-special-stage](https://github.com/PipeKnight/initial-d-special-stage/tree/cb82f93de015ffb99d00bc9ed95bdbb6bbe7a6db/patches)
 - [kaido-battle-2](https://github.com/PipeKnight/kaido-battle-2/tree/349330cc23a05031959fde9c7abdc790879a111e/patches)

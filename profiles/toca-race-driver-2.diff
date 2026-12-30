@@ -1,21 +1,25 @@
 --- a/host/stretch.cpp
 +++ b/host/stretch.cpp
-@@ -224,3 +224,3 @@
+@@ -222,7 +222,7 @@
+ constexpr double kLevelTau = 0.12;     // smoothing of the level the controller looks at (it climbs and falls by 13 ms with every burst)
+ constexpr double kFloorMs = Stretcher::lookahead() * 1000.0 / kRate + 4.0;  // below this waiting a step may not be possible
  constexpr double kHealthy = 0.98;      // a game that makes this much sound per second of running time needs no stretching
 -constexpr double kStallAtSpeed = 0.032;
 +constexpr double kStallAtSpeed = 0.040;
  constexpr double kEnter = 0.995;       // stretching starts only when it asks for less than this
+ constexpr double kRecoveredUp = 0.03;  // a healthy producer with enough buffered sound can recover promptly
+ constexpr double kSmoothUp = 0.15;     // the tempo may rise only this fast (seconds); it may fall at once
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -15,6 +15,7 @@
-
+ 
  set(PS2_GENERATED "" CACHE PATH "Folder with the C++ generated for a game")
  set(PS2_RUNTIME_LIB "" CACHE FILEPATH "libps2runtime.a built earlier from this source tree (scripts/runtime.sh); a game links it instead of compiling the runtime again")
 +set(PS2_LIBCHDR_DIR "" CACHE PATH "Optional libchdr source directory for native DVD CHD support")
-
+ 
  # ps2run.exe with no DLL next to it (SDL2 and winpthread linked in): the single-file pack (scripts/extract_disc.py bundle). The normal Windows build
  # keeps SDL2.dll beside the program.
-@@ -180,7 +181,7 @@
+@@ -183,7 +184,7 @@
          # (runtime/src/ee_live.cpp, docs/ee-live.md): the translator is the one of the eerecomp tool, and the headers its output includes
          # are embedded in the runner as well.
          target_sources(ps2runtime PRIVATE recomp/eerecomp_gen.cpp recomp/codegen.cpp recomp/analysis.cpp recomp/elf.cpp recomp/snr2.cpp)
@@ -24,7 +28,7 @@
              string(REPLACE ":" ";" pair "${entry}")
              list(GET pair 0 hdr)
              list(GET pair 1 sym)
-@@ -198,6 +199,22 @@
+@@ -201,6 +202,22 @@
      target_link_libraries(ps2runtime ${PS2_API} ${CMAKE_DL_LIBS})  # vu_live.cpp loads libraries with dlopen
  endif()
  target_include_directories(ps2runtime ${PS2_API} "${CMAKE_CURRENT_SOURCE_DIR}/runtime/include")
@@ -44,11 +48,11 @@
 +        set_property(SOURCE runtime/src/disc.cpp APPEND PROPERTY COMPILE_DEFINITIONS PS2_DVD_CHD)
 +    endif()
 +endif()
-
+ 
  if(NOT EMSCRIPTEN)
      # Rewritten EE instructions after FlushCache/iFlushCache, no game needed.
-@@ -1116,6 +1133,9 @@
-
+@@ -1119,6 +1136,9 @@
+ 
      add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
      target_link_libraries(ps2run PRIVATE ps2game ps2runtime)
 +    if(PS2_LIBCHDR_DIR)
@@ -57,7 +61,7 @@
      if(PS2_GS_PCSX2)
          ps2_link_pcsx2_gs(ps2run)
          target_compile_definitions(ps2run PRIVATE PS2_GS_PCSX2)  # host/main.cpp offers it to the runtime; PS2_GS=pcsx2 takes it
-@@ -1201,7 +1221,10 @@
+@@ -1204,7 +1224,10 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -187,14 +191,14 @@
 @@ -2,6 +2,7 @@
  #include "big_stack_thread.hpp"
  #include "stick_map.hpp"
-
+ 
 +#include "ps2/wide.hpp"
  #include "ps2/system.hpp"
-
+ 
  #ifdef _WIN32
-@@ -79,10 +80,14 @@
+@@ -81,10 +82,14 @@
  #include <vector>
-
+ 
  #include "keymap.hpp"
 +#include "pad_guess.hpp"
 +#include "pad_ports.hpp"
@@ -207,11 +211,10 @@
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
  #include "ps2/hitch.hpp"
-@@ -100,6 +105,15 @@
- #include "../runtime/src/gs/gpu/gpu.hpp"
+@@ -103,6 +108,15 @@
  #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
  #endif
-+
+ 
 +int virtual_rumble_success() {
 +    // sdl2-compat through 2.32.76 forwards the SDL2 int to SDL3 as a bool.
 +    // Returning 0 there leaves SDL3's cached motor state at zero, so it
@@ -220,12 +223,13 @@
 +    SDL_GetVersion(&v);
 +    return v.major == 2 && v.minor == 32 && v.patch >= 50 && v.patch <= 76 ? 1 : 0;
 +}
-
++
  namespace {
-
-@@ -237,6 +251,16 @@
+ 
+ enum Button : std::uint16_t {
+@@ -239,6 +253,16 @@
  }
-
+ 
  bool create_renderer() {
 +    // Keep GS rendering on the GPU. Only the last copy to the window uses SDL.
 +    if (ps2::os::env("PS2_TOCA_SDL_PRESENT") == "1") {
@@ -240,16 +244,16 @@
      g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_ACCELERATED);
      if (!g_renderer) g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_SOFTWARE);
      if (!g_renderer) {
-@@ -255,7 +279,7 @@
+@@ -257,7 +281,7 @@
  #endif
-
+ 
  bool attach_gpu() {
 -    if (std::getenv("PS2_SDL_RENDERER")) return false;
 +    if (std::getenv("PS2_SDL_RENDERER") || ps2::os::env("PS2_TOCA_SDL_PRESENT") == "1") return false;
      SDL_SysWMinfo info;
      SDL_VERSION(&info.version);
      if (!SDL_GetWindowWMInfo(g_window, &info)) return false;
-@@ -419,6 +443,7 @@
+@@ -421,6 +445,7 @@
          }
          if (other_port > 0) {
              std::swap(g_pads[0], g_pads[other_port]);
@@ -257,7 +261,7 @@
              std::fprintf(stderr, "[pad] %s switched to port 1 (swapped with port %d)\n", dev.name.c_str(), other_port + 1);
          } else {
              if (g_pads[0]) {
-@@ -432,6 +457,7 @@
+@@ -434,6 +459,7 @@
                  std::fprintf(stderr, "[pad] cannot open controller %d: %s\n", dev.device_index, SDL_GetError());
          }
      }
@@ -265,10 +269,10 @@
      g_keys.controller_port1_guid = dev.guid;
      g_keys.controller_port1_name = dev.name;
      if (persist) {
-@@ -481,24 +507,33 @@
+@@ -483,24 +509,33 @@
      bind_port1_controller(next, true);
  }
-
+ 
 -// a new controller takes the first free port, the second one plugs in player 2; with a multitap there are four
 +std::string g_pad_note;  // for the screen, shown by show_notice() as soon as there is a picture
 +
@@ -309,13 +313,12 @@
 +    if (port > 0 && !g_pads[0]) g_pad_note = "This controller is player " + player + ". Change: F1, Change keys, Controllers";
 +    else if (back) g_pad_note = "Player " + player + "'s controller is back";
  }
-
+ 
  void close_pad(SDL_JoystickID id) {
-@@ -508,7 +543,87 @@
+@@ -510,7 +545,87 @@
          std::fprintf(stderr, "[pad] %s unplugged from port %d\n", or_unknown(SDL_GameControllerName(pad)), port + 1);
          SDL_GameControllerClose(pad);
          pad = nullptr;
--    }
 +        g_pad_note = "Player " + std::to_string(port + 1) + "'s controller is gone" + (port ? "" : ". The keyboard works too");
 +        if (port == 0 && pad_ports::in_use) pad_ports::empty = true, pad_ports::empty_until = pad_ports::frames() + pad_ports::kEmptyFrames;
 +    }
@@ -336,7 +339,7 @@
 +        } else {
 +            hand = port;
 +        }
-+    }
+     }
 +    pad_ports::empty = false;
 +    // An explicit switch overrides the saved port-one choice for this session.
 +    g_keys.controller_port1_guid.clear();
@@ -398,9 +401,9 @@
 +        }
 +    g_pad_note = name + " is not used: every port has a controller";
  }
-
+ 
  // --- PS2_PAD_SCRIPT: virtual controllers, to test without hardware ---
-@@ -516,6 +631,8 @@
+@@ -518,6 +633,8 @@
  // PS2_PAD_SCRIPT=<file> plugs in virtual game controllers (SDL's virtual joysticks, which go through the same game controller
  // code as a real pad) and plays a sequence on them, one step per line, at a video frame of the game:
  //   <frame> plug <n>                          plugs in virtual controller n (0 to 3)
@@ -409,16 +412,16 @@
  //   <frame> unplug <n>                        pulls it out again
  //   <frame> button <n> <name> <frames>        holds a button: a b x y back guide start leftstick rightstick leftshoulder
  //                                             rightshoulder dpup dpdown dpleft dpright
-@@ -553,7 +670,7 @@
+@@ -555,7 +672,7 @@
          std::fprintf(stderr, "[pad] frame %llu virtual controller %d rumbles: low %u high %u\n", static_cast<unsigned long long>(ps2::frames_run()), n, low, high);
      v.low = low;
      v.high = high;
 -    return 0;
 +    return virtual_rumble_success();
  }
-
+ 
  Sint16 raw_axis(int control, int value) {
-@@ -584,7 +701,10 @@
+@@ -586,7 +703,10 @@
          step.pad = pad;
          const std::string w = what;
          bool ok = fields >= 3 && pad >= 0 && pad < 4;
@@ -430,16 +433,16 @@
          else if (ok && w == "button" && std::sscanf(line, "%*u %*s %*d %*s %llu", &frames) == 1) {
              step.kind = Step::kButton;
              step.control = SDL_GameControllerGetButtonFromString(name);
-@@ -607,7 +727,7 @@
+@@ -609,7 +729,7 @@
      std::fprintf(stderr, "[pad] playing %zu steps from %s on virtual controllers\n", g_script.size(), path.c_str());
  }
-
+ 
 -void plug_virtual(int n, bool on) {
 +void plug_virtual(int n, bool on, bool unknown = false) {
      VirtualPad &v = g_virtual[n];
      if (on == (v.joystick != nullptr)) return;
      if (!on) {
-@@ -632,6 +752,14 @@
+@@ -634,6 +754,14 @@
      desc.name = kNames[n];
      desc.userdata = reinterpret_cast<void *>(static_cast<std::intptr_t>(n));
      desc.Rumble = virtual_rumble;
@@ -454,7 +457,7 @@
      const int device = SDL_JoystickAttachVirtualEx(&desc);
      v.joystick = device >= 0 ? SDL_JoystickOpen(device) : nullptr;
      if (!v.joystick) {
-@@ -667,7 +795,7 @@
+@@ -669,7 +797,7 @@
      for (; g_next_step < g_script.size() && g_script[g_next_step].frame <= now; ++g_next_step) {
          const Step &s = g_script[g_next_step];
          if (s.kind == Step::kPlug || s.kind == Step::kUnplug) {
@@ -463,7 +466,7 @@
              continue;
          }
          SDL_Joystick *j = g_virtual[s.pad].joystick;
-@@ -719,6 +847,13 @@
+@@ -721,6 +849,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -477,7 +480,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -915,7 +1050,11 @@
+@@ -917,7 +1052,11 @@
  void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
      if (ra::editing()) return;
      static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
@@ -489,7 +492,7 @@
      // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
      const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
      const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
-@@ -1007,18 +1146,22 @@
+@@ -1009,18 +1148,22 @@
      static std::uint16_t shifted[4] = {};
      static Uint32 select_since[4] = {}, select_tap_until[4] = {};
      static bool select_combo[4] = {};
@@ -517,7 +520,7 @@
      if (!use_pad) {
          shifted[port] = 0;
          select_since[port] = select_tap_until[port] = 0;
-@@ -1083,17 +1226,26 @@
+@@ -1085,17 +1228,26 @@
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
@@ -547,17 +550,17 @@
      static std::uint64_t last[4] = {~0ull, ~0ull, ~0ull, ~0ull};
      const std::uint64_t state = pressed | (static_cast<std::uint64_t>(rx) << 16) | (static_cast<std::uint64_t>(ry) << 24) | (static_cast<std::uint64_t>(lx) << 32) |
                                  (static_cast<std::uint64_t>(ly) << 40) | (static_cast<std::uint64_t>(l2) << 48) | (static_cast<std::uint64_t>(r2) << 56);
-@@ -1164,8 +1316,7 @@
+@@ -1166,8 +1318,7 @@
  // --- the quick menu ---
-
+ 
  void toggle_fullscreen() {
 -    const bool full = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
 -    SDL_SetWindowFullscreen(g_window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
 +    fullscreen::set(g_window, !fullscreen::is_on(g_window));
  }
-
+ 
  void window_pixels(int &w, int &h) {
-@@ -1228,7 +1379,7 @@
+@@ -1230,7 +1381,7 @@
          v.bilinear = g_keys.bilinear;
          v.widescreen = ps2::widescreen_wanted();
          v.widescreen_built = ps2::g_options.widescreen_built;
@@ -566,7 +569,7 @@
          if (g_menu.on_keys_page()) {
              v.input_mode = static_cast<int>(g_keys.input_mode);
              v.input_mode_name = keymap::input_mode_name(g_keys.input_mode);
-@@ -1694,6 +1845,13 @@
+@@ -1696,6 +1847,13 @@
          std::fprintf(stderr, "[menu] input mode: %s\n", keymap::input_mode_name(g_keys.input_mode));
          break;
      }
@@ -580,9 +583,9 @@
      case Command::controller_device:
          cycle_controller_port1(step);
          g_key_note = g_controllers.empty() ? "No controllers detected." : ("Controller: " + g_keys.controller_port1_name);
-@@ -1940,6 +2098,12 @@
+@@ -1942,6 +2100,12 @@
  }
-
+ 
  void show_notice() {
 +    if (!g_pad_note.empty() && g_window && !g_menu.is_open()) {
 +        g_note_text = std::move(g_pad_note);
@@ -593,12 +596,10 @@
      ps2::QuickNotice n;
      if (ps2::quick_notice(n)) {
          if (n.kind == 5) {  // the choice stays for the next start
-@@ -1975,6 +2139,40 @@
-         g_note_text = std::move(g_slow_text);
-         g_slow_text.clear();
+@@ -1979,6 +2143,40 @@
          g_note_until = SDL_GetTicks() + 10000;
-+        menu_paint(false);
-+    }
+         menu_paint(false);
+     }
 +#ifdef PS2_GPU
 +    // No usable graphics card: say so for 12 s in all. Another note may stand in between; then this one comes back.
 +    // Its last moment counts too, although the note is already cleared above: otherwise some time is always left and it never goes.
@@ -631,10 +632,12 @@
 +        std::fprintf(stderr, "[window] the player is told: %s\n", start_hint::kText);
 +        g_note_text = start_hint::kText;
 +        g_note_until = SDL_GetTicks() + start_hint::kMilliseconds;
-         menu_paint(false);
-     }
++        menu_paint(false);
++    }
  }
-@@ -2023,6 +2221,8 @@
+ 
+ // PS2_HITCH_LOG=<ms>: SDL_PollEvent also pumps the system's messages and looks for controllers; say when it, or the handling of
+@@ -2039,6 +2237,8 @@
              sound_device_event(e.adevice);
              continue;
          }
@@ -643,7 +646,7 @@
          if (wheel::event(e, g_window)) continue;
          if (menu_event(e)) continue;
          if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
-@@ -2036,6 +2236,8 @@
+@@ -2052,6 +2252,8 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
@@ -652,7 +655,7 @@
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2068,9 +2270,7 @@
+@@ -2084,9 +2286,7 @@
              match_port1_controller();
              if (g_menu.is_open() && g_menu.on_keys_page()) menu_paint();
          }
@@ -663,10 +666,10 @@
      }
      if (g_menu.is_open() && g_menu.capturing()) {
          bool timed_out = false;
-@@ -2097,7 +2297,18 @@
+@@ -2113,7 +2313,18 @@
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
  }
-
+ 
 +// Full hitch tracing forces synchronous GPU submission. Time SDL separately.
 +static double sdl_timing_limit() {
 +    static const double limit = ps2::os::env("PS2_SDL_TIMING") == "1" && !std::getenv("PS2_HITCH_LOG")
@@ -682,7 +685,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2109,11 +2320,28 @@
+@@ -2125,11 +2336,28 @@
          g_tex_w = w;
          g_tex_h = h;
      }
@@ -709,9 +712,9 @@
 +                         unsigned(SDL_GetWindowFlags(g_window)));
 +    }
  }
-
+ 
  void present() {
-@@ -2122,7 +2350,14 @@
+@@ -2138,7 +2366,14 @@
          return;
      }
      std::uint32_t w = 0, h = 0;
@@ -725,13 +728,14 @@
 +    }
 +    if (changed) show_pixels(g_pixels.data(), w, h);
  }
-
+ 
  double audio_seconds() { return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency()); }
-@@ -2389,8 +2624,24 @@
+@@ -2400,8 +2635,24 @@
                           target_hz, size.c_str(), tenths / 10, tenths % 10);
          }
      }
-+    const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
+-    mixed = false;
+     const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
 +    // A second that was too slow says so in the log. Many waits: the program and the card waited for each other over values that the game reads
 +    // back. Few waits and little load on the processor: the card is at its limit. (The card's load in the title is only an estimate.)
 +#ifdef PS2_GPU
@@ -748,12 +752,11 @@
 +    waits_start = waits;
 +    wait_us_start = wait_us;
 +#endif
-     mixed = false;
--    const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
++    mixed = false;
      char title[192];
      const double queued = queued_ms();
      char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
-@@ -2814,7 +3065,8 @@
+@@ -2830,7 +3081,8 @@
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
@@ -763,7 +766,7 @@
  #ifdef __APPLE__
      if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
  #endif
-@@ -2837,9 +3089,11 @@
+@@ -2853,9 +3105,11 @@
          }
      }
      g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
@@ -775,7 +778,7 @@
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
                       fullscreen ? "desktop fullscreen" : "windowed");
      }
-@@ -2910,6 +3164,8 @@
+@@ -2926,6 +3180,8 @@
      for (int i = 0; i < SDL_NumJoysticks(); ++i)
          if (SDL_IsGameController(i)) open_pad(i);
      match_port1_controller();
@@ -965,7 +968,7 @@
  Reader g_reader;
  Probe g_probe;
  std::uint64_t g_size = 0;
-@@ -112,41 +115,59 @@
+@@ -112,42 +115,60 @@
  }
  
  bool open(const std::string &path) {
@@ -975,8 +978,6 @@
 -            g_file = nullptr;
 -        }
 -        return true;
--    }
--    std::FILE *file = os::open(path, "rb");
 +    if (path == kBundleSentinel && open_bundle(path)) return true;
 +#ifdef PS2_DVD_CHD
 +    if (upper(os::utf8(os::path(path).extension())) == ".CHD") {
@@ -985,7 +986,8 @@
 +        return open(path, image->size(), [image](std::uint64_t offset, void *out, std::size_t bytes) {
 +            return image->read(offset, out, bytes);
 +        });
-+    }
+     }
+-    std::FILE *file = os::open(path, "rb");
 +#endif
 +    const std::shared_ptr<std::FILE> file(os::open(path, "rb"), [](std::FILE *handle) {
 +        if (handle) std::fclose(handle);
@@ -1015,17 +1017,15 @@
 +        if (_fseeki64(file.get(), static_cast<long long>(offset), SEEK_SET) != 0) return 0;
  #else
 -        if (fseeko(file, static_cast<off_t>(offset), SEEK_SET) != 0) return 0;
--#endif
--        return std::fread(out, 1, bytes, file);
 +        if (fseeko(file.get(), static_cast<off_t>(offset), SEEK_SET) != 0) return 0;
-+#endif
+ #endif
+-        return std::fread(out, 1, bytes, file);
 +        return std::fread(out, 1, bytes, file.get());
      });
 -    if (previous) std::fclose(previous);
 -    return opened;
--}
-+}
-+
+ }
+ 
 +#ifdef PS2_DVD_CHD
 +bool write_dvd_chd(const std::string &path, std::FILE *output) {
 +    DvdChd image;
@@ -1043,9 +1043,10 @@
 +    return std::fflush(output) == 0;
 +}
 +#endif
- 
++
  bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe) {
      g_reader = std::move(reader);
+     g_probe = std::move(probe);
 --- /dev/null
 +++ b/runtime/src/dvd_chd.hpp
 @@ -0,0 +1,82 @@
@@ -1151,7 +1152,7 @@
              b.why = "cannot write into " + ps2::os::utf8(g->cache);
              return b;
          }
-@@ -2188,7 +2188,7 @@
+@@ -2196,7 +2196,7 @@
      // The stamp says which libraries this runner may load: the translator, the headers, the flags and the program they were made for.
      std::uint64_t h = 0xCBF29CE484222325ull;
      h = lb::fnv(h, kGeneratorVersion, std::strlen(kGeneratorVersion));
@@ -1181,7 +1182,7 @@
      bool strips = false;  // kRaster only: the batch's tile lists are kept per strip (g_raster_strips)
 +    bool scene = false;
  };
-
+ 
  // The program a draw command runs. A batch with a mipmap table runs the HAS_MIP program, if the shader supports it.
  WGPUComputePipeline pipeline_of(const Command &c) {
      if (c.pipeline != kRaster) return g_pipelines[c.pipeline];
@@ -1197,12 +1198,12 @@
 +// A slow one-page FIFO read may recur after the next large render target.
 +bool g_early_fifo = false;
 +std::uint32_t g_fifo_window = 0, g_fifo_hold = 0;
-
+ 
  // PS2_BATCH_LOG=1: once per frame, why the drawing batches ended (docs/speed.md, "The arena dip")
  enum Why { kWhyKey, kWhyTexel, kWhyUnder, kWhyOverlap, kWhyZ, kWhyUpload, kWhyClut, kWhyCopy, kWhySize, kWhyFlush,
 @@ -608,6 +616,7 @@
  }  // namespace post
-
+ 
  struct Batch {
 +    bool scene = true;
      Shapes &prims = g_shapes;
@@ -1232,7 +1233,7 @@
      // Wrap mode 3 (region repeat) reads (u & MINU) | MAXU, which need not lie between the corners of the sprite: no rectangle (repeat_range works out its words instead).
      if (region_repeat(setup)) return false;
 @@ -3635,7 +3651,8 @@
-
+ 
  // An older PS2_GS_SHADER can read the other side of a level transition. Keep every level for those experiments.
  void shader_mip_span(const std::uint32_t *mip, const std::uint32_t *rec, std::uint32_t top, std::uint32_t &lo, std::uint32_t &hi) {
 -    if (g_shader_lod_steps) return mip_span(mip, rec, g_scale, lo, hi);
@@ -1277,7 +1278,7 @@
          last_w = w;
          last_h = h;
          last_aspect = aspect;
-@@ -4793,7 +4813,7 @@
+@@ -4804,7 +4824,7 @@
          pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
      }
      Pipeline current = kPipelines;
@@ -1286,7 +1287,7 @@
      ++g_submits;
      ++g_total_passes;
      static const unsigned skip = [] {  // PS2_GPU_SKIP=raster,snapshot: leave these kinds of work out (the picture is wrong; only to see what they cost)
-@@ -4817,12 +4837,13 @@
+@@ -4828,12 +4848,13 @@
              pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
              current = kPipelines;
          }
@@ -1301,10 +1302,10 @@
          }
          const std::uint32_t offset = c.param * kParamStride;
          {
-@@ -4933,7 +4954,16 @@
+@@ -4944,7 +4965,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
-
+ 
 +struct CountWait {  // counts one wait for the card
 +    std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
 +    ~CountWait() {
@@ -1318,7 +1319,7 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -5013,17 +5043,18 @@
+@@ -5024,17 +5054,18 @@
          for (std::size_t i = 0; i < g_bench.subs.size(); ++i) {
              WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, nullptr);
              Pipeline current = kPipelines;
@@ -1339,7 +1340,7 @@
                  }
                  const std::uint32_t offset = c.param * kParamStride;
                  wgpuComputePassEncoderSetBindGroup(pass, 0, bufs[i].group, 1, &offset);
-@@ -5542,6 +5573,7 @@
+@@ -5553,6 +5584,7 @@
  bool texel_rect(const std::uint32_t *setup, const Vertex *v, int count, std::uint32_t prim, bool fst, int rect[4]) {
      const int tw = 1 << (setup[15] & 0xFFu), th = 1 << (setup[15] >> 8);
      float u0, v0, u1, v1;
@@ -1347,10 +1348,10 @@
      if (!texel_extent(setup, v, count, prim, fst, u0, v0, u1, v1)) return false;
      const auto axis = [](std::uint32_t mode, float lo, float hi, int size, std::uint32_t clamp, int &a, int &b) {
          if (!(lo >= -1e8f && hi <= 1e8f)) return false;
-@@ -5901,9 +5933,19 @@
+@@ -5912,9 +5944,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
-
+ 
 +// Is a graphics card that a program only plays welcome? No: Microsoft's stand-in (the Basic Render Driver, all that Windows offers where the
 +// chip has no Direct3D 12) crashed while it built our draw programs, and the software renderer needs no such detour. For tests:
 +// PS2_GPU_SOFTWARE_ADAPTER=1, or PS2_GPU_FALLBACK, which asks for one.
@@ -1369,7 +1370,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -5985,7 +6027,7 @@
+@@ -5996,7 +6038,7 @@
                             os::env("PS2_GPU_LIMIT_READBACK") != "0";
  #endif
          if (software && !software_ok)
@@ -1378,16 +1379,16 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6077,7 +6119,7 @@
+@@ -6088,7 +6130,7 @@
  struct ScaleSet {
      WGPUBuffer vram{}, scratch{}, readback{};
      WGPUBindGroup group{}, blit{};
 -    WGPUComputePipeline programs[kPipelines]{}, mip{}, strips{}, strips_mip{};
 +    WGPUComputePipeline programs[kPipelines]{}, mip{}, strips{}, strips_mip{}, scene{};
-
+ 
      ScaleSet() = default;
      ScaleSet(const ScaleSet &) = delete;
-@@ -6086,6 +6128,7 @@
+@@ -6097,6 +6139,7 @@
          if (group) wgpuBindGroupRelease(group);
          if (blit) wgpuBindGroupRelease(blit);
          for (auto p : programs) if (p) wgpuComputePipelineRelease(p);
@@ -1395,7 +1396,7 @@
          for (auto p : {mip, strips, strips_mip}) if (p) wgpuComputePipelineRelease(p);
          for (auto b : {vram, scratch, readback}) if (b) wgpuBufferRelease(b);
      }
-@@ -6098,6 +6141,7 @@
+@@ -6109,6 +6152,7 @@
          std::swap(g_blit_group, blit);
          std::swap(g_pipelines, programs);
          std::swap(g_raster_mip, mip);
@@ -1403,7 +1404,7 @@
          std::swap(g_raster_strips, strips);
          std::swap(g_raster_strips_mip, strips_mip);
          g_scale = scale;
-@@ -6134,6 +6178,7 @@
+@@ -6145,6 +6189,7 @@
  static void exchange_programs(ScaleSet &a, ScaleSet &b) {
      std::swap(a.programs, b.programs);
      std::swap(a.mip, b.mip);
@@ -1411,7 +1412,7 @@
      std::swap(a.strips, b.strips);
      std::swap(a.strips_mip, b.strips_mip);
  }
-@@ -6319,10 +6364,11 @@
+@@ -6332,10 +6377,11 @@
  #endif
      }
  #endif
@@ -1425,7 +1426,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6330,7 +6376,7 @@
+@@ -6343,7 +6389,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -1434,7 +1435,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -6382,6 +6428,10 @@
+@@ -6395,6 +6441,10 @@
      if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 2u);
      g_scale_edges = os::env("PS2_SCALE_EDGES") != "0";
      if (const int tile = std::atoi(os::env("PS2_TILE").c_str()); tile == 4 || tile == 8 || tile == 16) g_tile = tile;
@@ -1445,7 +1446,7 @@
      g_strips = os::env("PS2_GPU_STRIPS") == "1";
      // PS2_GPU_STRIPS_RATIO: a batch gets lists per strip when they hold at most this many times the entries of its lists per tile (4 or more: always)
      const std::string strip_ratio = os::env("PS2_GPU_STRIPS_RATIO");
-@@ -6525,6 +6575,14 @@
+@@ -6538,6 +6588,14 @@
      // a shader loaded with PS2_GS_SHADER may lack the later constants; TILE, EXPLICIT_FMA, SHARP, EDGE_CLAMP and HAS_MIP are listed only when it declares them
      const bool has_tile = shader_text.empty() || shader_text.find("override TILE") != std::string::npos;
      const bool has_fma = shader_text.empty() || shader_text.find("override EXPLICIT_FMA") != std::string::npos;
@@ -1460,7 +1461,7 @@
      const bool has_mip = shader_text.empty() || shader_text.find("override HAS_MIP") != std::string::npos;
      const bool has_sharp = shader_text.empty() || shader_text.find("override SHARP") != std::string::npos;
      const bool has_edges = shader_text.empty() || shader_text.find("override EDGE_CLAMP") != std::string::npos;
-@@ -6548,13 +6606,13 @@
+@@ -6561,13 +6619,13 @@
      const bool edges = g_scale_edges;
      // `mip`: the draw program that reads mipmap levels (HAS_MIP in gs.wgsl); without it the program is the plain one. `strips`: the draw program for
      // lists per strip (STRIPS in gs.wgsl, PS2_GPU_STRIPS)
@@ -1476,7 +1477,7 @@
          std::size_t count = 0;
          const auto set = [&](bool declared, const char *key, double value) {
              if (!declared) return;
-@@ -6569,9 +6627,12 @@
+@@ -6582,9 +6640,12 @@
          set(has_sharp, "SHARP", static_cast<double>(sharp));
          set(has_edges, "EDGE_CLAMP", edges ? 1.0 : 0.0);
          set(has_mip, "HAS_MIP", mip ? 1.0 : 0.0);
@@ -1489,7 +1490,7 @@
          cd.compute.constantCount = count;
          cd.compute.constants = constants;
          return wgpuDeviceCreateComputePipeline(g_device, &cd);
-@@ -6588,6 +6649,28 @@
+@@ -6601,6 +6662,28 @@
          if (strips && !(set.strips = make_pipeline(kRaster, false, true))) return false;
          if (has_mip && !(set.mip = make_pipeline(kRaster, true))) return false;
          if (has_mip && strips && !(set.strips_mip = make_pipeline(kRaster, true, true))) return false;
@@ -1518,12 +1519,10 @@
          return true;
      }();
      wgpuShaderModuleRelease(module);
-@@ -6618,6 +6701,19 @@
-     const bool fail_fb_no_z = can_fail && (afail == 1u || afail == 3u) &&
-                               fb_writes(setup[4] | (afail == 3u ? 0xFF000000u : 0u));
+@@ -6633,6 +6716,19 @@
      return {may_write_z, z_possible && (pass_fb_no_z || fail_fb_no_z)};
-+}
-+
+ }
+ 
 +// Textured upright halves at constant depth need the native coverage test.
 +static void check_scene(Batch &b, const std::uint32_t *rec, std::uint32_t flags, const Vertex *v) {
 +    if (b.scene && g_scene_triangles) {
@@ -1535,10 +1534,12 @@
 +            if (flat && upright) b.scene = false;
 +        }
 +    }
- }
-
++}
++
  void draw(const State &st, const Vertex *v, int count) {
-@@ -6759,8 +6855,16 @@
+     if (g_image.active && !g_image.pending.empty()) flush_image();
+     std::uint64_t attr = st.prim;
+@@ -6772,8 +6868,16 @@
      const auto [may_write_z, may_write_colour_without_z] = setup_writes(setup, flags);
      const std::uint64_t key = cache.key;
      if (b.key != ~0ull && b.key != key) {
@@ -1555,7 +1556,7 @@
      }
      // When frame and depth buffers alias, flush_batch defers depth writes to kZMerge after rasterisation. Flush pending depth writes
      // before a shape that may write colour without depth into physical pages holding pending depth writes so kZMerge does not overwrite the new colour.
-@@ -6959,6 +7063,7 @@
+@@ -6972,6 +7076,7 @@
      if (b.prims.empty()) {
          b.texflushes = g_texflushes;
          b.shape_count = 0;
@@ -1563,7 +1564,7 @@
          b.key = key;
          b.fbp = setup[1];
          b.fbw = setup[2];
-@@ -7077,6 +7182,7 @@
+@@ -7090,6 +7195,7 @@
      rec[2] = static_cast<std::uint32_t>(minx) | (static_cast<std::uint32_t>(miny) << 16);
      rec[3] = static_cast<std::uint32_t>(maxx) | (static_cast<std::uint32_t>(maxy) << 16);
      const bool fresh_batch = b.prims.empty();
@@ -1571,7 +1572,7 @@
      b.prims.append(rec, kPrimWords);
      const std::uint32_t shapes = ++b.shape_count;
      // Stream big painter batches in kStreamStep chunks so their lists are mostly built at flush. A card batch only needs lists if it falls back there.
-@@ -7221,6 +7327,7 @@
+@@ -7234,6 +7340,7 @@
          dst[0] = setup_index;
          dst[2] = static_cast<std::uint32_t>(minx) | (static_cast<std::uint32_t>(miny) << 16);
          dst[3] = static_cast<std::uint32_t>(maxx) | (static_cast<std::uint32_t>(maxy) << 16);
@@ -1579,7 +1580,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -7442,6 +7549,7 @@
+@@ -7455,6 +7562,7 @@
          g_exact.tests = g_exact.merged = g_exact.hazards = g_exact.refused = g_exact.zhazards = 0;
          g_exact.ns[0] = g_exact.ns[1] = 0;
      }
@@ -1587,7 +1588,7 @@
      if (!g_bench.configured || g_bench.done) return;
      ++g_vblanks;
      if (g_bench.capturing) bench_run();
-@@ -7468,6 +7576,7 @@
+@@ -7481,6 +7589,7 @@
  // the one slot still busy with the first half, so the second was never read again and the bottom half of the screen stayed at the first frame
  // of the effect. They land in the order they were started, so a newer read of the same bytes is never overwritten by an older one.
  struct PendingDownload {
@@ -1595,16 +1596,16 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t capacity = 0;
      std::uint8_t *memory = nullptr;
-@@ -7498,7 +7607,7 @@
+@@ -7511,7 +7620,7 @@
      }
  }
-
+ 
 -bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial) {
 +bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial, bool depth_probe) {
      collect_download();
      PendingDownload *slot = nullptr;
      for (PendingDownload &p : g_pending)
-@@ -7528,6 +7637,7 @@
+@@ -7541,6 +7650,7 @@
      pd.memory = memory;
      pd.offset = offset;
      pd.bytes = bytes;
@@ -1612,7 +1613,7 @@
      pd.serial = serial;
      pd.order = ++g_pending_order;
      pd.busy = true;
-@@ -7549,8 +7659,10 @@
+@@ -7562,8 +7672,10 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -1624,7 +1625,7 @@
      wt::Scope s(wt::kWait);
      const auto waiting = [&] {
          for (const PendingDownload &p : g_pending)
-@@ -7561,6 +7673,12 @@
+@@ -7574,6 +7686,12 @@
      if (diagnose && log_slow_readback(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count())) std::fprintf(stderr, "[readback] async frame %llu serial %u bytes %u: wait %.3f ms\n",
          static_cast<unsigned long long>(frame_count()), serial, target->bytes,
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
@@ -1637,7 +1638,7 @@
      const bool done = target->busy && target->ready;
      collect_download();
      return done;
-@@ -8148,7 +8266,7 @@
+@@ -8161,7 +8279,7 @@
          const std::uint32_t param = display_params(g_last_src, current);
          push_display(g_last_src, current, param);
          const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -1646,7 +1647,7 @@
          const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
          const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
          wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
-@@ -8250,7 +8368,7 @@
+@@ -8263,7 +8381,7 @@
      const std::uint32_t param = display_params(src, current);
      push_display(src, current, param);
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -1655,7 +1656,7 @@
      const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
      const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
      post::drain();  // the last picture is presented before this one's acquire
-@@ -8460,7 +8578,7 @@
+@@ -8473,7 +8591,7 @@
      // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
      // window's size, the picture look and the Deinterlace choice of now
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -1673,7 +1674,7 @@
 +override AF_TAPS: u32 = 0u;
 +override MIP_MODE: u32 = 0u;
 +override SCENE_TRIANGLES: bool = false;
-
+ 
  // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
  // Microsoft's DXC another, which moved a colour or a texel position by the last bit on a few pixels (docs/speed.md, section DXC).
 @@ -1065,10 +1068,11 @@
@@ -1688,12 +1689,12 @@
 -    return Pick(capped >> 4u, capped & 15u, linear);
 +    return Pick(capped >> 4u, capped & 15u, select(linear, 1u, MIP_MODE == 2u));
  }
-
+ 
  fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
 @@ -1220,7 +1224,45 @@
      return true;
  }
-
+ 
 -fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
 +// Compute the major axis of the local texel footprint from the STQ Jacobian.
 +// A region clamp is enforced on each bilinear tap by texel_x/texel_y.
@@ -1814,14 +1815,14 @@
 -    plot(s, x, y, k, at);
 +    plot(s, x, y, k, at, axis);
  }
-
+ 
  @compute @workgroup_size(64)
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
 @@ -1,3 +1,4 @@
 +#include "ps2/wide.hpp"
  #include "gs.hpp"
-
+ 
  #include "backend.hpp"
 @@ -358,7 +359,10 @@
      // A download started ahead lands before the game's next read of the cache (read_image); when none can be started (every slot waits) the
@@ -1846,15 +1847,12 @@
 +    }
  #endif
  }
-
+ 
 @@ -1083,10 +1090,35 @@
      if (s.count < needed) return;
      if (draw) {
          if (!trace::any() || trace::draw(s, needed)) {
 -            if (cpu_raster()) raster::draw(s, s.queue, needed);
--#ifdef PS2_GPU
--            if (gpu_on()) gpu::draw(s, s.queue, needed);
--#endif
 +            Vertex adjusted[3];
 +             const Vertex *vertices = s.queue;
 +             Context *clipped = nullptr;
@@ -1880,9 +1878,10 @@
 +                 }
 +             }
 +             if (cpu_raster()) raster::draw(s, vertices, needed);
-+#ifdef PS2_GPU
+ #ifdef PS2_GPU
+-            if (gpu_on()) gpu::draw(s, s.queue, needed);
 +            if (gpu_on()) gpu::draw(s, vertices, needed);
-+#endif
+ #endif
 +            if (clipped) { clipped->scissor = saved; ++g_setup_generation; }
          }
          ++g_primitives;
@@ -1920,10 +1919,10 @@
 +#endif
      std::uint64_t reads = 0, writes = 0, erases = 0, reported = 0;  // pages read, pages written, blocks erased (one line at the end of the run)
  };
-
+ 
 @@ -472,7 +485,7 @@
  }
-
+ 
  // Copies the card file as it is now into its backups folder (see above). `must`: whatever the time since the last copy (the card
 -// about to be written fails the check, so the file there may be the last whole card). Called with the card lock held, before the
 +// about to be written fails the check, so the file there may be the last whole card). Called by the sole writer before the
@@ -1956,12 +1955,12 @@
 +    }
 +    return ok;
  }
-
+ 
  // PS2_TEST_CARD_DIRTY=<frame>[,stop][,hold][,crash] is a switch for scripts/test_memcard.py, not for players. At that frame a marker text is
 @@ -888,12 +912,47 @@
      }
  }
-
+ 
 -// Writes the card file if the game changed the card since the last write. In a hurry (Ctrl+C, the console or terminal closing)
 -// the card lock is waited for only a moment; a card command that still holds it is in the middle of changing a page, so then
 -// the file is not written at all and keeps the last whole card.
@@ -2040,14 +2039,6 @@
 -        complained = true;
 -        c.dirty = true;
 -        return;
--    }
--    std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
--    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
--}
--
--}
--
--// every frame: the file is written 50 frames after the card was last changed (a game writes it in many small steps)
 +#ifndef __EMSCRIPTEN__
 +    if (periodic) {
 +        try {
@@ -2063,16 +2054,19 @@
 +        } catch (...) {
 +            std::fprintf(stderr, "[mc] cannot start card writer, saving synchronously\n");
 +        }
-+    }
+     }
+-    std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
+-    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
 +    std::vector<std::uint8_t>().swap(c.staging);
 +#endif
 +    const bool ok = write_card_file(c, c.data, hurry);
 +    if (ok) c.dirty = false;
 +    card_result(c, ok);
-+}
-+
-+}
-+
+ }
+ 
+ }
+ 
+-// every frame: the file is written 50 frames after the card was last changed (a game writes it in many small steps)
 +// Give the game 50 quiet frames to finish a save. Also collect the result on idle frames.
  void flush_cards() {
      if (snapshot::speculating()) return;
@@ -2093,7 +2087,7 @@
 +    if (quiet >= 50) write_card(false, true);
 +#endif
  }
-
+ 
  // the end of the run (the window was closed, the frame limit was reached, the game stopped, Ctrl+C): the card file is written now
 @@ -949,7 +1046,12 @@
  // the copy could not be written.
@@ -2131,7 +2125,7 @@
  #include "dmac.hpp"
  #include "dispatch_cache.hpp"
  #include "gs/gif.hpp"
-@@ -418,6 +419,7 @@
+@@ -421,6 +422,7 @@
          return;
      }
      crash::test_poll(crash::Thread::Game);
@@ -2152,12 +2146,10 @@
  import sys
  import zipfile
  
-@@ -24,6 +26,59 @@
-     base = os.path.realpath(destination)
-     target = os.path.realpath(os.path.join(base, path))
+@@ -26,6 +28,59 @@
      return os.path.commonpath([base, target]) == base
-+
-+
+ 
+ 
 +class ChdFile:
 +    """A read-only view of the decoded DVD, backed by the native CHD reader."""
 +
@@ -2209,9 +2201,11 @@
 +        finally:
 +            self.process.stdout.close()
 +            self.process.wait()
- 
- 
++
++
  class Layer:
+     def __init__(self, index, base, pvd):
+         self.index = index
 @@ -38,14 +93,22 @@
  class Image:
      def __init__(self, path):
@@ -2337,7 +2331,7 @@
      --pnach) [ -f "$2" ] || { echo "$2: no such file" >&2; exit 1; }; pnach+=("$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"); shift ;;
      --pnach-section) pnach=(--section "$2" "${pnach[@]}"); shift ;;
      --widescreen) wide=(--widescreen) ;;
-@@ -96,7 +102,57 @@
+@@ -96,7 +102,59 @@
  native="$ROOT/build/native-$name"
  tools="$ROOT/build/tools"
  export EMSDK="${EMSDK:-$ROOT/tools/emsdk}"
@@ -2369,9 +2363,11 @@
 +  if [ "$windows" = 1 ] && [ -z "${CC:-}" ]; then chd_flags+=(-DCMAKE_C_COMPILER="$(command -v clang.exe)"); fi
 +fi
 +
-+ninja_jobs=
 +if [ -n "${PS2_JOBS:-}" ]; then
 +  case "$PS2_JOBS" in ''|*[!0-9]*|0*) echo "PS2_JOBS=$PS2_JOBS: expected a positive number" >&2; exit 2 ;; esac
++fi
++ninja_jobs=
++if [ -n "${PS2_JOBS:-}" ]; then
 +  ninja_jobs="-j$PS2_JOBS"
 +fi
 +if [ "$chd" = 1 ]; then
@@ -2396,7 +2392,27 @@
  
  . "$here/configure.sh"
  
-@@ -149,7 +205,12 @@
+@@ -138,18 +196,30 @@
+   Linux|Darwin) command -v sdl2-config > /dev/null || need_sdl=1 ;;
+   MINGW*|MSYS*) [ -f "$ROOT/third_party/sdl2/lib/libSDL2.dll.a" ] || need_sdl=1 ;;
+ esac
+-if { [ "$web" = 1 ] && [ ! -f "$EMSDK/emsdk_env.sh" ]; } || [ ! -x "$tools/eerecomp" ] || [ ! -x "$tools/vurecomp" ] || [ ! -f "$tools/build.ninja" ] || [ "$need_sdl" = 1 ]; then "$here/setup.sh" "${setup[@]}"; fi
++unfinished=
++for half in wgpu-native/wgpu.zip sdl2/sdl2.zip dxc/dxc.zip; do
++  if [ -e "$ROOT/third_party/$half" ]; then unfinished=1; break; fi
++done
++if [ ! -f "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ] || [ ! -s "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ] ||
++   [ ! -f "$ROOT/third_party/wgpu-native/include/webgpu/webgpu.h" ] || [ ! -s "$ROOT/third_party/wgpu-native/include/webgpu/webgpu.h" ] ||
++   [ ! -f "$ROOT/third_party/wgpu-native/include/webgpu/wgpu.h" ] || [ ! -s "$ROOT/third_party/wgpu-native/include/webgpu/wgpu.h" ]; then unfinished=1; fi
++if [ -n "$unfinished" ] || { [ "$web" = 1 ] && [ ! -f "$EMSDK/emsdk_env.sh" ]; } || [ ! -x "$tools/eerecomp" ] || [ ! -x "$tools/vurecomp" ] || [ ! -f "$tools/build.ninja" ] || [ "$need_sdl" = 1 ]; then "$here/setup.sh" "${setup[@]}"; fi
+ portable_tools
+ # An update can bring a newer translator (the app replaces recomp/ but keeps build/): ninja compiles the tools again when their
+ # sources changed, about a second when nothing did. Without this, games built after an update would still use the old translator.
+ if [ -f "$tools/build.ninja" ]; then
+-  ninja -C "$tools" eerecomp vurecomp > "$tools/ninja-port.log" 2>&1 || { tail -n 30 "$tools/ninja-port.log" >&2; echo "building the translator tools failed" >&2; exit 1; }
++  ninja -C "$tools" ${PS2_JOBS:+-j$PS2_JOBS} eerecomp vurecomp > "$tools/ninja-port.log" 2>&1 || { tail -n 30 "$tools/ninja-port.log" >&2; echo "building the translator tools failed" >&2; exit 1; }
+ fi
+ mkdir -p "$game/disc" "$game/vu1" "$game/vu0" "$game/shots" "$generated"
  
  echo "== [1/6] disc"
  iso="$game/disc.iso"
@@ -2410,7 +2426,16 @@
    echo "already in place"
  else
    case "${source_path,,}" in
-@@ -285,11 +346,6 @@
+@@ -163,7 +233,7 @@
+       # is there and does the same alone, about ten times slower, when it is not (a build that failed, a tools folder from before it existed)
+       if [ -f "$tools/build.ninja" ] && [ ! -x "$tools/chdunpack" ]; then
+         echo "Building the disc image unpacker"
+-        ninja -C "$tools" chdunpack > "$tools/ninja-chdunpack.log" 2>&1 || echo "the unpacker could not be built (see $tools/ninja-chdunpack.log): using the slower Python code"
++        ninja -C "$tools" ${PS2_JOBS:+-j$PS2_JOBS} chdunpack > "$tools/ninja-chdunpack.log" 2>&1 || echo "the unpacker could not be built (see $tools/ninja-chdunpack.log): using the slower Python code"
+       fi
+       if [ -x "$tools/chdunpack" ]; then
+         echo "Unpacking the .chd disc image into a normal disc image (the game keeps it): this takes a few minutes"
+@@ -285,11 +355,6 @@
  touch "$game/entries.txt"
  translate
  
@@ -2422,7 +2447,7 @@
  . "$here/runtime.sh"
  . "$here/build_units.sh"
  
-@@ -297,6 +353,7 @@
+@@ -297,6 +362,7 @@
  # compiled once for all games (scripts/runtime.sh); PS2_GS_PCSX2=0 leaves it out.
  build_native() {
    . "$here/cxx.sh"
@@ -2433,18 +2458,18 @@
 --- a/host/pad_test.cpp
 +++ b/host/pad_test.cpp
 @@ -19,7 +19,10 @@
-
+ 
  #include <SDL.h>
  #include "ps2/os.hpp"
 +#include "keymap.hpp"
  #include "wheel.hpp"
 +#include "start_hint.hpp"
 +#include "pad_ports.hpp"
-
+ 
  #include <algorithm>
  #include <cmath>
 @@ -38,9 +41,12 @@
-
+ 
  // One pass of the window's input code, then the frame boundary the emulation would reach: the host's pad state only goes on to the
  // console's ports when the emulation takes it over once per frame (latch_pads in runtime/src/system.cpp, since 2026-10-25).
 +std::uint64_t g_test_frames = 0;
@@ -2454,7 +2479,7 @@
      ps2::latch_pads_now();
 +    ++g_test_frames;
  }
-
+ 
  void check(bool ok, const char *format, ...) {
 @@ -101,7 +107,7 @@
      v.low = low;
@@ -2463,12 +2488,12 @@
 -    return 0;
 +    return virtual_rumble_success();
  }
-
+ 
  void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
 @@ -276,6 +282,371 @@
      return g_failed ? 1 : 0;
  }
-
+ 
 +SDL_Joystick *plug_unknown(int axes, int buttons, int hats, std::initializer_list<int> triggers, SDL_JoystickType type);
 +void unplug_unknown(SDL_Joystick *j);
 +
@@ -2861,7 +2886,7 @@
 @@ -522,11 +895,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
-
+ 
 -        key(SDL_SCANCODE_SPACE, true);
 +        key(SDL_SCANCODE_RETURN, true);
          button(0, kB, true);
@@ -2870,11 +2895,11 @@
          button(0, kB, false);
 -        key(SDL_SCANCODE_SPACE, false);
 +        key(SDL_SCANCODE_RETURN, false);
-
+ 
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
 @@ -543,15 +916,15 @@
-
+ 
          keys_page(0);
          press({kRight, kGuide});
 -        key(SDL_SCANCODE_SPACE, true);
@@ -2890,11 +2915,11 @@
          check(buttons(poll_state(0)) == cross, "one step on is the first mode again: there are two");
 -        key(SDL_SCANCODE_SPACE, false);
 +        key(SDL_SCANCODE_RETURN, false);
-
+ 
          // two controllers of the same model
          unplug(0);
 @@ -704,6 +1077,17 @@
-
+ 
      unplug(0);
      pump();
 +    ps2::os::set_env("PS2_MULTITAP", "0");
@@ -3236,7 +3261,7 @@
              defaults_popup_choice_ = 1;  // default to Cancel for safety
              return Command::none;
 @@ -639,8 +640,9 @@
-
+ 
      y += page.space.gap * s;
      footer_y_ = out.y + y;
 -    full_row(h_rows + t_rows, "Restore Defaults");
@@ -3244,7 +3269,7 @@
 +    full_row(h_rows + t_rows, "Controllers: pass to the next player");
 +    full_row(h_rows + t_rows + 1, "Restore Defaults");
 +    full_row(h_rows + t_rows + 2, "Back");
-
+ 
      y += page.space.before_line * s;
      c.fill(pad * s, y, inner_w, std::max(1, s / 2), kFrame);
 --- /dev/null
@@ -3440,21 +3465,21 @@
 +#endif
 +// Result for SDL_VirtualJoystickDesc::Rumble callbacks only.
 +int virtual_rumble_success();
-
+ 
  #include <functional>
-
+ 
 --- a/runtime/src/gs/gpu/gpu.hpp
 +++ b/runtime/src/gs/gpu/gpu.hpp
 @@ -2,6 +2,7 @@
-
+ 
  #include "../gs.hpp"
-
+ 
 +#include <atomic>
  #include <cstdint>
  #include <string>
  #include <vector>
 @@ -27,6 +28,10 @@
-
+ 
  extern Mode g_current_mode;  // set by init(); read through mode() on every shape, so it is not a call
  inline Mode mode() { return g_current_mode; }
 +// Waits for values that the game reads back from the card: how many and how long, since the start. For the log line of a slow second.
@@ -3476,7 +3501,7 @@
 --- a/runtime/src/vu_micro.cpp
 +++ b/runtime/src/vu_micro.cpp
 @@ -2592,7 +2592,13 @@
-
+ 
  void state(ps2::state::Stream &s) {
      s.tag("vu");
 -    if (s.version() >= 11) s.pod(vu0_wait_mask);
@@ -3495,7 +3520,7 @@
 @@ -68,7 +68,17 @@
      int channel = -1;
  };
-
+ 
 +// A restored ENVX preview is visible only until the next mixer tick.
 +// The voice's real envelope still begins at the saved mixer position.
 +struct SavedPreview {
@@ -3512,7 +3537,7 @@
      std::uint32_t irqa = 0x800u, tsa = 0;
 @@ -877,6 +887,8 @@
  }
-
+ 
  void tick() {
 +    for (auto &k : g_cores)
 +        for (auto &p : k.preview) p.active = false;
@@ -3522,7 +3547,7 @@
 @@ -1008,6 +1020,15 @@
      return static_cast<std::uint32_t>(env.level);
  }
-
+ 
 +void update_preview(SavedPreview &p, const Voice &v) {
 +    const auto now = std::min(kernel::now(), g_next_tick);
 +    if (!p.active || now <= p.cycle) return;
@@ -3589,16 +3614,16 @@
 @@ -1325,7 +1359,11 @@
      }
  }
-
+ 
 -void restart_ticks() { g_tick_pending = false; }
 +void restart_ticks() {
 +    g_tick_pending = false;
 +    for (auto &k : g_cores)
 +        for (auto &p : k.preview) p.active = false;
 +}
-
+ 
  std::uint16_t *ram() { return g_ram.data(); }
-
+ 
 @@ -1511,7 +1549,22 @@
      }
      for (Core &k : g_cores) {
@@ -3652,7 +3677,7 @@
 +    if (s.toca_checkpoint && !s.tag_at(0, "iopio"))
 +        throw std::runtime_error("state section mismatch at iopio");
  }
-
+ 
  }
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
@@ -3667,29 +3692,26 @@
      {"left_right", ""},
 @@ -52,6 +52,7 @@
  };
-
+ 
  constexpr int kScancodes = SDL_NUM_SCANCODES;
 +constexpr const char *kLayoutMark = "# layout: driving keys (this line tells the program that the keys above are not the old ones)";
-
+ 
  std::string squash(const std::string &text) {
      std::string out;
 @@ -372,7 +373,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
-
+ 
 -Config defaults() {
 +// the layout of the versions before the driving layout
 +Config old_defaults() {
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -416,6 +418,28 @@
-     set_pad_btn(DpadDown, SDL_CONTROLLER_BUTTON_DPAD_DOWN);
-     set_pad_btn(DpadLeft, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
-     set_pad_btn(DpadRight, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
-+    return c;
-+}
-+
+@@ -419,6 +421,28 @@
+     return c;
+ }
+ 
 +// The driving layout. W and S are accelerator and brake, A and D or the arrow keys steer, and the arrow keys move through the menus. They cannot be
 +// pedals as well: Cross also chooses in every menu. Esc is Start alone: with Triangle, too, a button of the race would be pressed whenever a pause
 +// ends.
@@ -3709,9 +3731,12 @@
 +    set(L3, {SDL_SCANCODE_X}), set(R3, {SDL_SCANCODE_V});
 +    set(Start, {SDL_SCANCODE_ESCAPE, SDL_SCANCODE_P});
 +    set(Select, {SDL_SCANCODE_TAB});
-     return c;
- }
-
++    return c;
++}
++
+ std::string input_name(int input) {
+     switch (input) {
+     case kMouseLeft: return "Left Mouse";
 @@ -737,6 +761,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
@@ -3719,9 +3744,9 @@
 +    t += "\n" + std::string(kLayoutMark) + "\n";
      return t;
  }
-
+ 
 @@ -773,9 +798,9 @@
-
+ 
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
 -        "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
@@ -3732,7 +3757,7 @@
 +        "L1", "R1", "L2", "R2 (look back)", "L3", "R3", "Start (pause)", "Select", "Mirror to right stick", "L3 + R3"};
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
-
+ 
 @@ -815,8 +840,15 @@
      }
      // what moves to the other button: the keys this line had (without the one it takes)
@@ -3754,7 +3779,7 @@
 @@ -838,6 +870,26 @@
      return true;
  }
-
+ 
 +bool renew_defaults(std::string &text, Config &base) {
 +    base = defaults();
 +    if (text.find(kLayoutMark) != std::string::npos) return false;
@@ -3788,7 +3813,7 @@
 +// For the text of a key file from an older version: when all its keys are still the old defaults, they are replaced by the new ones and true
 +// comes back. Otherwise nothing changes. `base` is what a line that is missing in the file stands for.
 +bool renew_defaults(std::string &text, Config &base);
-
+ 
  // Reads the text of a key file on top of `config` (which starts as defaults()). Every problem becomes a line in `problems`; the
  // line it is about is ignored, the rest still counts.
 --- /dev/null
@@ -3827,7 +3852,7 @@
 @@ -1552,6 +1552,25 @@
      }
  };
-
+ 
 +// Compiled VU0 programs with no flag readers or FSSET can postpone MAC
 +// packing until exit. Every site contributes sticky bits, including the
 +// maximum magnitude that exact VU0 arithmetic can produce.
@@ -3858,7 +3883,7 @@
  // (generate()): with it false the sticky bits are left out, as they are already set.
 -enum FlagMode { kFlagsEager, kFlagsLate, kFlagsEnd };
 +enum FlagMode { kFlagsEager, kFlagsLate, kFlagsEnd, kFlagsExactEnd };
-
+ 
  Upper upper(std::uint32_t hi, bool flags_live, bool exact = false, FlagMode mode = kFlagsEager) {
      Upper u;
      const bool late_flags = mode != kFlagsEager;
@@ -3915,6 +3940,218 @@
  // 34: the processor rounds toward zero and flushes tiny results, so no result is cleaned any more; Q stays in a vector register.
 -const char *const kGeneratorVersion = "vurecomp 34";
 +const char *const kGeneratorVersion = "vurecomp 34 vu0-exit-1";
-
+ 
  // The key a program is built and found under, worked out from its code: VU0 keeps program_key (the address counts), VU1 has program_key_moved
  // (the same code at any address is one program). A recording of the old kind (VU1, its name holds a key that counted the address) is a
+--- a/scripts/fetch_dxc.sh
++++ b/scripts/fetch_dxc.sh
+@@ -8,10 +8,9 @@
+ file=${2:-dxc_2026_09_29.zip}
+ sha256=${3:-ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1}
+ here=$(cd "$(dirname "$0")/.." && pwd)
+-target="$here/third_party/dxc"
+-mkdir -p "$target"
+ # fetch_download retries, and uses a file saved by hand in downloads/ (scripts/fetch_lib.sh, docs/fetch-retry.md).
+ . "$here/scripts/fetch_lib.sh"
++fetch_begin dxc
+ fetch_download dxc "$target" dxc.zip "https://github.com/microsoft/DirectXShaderCompiler/releases/download/$version/$file" "$sha256" || exit 1
+ got=$(fetch_sha256 "$target/dxc.zip")
+ if [ "$got" != "$sha256" ]; then rm -f "$target/dxc.zip"; echo "dxc: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
+@@ -27,4 +26,5 @@
+ done
+ cp "$target/unpacked/"LICEN[CS]E*.txt "$target/"
+ rm -rf "$target/unpacked" "$target/dxc.zip"
+-echo "DXC $version in $target"
++fetch_finish
++echo "DXC $version in $final"
+--- a/scripts/fetch_lib.sh
++++ b/scripts/fetch_lib.sh
+@@ -5,6 +5,64 @@
+ #  2. A file that the player saved by hand into <repo>/downloads/ (under the exact name from the URL) is used instead of
+ #     downloading, when its SHA-256 is the expected one.
+ 
++# Everything is loaded and unpacked in a folder of its own, third_party/.<name>-new-<number>, and gets its real name only when it
++# is complete. setup.sh asks for one file in the real folder: a setup that was closed while unpacking left half a library there,
++# and every later setup took it for finished.
++fetch_begin() { # <name>: sets $final and $target
++  final="$here/third_party/$1"
++  # Only discard a staging directory whose owner has gone away.
++  for fd_stage in "$here/third_party/.$1-new-"*; do
++    [ -d "$fd_stage" ] && [ ! -L "$fd_stage" ] || continue
++    fd_pid=${fd_stage##*-}
++    case "$fd_pid" in ''|*[!0-9]*) continue ;; esac
++    if [ "$fd_pid" = "$$" ] || ! kill -0 "$fd_pid" 2>/dev/null; then
++      rm -rf "$fd_stage" 2>/dev/null || true
++    fi
++  done
++  target="$here/third_party/.$1-new-$$"
++  mkdir -p "$here/third_party"
++  mkdir "$target"
++}
++fetch_finish() (
++  # A second setup may have finished the same download in the meantime.
++  # Use a rename, never mv into an existing directory. The lock is released
++  # by the operating system even if setup is interrupted.
++  cd "$here/third_party" || exit 1
++  for candidate in python3 python "py -3"; do
++    if $candidate -I -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1; then
++      $candidate -I - "${target##*/}" "${final##*/}" <<'PY'
++import os, shutil, sys, time
++from pathlib import Path
++stage, dest = map(Path, sys.argv[1:])
++with open("." + dest.name + ".install.lock", "a+b") as lock:
++    if os.name == "nt":
++        import msvcrt
++        lock.seek(0)
++        msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
++    else:
++        import fcntl
++        fcntl.flock(lock, fcntl.LOCK_EX)
++    if dest.is_symlink() or getattr(dest, "is_junction", lambda: False)():
++        raise SystemExit("Refusing to replace a linked library folder: " + dest.name)
++    # A virus scanner can hold new files for a moment.
++    for attempt in range(10):
++        try:
++            if dest.exists():
++                shutil.rmtree(dest)
++            stage.rename(dest)
++            break
++        except PermissionError:
++            if attempt == 9:
++                raise
++            time.sleep(1)
++PY
++      exit $?
++    fi
++  done
++  echo "Python 3 is needed to install $final" >&2
++  exit 1
++)
++
+ # SHA-256 of a file: sha256sum on Linux, Git Bash and BusyBox, shasum on macOS, Python as the last resort.
+ # The hash runs inside the file's folder with the plain file name: Git Bash does not turn a path that holds an apostrophe
+ # ("D:/Sam's Games/...") into a Windows path for a program that is not a bash one, so BusyBox's sha256sum could not open it
+@@ -16,6 +74,13 @@
+   else (cd "$fs_dir" && python -I -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "$fs_name"); fi
+ }
+ 
++# Keeps a complete download for the next version. That it cannot be kept is no fault.
++fetch_keep() {
++  [ "${PS2_KEEP_DOWNLOADS:-}" = 1 ] && [ "$(fetch_sha256 "$fd_dir/$fd_out")" = "$fd_sha" ] || return 0
++  { mkdir -p "$here/../downloads" && cp "$fd_dir/$fd_out" "$here/../downloads/$fd_name.part-$$" &&
++    mv -f "$here/../downloads/$fd_name.part-$$" "$here/../downloads/$fd_name"; } 2> /dev/null || true
++}
++
+ # fetch_download <label> <folder> <file name to write there> <url> <expected sha256>
+ # Returns 0 when <folder>/<file name> exists afterwards, 1 (after a message that says what to do by hand) when not.
+ # curl runs inside <folder> with a plain file name: curl from Git for Windows reads its command line in the ANSI code page
+@@ -24,6 +89,14 @@
+   fd_label=$1; fd_dir=$2; fd_out=$3; fd_url=$4; fd_sha=$5
+   fd_name=${fd_url##*/}
+   fd_hand="$here/downloads/$fd_name"
++  # A launcher that keeps the sources of each version in a folder of its own asks for the downloads to stay beside them.
++  if [ "${PS2_KEEP_DOWNLOADS:-}" = 1 ] && [ ! -f "$fd_hand" ]; then
++    fd_kept="$here/../downloads/$fd_name"
++    if [ -f "$fd_kept" ] && [ "$(fetch_sha256 "$fd_kept")" = "$fd_sha" ] && cp "$fd_kept" "$fd_dir/$fd_out"; then
++      echo "$fd_label: already downloaded"
++      return 0
++    fi
++  fi
+   if [ -f "$fd_hand" ]; then
+     if [ "$(fetch_sha256 "$fd_hand")" = "$fd_sha" ] && cp "$fd_hand" "$fd_dir/$fd_out"; then
+       echo "$fd_label: using the file you saved by hand: $fd_hand"
+@@ -37,7 +110,7 @@
+     fd_flags="$fd_flags --retry-all-errors"
+   fi
+   # shellcheck disable=SC2086
+-  if (cd "$fd_dir" && curl -fL $fd_flags -o "$fd_out" "$fd_url"); then return 0; fi
++  if (cd "$fd_dir" && curl -fL $fd_flags -o "$fd_out" "$fd_url"); then fetch_keep; return 0; fi
+   rm -f "$fd_dir/$fd_out"
+   fd_show="$here/downloads"
+   if command -v cygpath > /dev/null; then fd_show=$(cygpath -w "$fd_show"); fi
+--- a/scripts/fetch_sdl2.sh
++++ b/scripts/fetch_sdl2.sh
+@@ -9,13 +9,12 @@
+ [ -n "$sha256" ] || [ "$version" != "$pinned" ] || sha256=f15cff5fca62ec9381a016ef1d42a95c638cd72d2f226ba5781c76fe43dbd1ac
+ [ -n "$sha256" ] || { echo "SDL2: no SHA-256 known for $version: pass it as the second argument" >&2; exit 1; }
+ here=$(cd "$(dirname "$0")/.." && pwd)
+-target="$here/third_party/sdl2"
+-mkdir -p "$target"
+ url="https://github.com/libsdl-org/SDL/releases/download/release-$version/SDL2-devel-$version-mingw.zip"
+ # curl from Git for Windows and tar.exe read their command line in the ANSI code page and cannot open a folder with letters
+ # outside it (Chinese on a Western Windows), so both run inside the folder with a plain file name. MinGit has no unzip.
+ # fetch_download retries, and uses a file saved by hand in downloads/ (scripts/fetch_lib.sh, docs/fetch-retry.md).
+ . "$here/scripts/fetch_lib.sh"
++fetch_begin sdl2
+ fetch_download SDL2 "$target" sdl2.zip "$url" "$sha256" || exit 1
+ got=$(fetch_sha256 "$target/sdl2.zip")
+ if [ "$got" != "$sha256" ]; then rm -f "$target/sdl2.zip"; echo "SDL2: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
+@@ -23,4 +22,5 @@
+ if command -v unzip > /dev/null; then unzip -o -q "$target/sdl2.zip" -d "$target"; else (cd "$target" && tar -xmf sdl2.zip); fi
+ cp -R "$target/SDL2-$version/x86_64-w64-mingw32/." "$target"
+ rm -rf "$target/SDL2-$version" "$target/sdl2.zip"
+-echo "SDL2 $version in $target"
++fetch_finish
++echo "SDL2 $version in $final"
+--- a/scripts/fetch_wgpu.sh
++++ b/scripts/fetch_wgpu.sh
+@@ -6,7 +6,6 @@
+ version=${1:-$pinned}
+ sha256=${2:-}
+ here=$(cd "$(dirname "$0")/.." && pwd)
+-target="$here/third_party/wgpu-native"
+ os=$(uname -s | sed "s/Darwin/macos/;s/Linux/linux/;s/MINGW.*/windows/;s/MSYS.*/windows/")
+ arch=$(uname -m | sed "s/arm64/aarch64/")
+ [ "$os" = windows ] && arch=$arch-gnu
+@@ -22,16 +21,17 @@
+   esac
+ fi
+ [ -n "$sha256" ] || { echo "wgpu-native: no SHA-256 known for $version: pass it as the second argument" >&2; exit 1; }
+-mkdir -p "$target"
+ url="https://github.com/gfx-rs/wgpu-native/releases/download/$version/wgpu-$os-$arch-release.zip"
+ # curl from Git for Windows and tar.exe read their command line in the ANSI code page and cannot open a folder with letters
+ # outside it (Chinese on a Western Windows), so both run inside the folder with a plain file name. MinGit has no unzip.
+ # fetch_download retries, and uses a file saved by hand in downloads/ (scripts/fetch_lib.sh, docs/fetch-retry.md).
+ . "$here/scripts/fetch_lib.sh"
++fetch_begin wgpu-native
+ fetch_download wgpu-native "$target" wgpu.zip "$url" "$sha256" || exit 1
+ got=$(fetch_sha256 "$target/wgpu.zip")
+ if [ "$got" != "$sha256" ]; then rm -f "$target/wgpu.zip"; echo "wgpu-native: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
+ # -m: some drives (exFAT, SD cards) cannot set a file's time, and tar then ends with an error. GNU's and BSD's tar both know it.
+ if command -v unzip > /dev/null; then unzip -o -q "$target/wgpu.zip" -d "$target"; else (cd "$target" && tar -xmf wgpu.zip); fi
+ rm "$target/wgpu.zip"
+-echo "wgpu-native $version in $target"
++fetch_finish
++echo "wgpu-native $version in $final"
+--- a/scripts/setup.sh
++++ b/scripts/setup.sh
+@@ -282,7 +282,21 @@
+   "$EMSDK/emsdk" activate "$EMSDK_VERSION"
+ fi
+ 
+-if [ ! -f "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ]; then
++if [ -n "${PS2_JOBS:-}" ]; then
++  case "$PS2_JOBS" in ''|*[!0-9]*|0*) echo "PS2_JOBS=$PS2_JOBS: expected a positive number" >&2; exit 2 ;; esac
++fi
++
++# The archive goes last: where it is still there, an older setup was closed while unpacking and the folder may hold half a library.
++for half in wgpu-native/wgpu.zip sdl2/sdl2.zip dxc/dxc.zip; do
++  if [ -e "$ROOT/third_party/$half" ]; then
++    echo "== replacing ${half%%/*}, which an earlier setup did not finish"
++    rm -rf "$ROOT/third_party/${half%%/*}"
++  fi
++done
++
++if [ ! -f "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ] || [ ! -s "$ROOT/third_party/wgpu-native/lib/libwgpu_native.a" ] ||
++   [ ! -f "$ROOT/third_party/wgpu-native/include/webgpu/webgpu.h" ] || [ ! -s "$ROOT/third_party/wgpu-native/include/webgpu/webgpu.h" ] ||
++   [ ! -f "$ROOT/third_party/wgpu-native/include/webgpu/wgpu.h" ] || [ ! -s "$ROOT/third_party/wgpu-native/include/webgpu/wgpu.h" ]; then
+   echo "== fetching wgpu-native for the native runner"
+   "$ROOT/scripts/fetch_wgpu.sh"
+ fi
+@@ -302,5 +316,5 @@
+ . "$ROOT/scripts/configure.sh"
+ check_configuration "$ROOT/build/tools" CMAKE_BUILD_TYPE
+ configure_folder "$ROOT/build/tools" CMAKE_BUILD_TYPE -DCMAKE_BUILD_TYPE=Release -DPS2_REQUIRE_SDL2=ON "${cxx_flags[@]}" || exit 1
+-ninja -C "$ROOT/build/tools" eerecomp vurecomp
++ninja -C "$ROOT/build/tools" ${PS2_JOBS:+-j$PS2_JOBS} eerecomp vurecomp
+ echo "== ready"

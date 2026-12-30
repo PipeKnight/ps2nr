@@ -50,7 +50,7 @@ def export(game, revision, archive, expected=None, new_game=False):
     archive.parent.mkdir(parents=True, exist_ok=True)
     overlay = f"profiles/{game}.diff"
     inputs = ["CMakeLists.txt", "LICENSE", "cmake", "host", "recomp", "runtime",
-              "scripts", "tests", "pcsx2-gs", "tools/ps2_disc_toolkit"]
+              "scripts", "tests", "tools/ps2_disc_toolkit"]
     # A game without a profile gets the engine as it is (docs/new-game.md). It has to be asked for, so that a misspelt name fails.
     found = bool(subprocess.check_output(["git", "-C", ROOT, "ls-tree", revision, "--", overlay]))
     if found == new_game:
@@ -89,6 +89,10 @@ def export(game, revision, archive, expected=None, new_game=False):
         # Stable across Git versions, time zones, Windows file modes and zlib releases.
         with zipfile.ZipFile(out, "w") as z:
             for name in sorted(p.relative_to(source).as_posix() for p in source.rglob("*") if p.is_file()):
+                if name.startswith(("pcsx2-gs/", "runtime/src/gs/pcsx2/", "tests/spu2_diff/")) or name in (
+                        "scripts/clean_licenses.ps1", "tests/spu2_diff.py",
+                        "cmake/pcsx2-gs.cmake", "cmake/pcsx2-gs-shaders.cmake"):
+                    raise ValueError(f"Unexpected third-party or maintenance input: {name}")
                 entry = zipfile.ZipInfo(f"ps2-native-recomp-{revision}/{name}")
                 entry.create_system = 3
                 entry.external_attr = (0o100755 if name.endswith(".sh") else 0o100644) << 16

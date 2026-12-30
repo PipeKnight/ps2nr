@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -452,6 +452,12 @@
+@@ -455,6 +455,12 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -13,7 +13,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -558,6 +564,15 @@
+@@ -561,6 +567,15 @@
      if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
          target_compile_options(ps2vuroundtest PRIVATE -msse4.1)
      endif()
@@ -29,7 +29,7 @@
      # the PS2's float arithmetic: a slow reference model against the recorded hardware results, and ps2/fpu.hpp against the model,
      # no game needed: ninja ps2floatfuzz. tests/float_fuzz.py adds both interpreters and the generated code
      add_executable(ps2floatfuzz EXCLUDE_FROM_ALL tests/float_fuzz.cpp)
-@@ -573,6 +588,9 @@
+@@ -576,6 +591,9 @@
      # no game needed: ninja ps2drawsetuptest
      add_executable(ps2drawsetuptest EXCLUDE_FROM_ALL tests/draw_setup.cpp)
      target_include_directories(ps2drawsetuptest PRIVATE runtime/include runtime/src)
@@ -39,7 +39,7 @@
      # triangle strips set up in one go (gpu::draw_strip) against one gpu::draw per triangle: records, batches, lists and GS state bit for
      # bit; gpu.cpp is compiled into the test, so no graphics chip and no game needed: ninja ps2drawstriptest
      if(EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
-@@ -1074,6 +1092,8 @@
+@@ -1077,6 +1095,8 @@
      if(WIN32)
          target_link_libraries(ps2vifdefertest PRIVATE synchronization)
      endif()
@@ -48,7 +48,7 @@
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1202,6 +1222,7 @@
+@@ -1205,6 +1225,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -74,16 +74,16 @@
      {"right_right", ""},
 @@ -52,6 +52,7 @@
  };
-
+ 
  constexpr int kScancodes = SDL_NUM_SCANCODES;
 +constexpr const char *kLayoutMark = "# layout: driving keys (this line tells the program that the keys above are not the old ones)";
-
+ 
  std::string squash(const std::string &text) {
      std::string out;
 @@ -372,7 +373,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
-
+ 
 -Config defaults() {
 +// the layout of the versions before the driving layout
 +Config old_defaults() {
@@ -101,13 +101,10 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
-@@ -416,6 +418,29 @@
-     set_pad_btn(DpadDown, SDL_CONTROLLER_BUTTON_DPAD_DOWN);
-     set_pad_btn(DpadLeft, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
-     set_pad_btn(DpadRight, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
-+    return c;
-+}
-+
+@@ -419,6 +421,29 @@
+     return c;
+ }
+ 
 +// The driving layout: the arrow keys and W A S D drive in a race and move through the menus. The game also takes the throttle and the brake
 +// from the right stick, which does nothing in its menus, and it steers with the D-pad. So one key can work both. Esc is Start (pause); not
 +// Triangle (back in the menus) as well, because this game does not pause when both come together.
@@ -128,9 +125,12 @@
 +    set(L3, {SDL_SCANCODE_X}), set(R3, {SDL_SCANCODE_V});
 +    set(Start, {SDL_SCANCODE_ESCAPE, SDL_SCANCODE_P});
 +    set(Select, {SDL_SCANCODE_R, SDL_SCANCODE_TAB});
-     return c;
- }
-
++    return c;
++}
++
+ std::string input_name(int input) {
+     switch (input) {
+     case kMouseLeft: return "Left Mouse";
 @@ -737,6 +762,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
@@ -138,9 +138,9 @@
 +    t += "\n" + std::string(kLayoutMark) + "\n";
      return t;
  }
-
+ 
 @@ -773,9 +799,9 @@
-
+ 
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
 -        "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
@@ -151,7 +151,7 @@
 +        "L1 (gear down)", "R1 (gear up)", "L2 (look back)", "R2 (handbrake)", "L3", "R3", "Start (pause)", "Select", "Mirror to right stick", "L3 + R3"};
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
-
+ 
 @@ -815,8 +841,15 @@
      }
      // what moves to the other button: the keys this line had (without the one it takes)
@@ -173,7 +173,7 @@
 @@ -838,6 +871,26 @@
      return true;
  }
-
+ 
 +bool renew_defaults(std::string &text, Config &base) {
 +    base = defaults();
 +    if (text.find(kLayoutMark) != std::string::npos) return false;
@@ -422,23 +422,25 @@
 +++ b/host/pad_test.cpp
 @@ -10,6 +10,7 @@
  // It prints every check and ends with "pad test: N checks, M failed"; the exit code is 1 when one failed.
-
+ 
  #define SDL_MAIN_HANDLED
 +#include "keymap.hpp"
  #include "iop/sio2.hpp"
  #include "keymap.hpp"
  #include "quickmenu.hpp"
-@@ -20,6 +21,8 @@
+@@ -20,6 +21,10 @@
  #include <SDL.h>
  #include "ps2/os.hpp"
  #include "wheel.hpp"
 +#include "start_hint.hpp"
 +#include "pad_ports.hpp"
-
++#include "../runtime/src/gs/gpu/rest_programs.hpp"
++#include <chrono>
+ 
  #include <algorithm>
  #include <cmath>
-@@ -38,9 +41,12 @@
-
+@@ -38,9 +43,12 @@
+ 
  // One pass of the window's input code, then the frame boundary the emulation would reach: the host's pad state only goes on to the
  // console's ports when the emulation takes it over once per frame (latch_pads in runtime/src/system.cpp, since 2026-10-25).
 +std::uint64_t g_test_frames = 0;
@@ -448,21 +450,21 @@
      ps2::latch_pads_now();
 +    ++g_test_frames;
  }
-
+ 
  void check(bool ok, const char *format, ...) {
-@@ -101,7 +107,7 @@
+@@ -101,7 +109,7 @@
      v.low = low;
      v.high = high;
      ++v.rumbles;
 -    return 0;
 +    return virtual_rumble_success();
  }
-
+ 
  void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
-@@ -276,6 +282,371 @@
+@@ -276,6 +284,432 @@
      return g_failed ? 1 : 0;
  }
-
+ 
 +SDL_Joystick *plug_unknown(int axes, int buttons, int hats, std::initializer_list<int> triggers, SDL_JoystickType type);
 +void unplug_unknown(SDL_Joystick *j);
 +
@@ -767,6 +769,67 @@
 +    check(shown(1000, false, 0, 0).first == 0, "PS2_START_HINT=0 leaves it out");
 +}
 +
++// the graphics programs of the other resolutions, built beside the game (without a graphics card here)
++void test_rest_programs() {
++    using ps2::gs::gpu::RestPrograms;
++    const auto until = [](const std::function<bool()> &is) {
++        for (int i = 0; i < 2000 && !is(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
++        return is();
++    };
++    // `step`: how many programs the thread may still finish; a build has three
++    auto &step = *new std::atomic<int>(0);
++    auto &begun = *new std::atomic<int>(0);
++    auto &kept = *new std::vector<std::pair<unsigned, bool>>;
++    auto &count = *new std::atomic<int>(0);
++    const auto build = [&](unsigned scale, const std::atomic<bool> &stop) {
++        begun.store(static_cast<int>(scale));
++        for (int i = 0; i < 3; ++i) {
++            if (stop.load()) return false;
++            while (step.load() <= 0 && !stop.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
++            if (stop.load()) return false;
++            --step;
++        }
++        return scale != 4;  // 4x cannot be built here
++    };
++    const auto keep = [&](unsigned scale, bool built) { kept.push_back({scale, built}), ++count; };
++    RestPrograms &idle = *new RestPrograms;
++    check(!idle.start(build, keep) && idle.hold(2), "nothing planned: no thread, and a switch does not wait");
++    idle.release(2);
++    RestPrograms &rest = *new RestPrograms;
++    rest.plan({1, 3, 4});
++    check(rest.hold(2), "before the first picture a switch does not wait either");
++    rest.release(2);
++    check(rest.start(build, keep) && !rest.start(build, keep), "one thread, once");
++    check(until([&] { return begun.load() == 1; }) && !count.load(), "it begins with the first planned one");
++    check(!rest.hold(3), "a switch to another one while it builds");
++    rest.wait();
++    check(!count.load(), "leaves the unfinished one");
++    std::this_thread::sleep_for(std::chrono::milliseconds(20));
++    begun.store(0);
++    rest.release(3);
++    check(until([&] { return begun.load() == 1; }), "and it is built again after the switch");
++    check(!rest.hold(1), "a switch to the one that is being built");
++    step.store(3);
++    rest.wait();
++    check(count.load() == 1 && kept[0] == std::pair<unsigned, bool>{1, true}, "waits until it is complete");
++    begun.store(0);
++    std::this_thread::sleep_for(std::chrono::milliseconds(20));
++    check(!begun.load(), "nothing new is begun during the switch");
++    rest.release(1);
++    step.store(6);
++    check(until([&] { return count.load() == 2; }) && kept[1] == std::pair<unsigned, bool>{4, false}, "then the rest, without 3x, which the player chose; one that fails is not tried again");
++    check(rest.hold(3), "at the end a switch never waits");
++    rest.release(3);
++    rest.finish();
++    RestPrograms closing;
++    begun.store(0);
++    step.store(0);
++    closing.plan({2, 4});
++    check(closing.start(build, keep) && until([&] { return begun.load() == 2; }), "closing during compilation");
++    closing.finish();
++    check(count.load() == 2, "no programs installed after cancellation");
++}
++
 +// the driving layout, and that it replaces the old default keys only where nobody has changed them
 +void test_key_layout() {
 +    using namespace keymap;
@@ -831,10 +894,10 @@
  int main() {
      std::setvbuf(stdout, nullptr, _IONBF, 0);
      SDL_SetMainReady();
-@@ -299,6 +670,34 @@
+@@ -299,6 +733,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
-
+ 
 +    set_up_pad(0);
 +    tt_test_keys[SDL_SCANCODE_LCTRL] = tt_test_keys[SDL_SCANCODE_A] = 1;
 +    pump();
@@ -866,7 +929,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -455,8 +854,10 @@
+@@ -455,8 +917,10 @@
          check(buttons(poll_state(0)) == (1u << 14), "plugged in again while running: A -> cross works");
          unplug(0);
          pump();
@@ -878,7 +941,7 @@
          plug(0);
          pump();
          axis(0, SDL_CONTROLLER_AXIS_LEFTX, -32768);
-@@ -513,7 +914,7 @@
+@@ -513,7 +977,7 @@
              return bits;
          };
          const auto key = [](SDL_Scancode k, bool down) {  // SDL has no virtual keyboard: its table of held keys is written
@@ -887,10 +950,10 @@
              pump();
          };
          const auto keys_page = [&](int down) {  // Guide, up over Quit to Change keys, and `down` lines into the page
-@@ -522,11 +923,11 @@
+@@ -522,11 +986,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
-
+ 
 -        key(SDL_SCANCODE_SPACE, true);
 +        key(SDL_SCANCODE_RETURN, true);
          button(0, kB, true);
@@ -899,11 +962,11 @@
          button(0, kB, false);
 -        key(SDL_SCANCODE_SPACE, false);
 +        key(SDL_SCANCODE_RETURN, false);
-
+ 
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -543,15 +944,15 @@
-
+@@ -543,15 +1007,15 @@
+ 
          keys_page(0);
          press({kRight, kGuide});
 -        key(SDL_SCANCODE_SPACE, true);
@@ -919,11 +982,11 @@
          check(buttons(poll_state(0)) == cross, "one step on is the first mode again: there are two");
 -        key(SDL_SCANCODE_SPACE, false);
 +        key(SDL_SCANCODE_RETURN, false);
-
+ 
          // two controllers of the same model
          unplug(0);
-@@ -704,6 +1105,17 @@
-
+@@ -704,6 +1168,18 @@
+ 
      unplug(0);
      pump();
 +    ps2::os::set_env("PS2_MULTITAP", "0");
@@ -937,6 +1000,7 @@
 +    test_ports();
 +    test_key_layout();
 +    test_start_hint();
++    test_rest_programs();
      std::printf("pad test: %d checks, %d failed\n", g_checks, g_failed);
      SDL_Quit();
      return g_failed ? 1 : 0;
@@ -959,7 +1023,7 @@
      const std::int64_t hi = std::min(nom + kSeek, head - 2 * kHop);
      if (hi < lo || cont_ + kHop > head) return false;
  
-@@ -301,6 +302,22 @@
+@@ -302,6 +303,22 @@
      frame_gap_.store(longest, std::memory_order_relaxed);
  }
  
@@ -982,7 +1046,7 @@
  // ---- device thread
  
  double SoundPipe::choose_tempo(double now, double waiting_ms) {
-@@ -313,6 +330,12 @@
+@@ -314,6 +331,12 @@
      // Allow the observed frame interval plus 2 ms of jitter. A steady 40 FPS
      // producer is on time at 25 ms. Never wait beyond two PAL frames.
      const double overdue = std::clamp(gap + 0.002, 0.022, 0.040);
@@ -995,7 +1059,7 @@
      const bool overdue_push = last >= 0.0 && now - last > overdue && waiting_ms < config_.pace_ms;
      // At low speed, allow three PAL fields at the measured rate. A full
      // queue can also block the producer and needs no extra reserve.
-@@ -346,13 +369,27 @@
+@@ -353,13 +376,27 @@
          }
      }
      if (flush_.exchange(false, std::memory_order_relaxed)) {
@@ -1024,7 +1088,7 @@
          // Preserve the queue, playback position and genuine starvation counters.
          // Leave the device and UI tones running and keep the heard tap in time.
          std::fill_n(out, frames * 2, std::int16_t{0});
-@@ -448,7 +485,7 @@
+@@ -455,7 +492,7 @@
      if (made > 0) stats_.slowest = std::min(stats_.slowest, tempo);
      stats_.first = first_;
      stats_.last = now;
@@ -1075,7 +1139,7 @@
  
      // ---- device thread. Fills `frames` frames. `overlay` (may be null) is applied to the whole block, before the taps see it.
      void render(std::int16_t *out, std::size_t frames, double now, void (*overlay)(std::int16_t *, std::size_t) = nullptr);
-@@ -161,6 +173,7 @@
+@@ -171,6 +183,7 @@
  
      // device thread only
      double level_ms_ = -1.0, last_render_ = -1.0;
@@ -1186,15 +1250,15 @@
 @@ -2,7 +2,9 @@
  #include "big_stack_thread.hpp"
  #include "stick_map.hpp"
-
+ 
 +#include "ps2/wide.hpp"
  #include "ps2/system.hpp"
 +#include "ps2/vu_live.hpp"
-
+ 
  #ifdef _WIN32
  #define NOMINMAX
 @@ -69,6 +71,7 @@
-
+ 
  #include <algorithm>
  #include <atomic>
 +#include <mutex>
@@ -1203,7 +1267,7 @@
  #include <filesystem>
 @@ -81,10 +84,13 @@
  #include <vector>
-
+ 
  #include "keymap.hpp"
 +#include "pad_guess.hpp"
 +#include "pad_ports.hpp"
@@ -1215,11 +1279,10 @@
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
  #include "ps2/hitch.hpp"
-@@ -102,6 +108,15 @@
- #include "../runtime/src/gs/gpu/gpu.hpp"
+@@ -103,6 +109,15 @@
  #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
  #endif
-+
+ 
 +int virtual_rumble_success() {
 +    // sdl2-compat through 2.32.76 forwards the SDL2 int to SDL3 as a bool.
 +    // Returning 0 there leaves SDL3's cached motor state at zero, so it
@@ -1228,9 +1291,10 @@
 +    SDL_GetVersion(&v);
 +    return v.major == 2 && v.minor == 32 && v.patch >= 50 && v.patch <= 76 ? 1 : 0;
 +}
-
++
  namespace {
-
+ 
+ enum Button : std::uint16_t {
 @@ -207,6 +222,7 @@
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
@@ -1258,7 +1322,7 @@
 @@ -483,24 +501,33 @@
      bind_port1_controller(next, true);
  }
-
+ 
 -// a new controller takes the first free port, the second one plugs in player 2; with a multitap there are four
 +std::string g_pad_note;  // for the screen, shown by show_notice() as soon as there is a picture
 +
@@ -1299,13 +1363,12 @@
 +    if (port > 0 && !g_pads[0]) g_pad_note = "This controller is player " + player + ". Change: F1, Change keys, Controllers";
 +    else if (back) g_pad_note = "Player " + player + "'s controller is back";
  }
-
+ 
  void close_pad(SDL_JoystickID id) {
 @@ -510,7 +537,87 @@
          std::fprintf(stderr, "[pad] %s unplugged from port %d\n", or_unknown(SDL_GameControllerName(pad)), port + 1);
          SDL_GameControllerClose(pad);
          pad = nullptr;
--    }
 +        g_pad_note = "Player " + std::to_string(port + 1) + "'s controller is gone" + (port ? "" : ". The keyboard works too");
 +        if (port == 0 && pad_ports::in_use) pad_ports::empty = true, pad_ports::empty_until = pad_ports::frames() + pad_ports::kEmptyFrames;
 +    }
@@ -1357,7 +1420,7 @@
 +            if (i != device && SDL_IsGameController(i) && std::none_of(pad_guess::waiting.begin(), pad_guess::waiting.end(), waits)) open_pad(i);
 +        }
 +        return;
-+    }
+     }
 +    if (on && pad_guess::offer(device)) {
 +        SDL_Joystick *j = pad_guess::waiting.back().handle;
 +        std::fprintf(stderr, "[pad] SDL knows no button layout for %s (%04x:%04x, %d axes, %d buttons, %d hats); it joins with its first button\n", name.c_str(),
@@ -1388,7 +1451,7 @@
 +        }
 +    g_pad_note = name + " is not used: every port has a controller";
  }
-
+ 
  // --- PS2_PAD_SCRIPT: virtual controllers, to test without hardware ---
 @@ -518,6 +625,8 @@
  // PS2_PAD_SCRIPT=<file> plugs in virtual game controllers (SDL's virtual joysticks, which go through the same game controller
@@ -1406,7 +1469,7 @@
 -    return 0;
 +    return virtual_rumble_success();
  }
-
+ 
  Sint16 raw_axis(int control, int value) {
 @@ -586,7 +695,10 @@
          step.pad = pad;
@@ -1423,7 +1486,7 @@
 @@ -609,7 +721,7 @@
      std::fprintf(stderr, "[pad] playing %zu steps from %s on virtual controllers\n", g_script.size(), path.c_str());
  }
-
+ 
 -void plug_virtual(int n, bool on) {
 +void plug_virtual(int n, bool on, bool unknown = false) {
      VirtualPad &v = g_virtual[n];
@@ -1538,7 +1601,7 @@
          g_key_note = g_controllers.empty() ? "No controllers detected." : ("Controller: " + g_keys.controller_port1_name);
 @@ -1942,6 +2086,12 @@
  }
-
+ 
  void show_notice() {
 +    if (!g_pad_note.empty() && g_window && !g_menu.is_open()) {
 +        g_note_text = std::move(g_pad_note);
@@ -1557,12 +1620,10 @@
          if (g_beep_on && n.kind > 0 && n.kind < 5) g_beep_request = n.kind;
          refresh_title();
      } else if (!g_notice_text.empty() && static_cast<Sint32>(SDL_GetTicks() - g_notice_until) >= 0) {
-@@ -1977,6 +2126,40 @@
-         g_note_text = std::move(g_slow_text);
-         g_slow_text.clear();
+@@ -1979,6 +2128,40 @@
          g_note_until = SDL_GetTicks() + 10000;
-+        menu_paint(false);
-+    }
+         menu_paint(false);
+     }
 +#ifdef PS2_GPU
 +    // No usable graphics card: say so for 12 s in all. Another note may stand in between; then this one comes back.
 +    // Its last moment counts too, although the note is already cleared above: otherwise some time is always left and it never goes.
@@ -1595,13 +1656,15 @@
 +        std::fprintf(stderr, "[window] the player is told: %s\n", start_hint::kText);
 +        g_note_text = start_hint::kText;
 +        g_note_until = SDL_GetTicks() + start_hint::kMilliseconds;
-         menu_paint(false);
-     }
++        menu_paint(false);
++    }
  }
-@@ -2004,7 +2187,36 @@
+ 
+ // PS2_HITCH_LOG=<ms>: SDL_PollEvent also pumps the system's messages and looks for controllers; say when it, or the handling of
+@@ -2008,7 +2191,36 @@
      }
  };
-
+ 
 +// A window that still has the size it was opened with takes the shape of the picture when the game's own option changes it: the same
 +// height, wider or narrower around the same middle, as far as the screen allows. A size chosen by the player stays.
 +int g_own_width = 0, g_own_height = 0;  // the size this program gave the window; 0: chosen by the player
@@ -1635,7 +1698,7 @@
      window_stage("window thread: starting a pass of poll()");
      if (!g_script.empty()) play_pad_script();
      ps2::quick_watchdog();
-@@ -2025,6 +2237,8 @@
+@@ -2039,6 +2251,8 @@
              sound_device_event(e.adevice);
              continue;
          }
@@ -1644,7 +1707,7 @@
          if (wheel::event(e, g_window)) continue;
          if (menu_event(e)) continue;
          if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
-@@ -2038,6 +2252,8 @@
+@@ -2052,6 +2266,8 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
@@ -1653,7 +1716,7 @@
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2046,6 +2262,8 @@
+@@ -2060,6 +2276,8 @@
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
              menu_paint();  // the panel for the new size
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
@@ -1662,7 +1725,7 @@
              if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                  g_focus_gained_ticks = SDL_GetTicks();
                  reload_keys_if_changed();
-@@ -2070,9 +2288,7 @@
+@@ -2084,9 +2302,7 @@
              match_port1_controller();
              if (g_menu.is_open() && g_menu.on_keys_page()) menu_paint();
          }
@@ -1673,9 +1736,9 @@
      }
      if (g_menu.is_open() && g_menu.capturing()) {
          bool timed_out = false;
-@@ -2100,17 +2316,25 @@
+@@ -2114,17 +2330,25 @@
  }
-
+ 
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
 -    static bool tex_wide = false;
 -    if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
@@ -1707,7 +1770,7 @@
      SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
      SDL_RenderClear(g_renderer);
      SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
-@@ -2223,7 +2447,23 @@
+@@ -2237,7 +2461,23 @@
          SDL_PauseAudioDevice(g_audio, 0);
      }
      if (no_limit()) return;
@@ -1732,7 +1795,7 @@
      if (g_audio && !audio_paced() && !stuck) {
          g_pipe->frame(audio_seconds());
          const double started = audio_seconds();
-@@ -2240,27 +2480,24 @@
+@@ -2254,27 +2494,24 @@
          }
          // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
          const double hold = audio_seconds();
@@ -1766,11 +1829,12 @@
          return;
      }
      const std::uint64_t frequency = SDL_GetPerformanceFrequency();
-@@ -2386,8 +2623,24 @@
+@@ -2400,8 +2637,24 @@
                           target_hz, size.c_str(), tenths / 10, tenths % 10);
          }
      }
-+    const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
+-    mixed = false;
+     const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
 +    // A second that was too slow says so in the log. Many waits: the program and the card waited for each other over values that the game reads
 +    // back. Few waits and little load on the processor: the card is at its limit. (The card's load in the title is only an estimate.)
 +#ifdef PS2_GPU
@@ -1787,12 +1851,11 @@
 +    waits_start = waits;
 +    wait_us_start = wait_us;
 +#endif
-     mixed = false;
--    const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
++    mixed = false;
      char title[192];
      const double queued = queued_ms();
      char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
-@@ -2643,6 +2896,8 @@
+@@ -2665,6 +2918,8 @@
  // The sound device asks for its next block (its own thread): the pipe hands over the game's sound, stretched when the game is slow,
  // and the tone for F5, F8 and F9 is mixed on top, and the player's volume comes last.
  // Only the device thread writes these counters. Read them after closing SDL.
@@ -1801,7 +1864,7 @@
  static std::uint64_t shutdown_frames = 0;
  static bool shutdown_fade = false;
  void audio_callback(void *, Uint8 *stream, int length) {
-@@ -2652,6 +2907,7 @@
+@@ -2674,6 +2929,7 @@
          ps2::crash::enter_thread(ps2::crash::Thread::Sound);
      }
      ps2::crash::test_poll(ps2::crash::Thread::Sound);
@@ -1809,7 +1872,7 @@
      // A final card write or graphics teardown can outlive the last sample.
      // Drain queued audio first, then use the existing click-free fade. Never
      // enter this path for a slow or stalled race that can still produce sound.
-@@ -2706,6 +2962,11 @@
+@@ -2728,6 +2984,11 @@
          std::fprintf(stderr, "[audio] the device got %.2f s of sound in %.2f s; the queue ran dry %llu times (about %.2f s of silence in between), %llu samples dropped\n",
                       static_cast<double>(s.pushed) / 48000.0, wall, static_cast<unsigned long long>(s.dry), static_cast<double>(s.silence) / 48000.0,
                       static_cast<unsigned long long>(s.dropped));
@@ -1821,7 +1884,47 @@
          if (g_pipe->stretch())
              std::fprintf(stderr, "[audio] stretching: %.2f s of game sound played as %.2f s, %.2f s of that stretched (slowest tempo x%.2f; %.2f s at the limit of x%.1f, where it runs dry like without stretching)\n",
                           s.consumed / 48000.0, static_cast<double>(s.played) / 48000.0, static_cast<double>(s.stretched) / 48000.0, 1.0 / s.slowest,
-@@ -2819,6 +3080,10 @@
+@@ -2750,17 +3011,29 @@
+ // (exit code CFFFFFFF, no crash line in the log). So the work runs on a helper thread (with the emulation's big stack)
+ // while this thread lets SDL take the window's messages. SDL_PumpEvents only queues the events: a close request waits in the queue for
+ // run_window, which handles it as usual.
+-void while_window_answers(const std::function<void()> &work) {
++void graphics_wait(const std::function<void()> &work, const char *message) {
+     std::atomic<bool> finished{false};
+     ps2::host::BigStackThread helper([&] {
+         work();
+         finished.store(true);
+     });
++    const auto start = SDL_GetTicks();
++    const std::string title = SDL_GetWindowTitle(g_window);
++    bool shown = false;
+     while (!finished.load()) {
++        if (message && !shown && SDL_GetTicks() - start > 400) {
++            SDL_SetWindowTitle(g_window, (std::string(message) + "   |   " + title).c_str());
++            shown = true;
++        }
+         SDL_PumpEvents();
+         std::this_thread::sleep_for(std::chrono::milliseconds(20));
+     }
+     helper.join();
++    if (shown) SDL_SetWindowTitle(g_window, title.c_str());
++}
++
++void while_window_answers(const std::function<void()> &work) {
++    graphics_wait(work, nullptr);
+ }
+ 
+ bool open_window(bool fullscreen) {
+@@ -2818,8 +3091,6 @@
+         ps2::os::set_env("PS2_PACE", g_keys.pace);
+         ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
+     }
+-    // Headless preparation has no menu. Only a window needs the other scales ready.
+-    if (ps2::os::env("PS2_PREWARM_STANDARD").empty()) ps2::os::set_env("PS2_PREWARM_STANDARD", "1");
+     const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
+     g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
+     g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
+@@ -2841,6 +3112,10 @@
      // Window dimensions and the guest's aspect ratio are independent.
      int width = ps2::g_options.widescreen ? 1280 : 960, height = 720;
      const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
@@ -1832,7 +1935,7 @@
      if (!requested.empty()) {
          int w = 0, h = 0;
          char tail = 0;
-@@ -2834,6 +3099,7 @@
+@@ -2856,6 +3131,7 @@
      if (g_window) {
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
@@ -1840,7 +1943,7 @@
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
                       fullscreen ? "desktop fullscreen" : "windowed");
      }
-@@ -2900,10 +3166,26 @@
+@@ -2922,10 +3198,26 @@
      }
      // Also without a device: one can come later (plugged in, chosen in the menu). Until then the pipe drops what it cannot hold.
      if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
@@ -1867,10 +1970,10 @@
      SDL_ShowCursor(SDL_DISABLE);  // no pointer over the game (the title bar and the window's edge still show it)
      g_notice_text = kStartNotice;
      std::fprintf(stderr, "[menu] the quick menu: F1%s on the keyboard, hold Select then press Start (or Guide) on a controller\n",
-@@ -3014,6 +3296,17 @@
+@@ -3036,6 +3328,17 @@
  }  // namespace
  #endif
-
+ 
 +// The threaded loop calls _Exit instead of returning to main. Finish
 +// bounded QA/setup compilations on both paths after stopping the audio.
 +static int finish_window_run(int result) {
@@ -1885,7 +1988,26 @@
  int run_window(const std::function<int()> &emulate) {
  #ifdef _WIN32
      // The graphics start compiles the shaders: about 4 s with DXC on the test laptop (7 s without an answer from the window), 37 s with FXC
-@@ -3050,7 +3343,7 @@
+@@ -3043,8 +3346,8 @@
+     // (while_window_answers). The live resolution switch, the same kind of work, gets the same through while_busy (system.hpp). wgpu's
+     // device, queue and pipelines may be made on any thread; the surface is made and set up below (attach_gpu), on this thread as before.
+     // Only on Windows: the other systems keep their path as it was.
+-    while_window_answers([] { ps2::init_graphics(); });
+-    ps2::g_options.while_busy = while_window_answers;
++    graphics_wait([] { ps2::init_graphics(); }, "Preparing the graphics card");
++    ps2::g_options.while_busy = [](const std::function<void()> &work) { graphics_wait(work, "Preparing the new resolution"); };
+ #else
+     ps2::init_graphics();
+ #endif
+@@ -3077,12 +3380,15 @@
+         // Windows marks the window "not responding" and ends the program when it is clicked (ee_live.cpp, while_pumping).
+         ps2::g_options.keep_alive = [] { poll(); };
+         const int result = emulate();
++#ifdef PS2_GPU
++        ps2::gs::gpu::finish_preparation();
++#endif
+         ps2::gs::close_backend();  // before its window and the libraries under it go, as in the branch with threads below
+         finish_audio();
  #ifdef __APPLE__
          destroy_metal_view();
  #endif
@@ -1894,7 +2016,17 @@
      }
      ps2::g_options.on_vblank = [] {
          ra::tick();
-@@ -3131,6 +3424,7 @@
+@@ -3154,6 +3460,9 @@
+         if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
+     }
+     emulation.join();
++#ifdef PS2_GPU
++    ps2::gs::gpu::finish_preparation();
++#endif
+     ps2::gs::close_backend();
+     ps2::flush_memory_card();
+     finish_audio();
+@@ -3163,6 +3472,7 @@
      wheel_force::stop();
      wheel::close();
      if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
@@ -1904,11 +2036,10 @@
      std::_Exit(result);
 --- a/host/window.hpp
 +++ b/host/window.hpp
-@@ -1,6 +1,14 @@
- #pragma once
+@@ -2,6 +2,14 @@
  
  #include <functional>
-+
+ 
 +#ifdef TT_PAD_TEST
 +#include <SDL_scancode.h>
 +inline unsigned char tt_test_keys[SDL_NUM_SCANCODES]{};
@@ -1916,9 +2047,10 @@
 +
 +// Result for SDL_VirtualJoystickDesc::Rumble callbacks only.
 +int virtual_rumble_success();
- 
++
  bool open_window(bool fullscreen);
  int run_window(const std::function<int()> &emulate);
+ // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/recomp/vurecomp.cpp
 +++ b/recomp/vurecomp.cpp
 @@ -85,7 +85,12 @@
@@ -1993,7 +2125,7 @@
  #include <cmath>
  #include <cstdint>
  #include <cstring>
-@@ -30,7 +33,23 @@
+@@ -30,8 +33,24 @@
      return (s > 0.0f ? err >= 0.0f : err <= 0.0f) ? s : step_in(s);
  }
  
@@ -2010,13 +2142,14 @@
 +}
 +
  inline float sub_cut(float a, float b) { return add_cut(a, -b); }
-+
+ 
 +// The sum of a MADD or MSUB: the console's adder itself (vsumd in ps2/vu_ops.hpp, the same for four numbers).
 +inline float add_exact(float a, float b) { return std::bit_cast<float>(fp::add(std::bit_cast<std::uint32_t>(a), std::bit_cast<std::uint32_t>(b))); }
 +inline float sub_exact(float a, float b) { return add_exact(a, -b); }
- 
++
  inline float mul_cut(float a, float b) {
      const double d = static_cast<double>(a) * static_cast<double>(b);
+     const float p = static_cast<float>(d);
 --- a/runtime/include/ps2/vu_ops.hpp
 +++ b/runtime/include/ps2/vu_ops.hpp
 @@ -1860,6 +1860,19 @@
@@ -2329,7 +2462,7 @@
 +        first = 0;
 +    }
  } g_held;
-
+ 
  bool hold_here() { return !gs::queue::vu_active() || gs::queue::role() == gs::queue::Role::Vu; }
 @@ -374,15 +404,16 @@
  void release(bool only_one) {
@@ -2349,7 +2482,7 @@
 +    h.first += done * 16;
 +    if (h.empty() || (h.first >= (8u << 20) && h.first * 2 >= h.data.size())) h.compact();
  }
-
+ 
  }
 @@ -515,7 +546,7 @@
              release(false);
@@ -2380,7 +2513,7 @@
 +        h.flowing = !h.empty();
      }
  }
-
+ 
 --- /dev/null
 +++ b/runtime/src/gs/gpu/decode_index.hpp
 @@ -0,0 +1,46 @@
@@ -2449,7 +2582,27 @@
  #include "ps2/os.hpp"
  #include "ps2/system.hpp"
  #include "ps2/video.hpp"
-@@ -71,7 +75,7 @@
+@@ -44,6 +48,19 @@
+ 
+ #include "texel_bounds.hpp"
+ #include "trusted.hpp"
++#include "rest_programs.hpp"
++#if defined(__APPLE__)
++#include <pthread.h>
++#elif defined(__linux__)
++#include <sys/resource.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++#elif defined(_WIN32)
++extern "C" {
++void *__stdcall GetCurrentThread(void);
++int __stdcall SetThreadPriority(void *, int);
++}
++#endif
+ #include "xxh3.hpp"
+ #include "hwcache.hpp"
+ #include "hwstat.hpp"
+@@ -71,7 +88,7 @@
  static_assert(kPrimWords == tiles::kPrimWords, "the tile lists (tiles.cpp) read the shape records");
  // word 1 of a shape: its kind (0 triangle, 1 sprite, 2 line, 3 point) in the low byte, kUpscaledSource when its texture is an
  // upscaled picture the GS drew, and kSelfTex when a nearest triangle reads strictly its own framebuffer pixel (gs.wgsl reads all three)
@@ -2458,7 +2611,7 @@
  static_assert(kKindMask == tiles::kKindMask, "the tile lists (tiles.cpp) read the shape records");
  constexpr std::uint32_t kSetupWords = 40;  // 25 fields, then the texture, frame and depth formats as the shader needs them (fmt_words)
  constexpr std::uint32_t kMipWords = 8;     // the mipmap words of a setup, in a table beside the setups (Batch::mips, make_mip)
-@@ -93,6 +97,7 @@
+@@ -93,6 +110,7 @@
  WGPUAdapter g_adapter = nullptr;
  #ifdef _WIN32
  bool g_prime_startup_uploads = false;
@@ -2466,10 +2619,10 @@
  #endif
  WGPUSurface g_surface = nullptr;
  WGPUTextureFormat g_surface_format = WGPUTextureFormat_Undefined;
-@@ -139,7 +144,15 @@
-
+@@ -139,7 +157,15 @@
+ 
  std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1u) * g_field_words; }
-
+ 
 +// Browser WebGPU reports nanoseconds. Native backends can return raw
 +// ticks (e.g. 19.2 MHz on Intel DX12). Convert only the elapsed ticks.
 +double g_ns_per_tick = 1.0;
@@ -2482,7 +2635,7 @@
  std::uint32_t g_vendor_id = 0;  // PCI vendor id of the chosen adapter (0x8086 Intel), 0 when unknown
  WGPUQuerySet g_queries = nullptr;
  WGPUBuffer g_query_resolve = nullptr, g_query_read = nullptr;
-@@ -173,6 +186,7 @@
+@@ -173,6 +199,7 @@
  WGPUComputePipeline g_pipelines[kPipelines] = {};
  // ScaleSet installs the plain, mip and strip pipelines together.
  WGPUComputePipeline g_raster_mip = nullptr;
@@ -2490,13 +2643,13 @@
  // The draw program for batches whose tile lists are kept per strip (PS2_GPU_STRIPS, STRIPS in gs.wgsl), plain and with mipmap levels (built with
  // g_raster_mip); nullptr without strips.
  WGPUComputePipeline g_raster_strips = nullptr, g_raster_strips_mip = nullptr;
-@@ -182,11 +196,15 @@
+@@ -182,11 +209,15 @@
      std::uint32_t param;
      bool mip = false;  // kRaster only: the batch carries a mipmap table, so it needs the draw program built with HAS_MIP (g_raster_mip)
      bool strips = false;  // kRaster only: the batch's tile lists are kept per strip (g_raster_strips)
 +    bool native32 = false, native_tri = false;
  };
-
+ 
  // The program a draw command runs. A batch with a mipmap table runs the HAS_MIP program, if the shader supports it.
  WGPUComputePipeline pipeline_of(const Command &c) {
      if (c.pipeline != kRaster) return g_pipelines[c.pipeline];
@@ -2506,9 +2659,9 @@
      if (!c.mip) return c.strips ? g_raster_strips : g_pipelines[kRaster];
      if (c.strips) return g_raster_strips_mip ? g_raster_strips_mip : g_raster_strips;
      return g_raster_mip ? g_raster_mip : g_pipelines[kRaster];
-@@ -608,8 +626,11 @@
+@@ -608,8 +639,11 @@
  }  // namespace post
-
+ 
  struct Batch {
 +    bool only_triangles = true;
      Shapes &prims = g_shapes;
@@ -2518,9 +2671,9 @@
      std::vector<std::uint32_t> mips;  // kMipWords per setup, the same index as `setups` (make_mip)
      bool any_mip = false;             // a setup of the batch has mipmap words that are not zero: the table goes to the chip
      std::uint32_t setup_serial = 0;  // the cache serial of the setup that is the last one of `setups`; 0: none (see draw)
-@@ -1067,6 +1088,11 @@
+@@ -1067,6 +1101,11 @@
  };
-
+ 
  WGPUBuffer g_cache = nullptr;
 +namespace host_uploads {
 +bool later(WGPUBuffer to, std::uint64_t offset, const void *from, std::uint64_t size);
@@ -2530,7 +2683,7 @@
  std::vector<std::uint32_t> g_cache_copy;
  std::deque<CacheEntry> g_cache_ring;
  std::unordered_multimap<std::uint64_t, CacheEntry *> g_cache_index;
-@@ -1138,8 +1164,13 @@
+@@ -1138,8 +1177,13 @@
      to[words - 1] = 0;
      to[words - 2] = 0;
      std::memcpy(to, bytes, n);
@@ -2546,7 +2699,7 @@
      g_cache_ring.push_back({key, offset, words, n, g_serial, ++g_cache_uids});
      g_cache_uid = g_cache_uids;
      g_cache_index.emplace(key, &g_cache_ring.back());
-@@ -1204,6 +1235,12 @@
+@@ -1204,6 +1248,12 @@
  // (and float rounding for triangles). Whole texture when it cannot be said: lines/points, region repeat, mixed/zero Q, non-finite/huge coords,
  // or upscaled triangles (at g_scale > 1, clamped sub-pixel samples on upright rectangle halves can evaluate slightly outside the triangle's
  // three corners, which on a minified large texture can exceed the fixed 2-texel margin).
@@ -2559,7 +2712,7 @@
  bool read_rect(const std::uint32_t *rec, const std::uint32_t *setup, int &u0, int &v0, int &u1, int &v1) {
      const int tw = tex_axis_extent((setup[7] >> 24) & 3u, setup[15] & 0xFFu, setup[18]);
      const int th = tex_axis_extent((setup[7] >> 26) & 3u, setup[15] >> 8, setup[19]);
-@@ -1211,7 +1248,7 @@
+@@ -1211,7 +1261,7 @@
      u1 = tw - 1;
      v1 = th - 1;
      const std::uint32_t kind = rec[1] & kKindMask;
@@ -2568,10 +2721,10 @@
      if (kind != 1u || !(setup[0] & 16u)) return false;
      // Wrap mode 3 (region repeat) reads (u & MINU) | MAXU, which need not lie between the corners of the sprite: no rectangle (repeat_range works out its words instead).
      if (region_repeat(setup)) return false;
-@@ -3361,6 +3398,89 @@
+@@ -3361,6 +3411,89 @@
  }
  std::vector<SetupRowRange> g_setup_rows;  // per setup of the batch: union of texel row bounds [v0, v1] from read_rect (filled lazily for picture decodes)
-
+ 
 +// The top bit is a tag in the draw setup only. The cache keeps untagged offsets.
 +constexpr std::uint32_t kFiltered = 0x80000000u;
 +// WRC builds the road out of adjoining strips. A clamped sample outside
@@ -2658,7 +2811,7 @@
  void plan_decodes(std::uint32_t prims) {
      Batch &b = g_batch;
      g_decodes.clear();
-@@ -3376,7 +3496,9 @@
+@@ -3376,7 +3509,9 @@
                       setups, g_tex_dump_enabled, g_tex_overrides_enabled, g_tex_pack.size(), b.route);
      }
      const auto ensure_setup_taps = [&] {
@@ -2669,7 +2822,7 @@
              g_setup_taps.assign(setups, 0.0);
              for (std::uint32_t q = 0; q < prims; ++q) {
                  const std::uint32_t *rec = b.prims.data() + q * kPrimWords;
-@@ -3499,10 +3621,28 @@
+@@ -3499,10 +3634,28 @@
          }
      }
      if (!g_decode) return;
@@ -2699,7 +2852,7 @@
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
          if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
-@@ -3517,14 +3657,15 @@
+@@ -3517,14 +3670,15 @@
              for (int k : kKey) same = same && a[k] == c[k];
              return same;
          };
@@ -2717,7 +2870,7 @@
                  shared = true;
                  break;
              }
-@@ -3538,6 +3679,11 @@
+@@ -3538,6 +3692,11 @@
          }
          if (shared) continue;
          const std::uint32_t words = 1u << (tw + th);
@@ -2729,7 +2882,7 @@
          // Decoding costs the chip about one read per texel of the whole texture, reading in place about one per tap of the pixels that use it.
          // A texture whose shapes cover few pixels is read in place, as a small batch's are (the same texels either way): Silent Hill 2 draws
          // its 512 x 512 palette pages with a few pixels per set-up and many palettes, and decoded 6 to 8 million texels a frame for that.
-@@ -3545,9 +3691,15 @@
+@@ -3545,9 +3704,15 @@
          const auto worth_words = [&](std::uint32_t decode_words) {
              ensure_setup_taps();
              const double taps = g_setup_taps[i] * ((w[0] & 16384u) ? 4.0 : 1.0) * g_scale * g_scale;
@@ -2747,7 +2900,7 @@
              std::uint64_t ident;
              if (texture_id(w, ident) && !(g_scale > 1 && rendered(pages(w[12], w[13], w[14], 0, 0, (1 << tw) - 1, (1 << th) - 1)))) {
                  ++g_dec_count.asked;
-@@ -3558,13 +3710,13 @@
+@@ -3558,13 +3723,13 @@
                  Kept *found = nullptr;
                  for (auto it = first; it != last && !found; ++it) {
                      Kept &e = g_kept[it->second];
@@ -2763,7 +2916,7 @@
                      g_assigned.push_back({i, found->offset, words, 0, full_v1});
                      continue;
                  }
-@@ -3574,7 +3726,7 @@
+@@ -3574,7 +3739,7 @@
                      continue;
                  }
                  std::uint32_t offset;
@@ -2772,7 +2925,7 @@
                      std::uint32_t at;
                      if (!g_kept_free.empty()) {
                          at = g_kept_free.back();
-@@ -3585,11 +3737,11 @@
+@@ -3585,11 +3750,11 @@
                      }
                      Kept &e = g_kept[at];
                      std::copy(key, key + 8, e.key);
@@ -2786,7 +2939,7 @@
                      g_decodes.push_back({i, offset, words, 0, full_v1});
                      g_assigned.push_back({i, offset, words, 0, full_v1});
                      continue;
-@@ -3597,13 +3749,14 @@
+@@ -3597,13 +3762,14 @@
                  ++g_dec_count.refused;
              }
          }
@@ -2803,7 +2956,7 @@
          for (std::uint32_t j = i + 1; j < setups && (pv0 > 0 || pv1 < full_v1); ++j) {
              const std::uint32_t *wj = b.setups.data() + j * kSetupWords;
              if (!(wj[0] & 2u) || wj[24] != 0xFFFFFFFFu || self_only(j)) continue;
-@@ -3622,20 +3775,23 @@
+@@ -3622,20 +3788,23 @@
              ++g_dec_count.in_place;
              continue;
          }
@@ -2821,7 +2974,7 @@
 +        g_decoded_used += reserved;
      }
  }
-
+ 
  // An older PS2_GS_SHADER can read the other side of a level transition. Keep every level for those experiments.
  void shader_mip_span(const std::uint32_t *mip, const std::uint32_t *rec, std::uint32_t top, std::uint32_t &lo, std::uint32_t &hi) {
 -    if (g_shader_lod_steps) return mip_span(mip, rec, g_scale, lo, hi);
@@ -2831,7 +2984,7 @@
      lo = 0;
      hi = top;
  }
-@@ -3846,7 +4002,10 @@
+@@ -3846,7 +4015,10 @@
      Batch &b = g_batch;
      exact_reset();
      b.prims.clear();
@@ -2842,7 +2995,7 @@
      b.mips.clear();
      b.any_mip = false;
      b.has_self_tex = false;
-@@ -3951,11 +4110,15 @@
+@@ -3951,11 +4123,15 @@
      tiles::Job *const job = streamed ? streamed
                              : tiles_to_helper() && prims >= tiles::kMinJob && tiles::backlog() < tiles::kMaxBacklog ? tiles::start(b.prims.data(), prims) : nullptr;
      plan_decodes(prims);
@@ -2859,7 +3012,7 @@
      std::uint32_t tile_offset = 0;
      tiles::Lists lists;
      if (!job) {
-@@ -3990,7 +4153,7 @@
+@@ -3990,7 +4166,7 @@
          }
      }
      const std::uint32_t param = push_params({tile_offset, prim_offset, setup_offset, lists.tiles, list_offset, snapshot_lo, snapshot_hi, snapshot_stride, snapshot_run, mip_offset,
@@ -2868,7 +3021,7 @@
      note_raster(prims, lists.tiles, lists.total, snapshot);
      if (stat::g_on) {
          stat::batch(prims, kWhyName[g_why]);
-@@ -4005,7 +4168,19 @@
+@@ -4005,7 +4181,19 @@
      if (g_bench.capturing && hw::enabled()) hw::capture_batch(static_cast<std::uint32_t>(g_bench.subs.size()), static_cast<std::uint32_t>(g_commands.size()), b.prims.data(), prims, b.setups.data(), static_cast<std::uint32_t>(b.setups.size() / kSetupWords));
      const std::uint32_t groups = raster_groups(lists);
      if (alias_serial && b.zwrite) dispatch_linear(kZMerge, alias_w * alias_h, push_params({setup_offset, alias_list, 0, alias_x, alias_y, alias_w, alias_w * alias_h}));  // clears the list
@@ -2889,7 +3042,7 @@
      g_shape_params.push_back(param);
      if (job) {  // the helper has the records; the slots wait for its numbers
          job->param = param;
-@@ -4156,8 +4331,34 @@
+@@ -4156,8 +4344,34 @@
              for (std::size_t k = i; k < j; ++k) clut ? hw::live_reader(g_pre[k].range.lo, g_pre[k].range.hi) : hw::live_writer(g_pre[k].range.lo, g_pre[k].range.hi);
          }
          const std::size_t before = g_commands.size();
@@ -2926,10 +3079,20 @@
          if (g_bench.capturing && hw::enabled() && g_commands.size() > before) {
              Range both;
              for (std::size_t k = i; k < j; ++k) both.add(g_pre[k].range.lo, g_pre[k].range.hi);
-@@ -4335,6 +4536,177 @@
+@@ -4311,7 +4525,9 @@
+     emit_all();
+ }
+ 
++std::atomic<unsigned> preparation_errors{0};
+ void on_error(WGPUDevice const *, WGPUErrorType type, WGPUStringView message, void *, void *) {
++    ++preparation_errors;
+     std::fprintf(stderr, "[gpu] error %d: %.*s\n", static_cast<int>(type), static_cast<int>(message.length == WGPU_STRLEN ? std::strlen(message.data) : message.length), message.data);
+ }
+ 
+@@ -4335,6 +4551,177 @@
      else g_query_pending = false;
  }
-
+ 
 +// Upload buffers in ordinary memory (Linux, Vulkan). wgpuQueueWriteBuffer copies into a staging buffer that the library puts into the card's
 +// own memory where the processor can reach it. The NVIDIA driver can take such a mapping back and restore it page by page; it then came
 +// back without the kernel's memory type tracking, and the copy of a frame's data (5 MB) fell from 1.2 GB/s to 2.3 MB/s: 0.3 pictures a second until
@@ -3104,7 +3267,7 @@
  namespace post {
  // The calls submit() makes after recording, in the same order (upload_data, the parameter records, finish, submit, the timestamps' map,
  // the poll; then present()'s present and releases).
-@@ -4342,13 +4714,30 @@
+@@ -4342,13 +4729,30 @@
      const auto from = std::chrono::steady_clock::now();
      if (j.blit) wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, j.blit_words, sizeof j.blit_words);
      j.blit = false;
@@ -3136,7 +3299,7 @@
      wgpuCommandBufferRelease(cmd);
      wgpuCommandEncoderRelease(j.enc);
      if (j.measure) {
-@@ -4522,7 +4911,7 @@
+@@ -4522,7 +4926,7 @@
      rd.timestampWrites = timestamps;
      WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
      const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
@@ -3145,7 +3308,7 @@
      const float vw = std::min(w, h * aspect), vh = vw / aspect;
      wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
      // Log the viewport actually submitted, including changes after resizing.
-@@ -4678,14 +5067,14 @@
+@@ -4678,14 +5082,14 @@
          for (std::uint32_t i = 0; t && i < n; ++i) {
              while (info < g_command_info.size() && g_command_info[info].index < i) ++info;
              std::fprintf(g_profile_out, "%llu %u %s %llu %u %u", static_cast<unsigned long long>(frame_count()), i, kEntryPoints[g_commands[i].pipeline],
@@ -3162,7 +3325,7 @@
                           post::g_blit[1], post::g_blit[4], post::g_blit[7]);  // window size, picture size, blend of two fields, look
          wgpuBufferUnmap(g_profile_read);
      }
-@@ -4726,6 +5115,7 @@
+@@ -4726,6 +5130,7 @@
          return;
      }
      post::drain();  // the last hand-over is submitted (and its picture presented) before anything of this one reaches the queue
@@ -3170,7 +3333,7 @@
      finish_tiles(true);  // the helper's lists go into the arena before it is measured, copied or uploaded
      place_shapes();
      if (g_bench.capturing) bench_capture();
-@@ -4764,7 +5154,7 @@
+@@ -4775,7 +5180,7 @@
              std::uint64_t t[2];
              std::memcpy(t, mapped, sizeof t);
              if (t[1] > t[0]) {
@@ -3179,7 +3342,7 @@
                  ++g_measured;
              }
          }
-@@ -4793,7 +5183,7 @@
+@@ -4804,7 +5209,7 @@
          pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
      }
      Pipeline current = kPipelines;
@@ -3188,7 +3351,7 @@
      ++g_submits;
      ++g_total_passes;
      static const unsigned skip = [] {  // PS2_GPU_SKIP=raster,snapshot: leave these kinds of work out (the picture is wrong; only to see what they cost)
-@@ -4817,12 +5207,14 @@
+@@ -4828,12 +5233,14 @@
              pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
              current = kPipelines;
          }
@@ -3204,10 +3367,10 @@
          }
          const std::uint32_t offset = c.param * kParamStride;
          {
-@@ -4933,7 +5325,16 @@
+@@ -4944,7 +5351,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
-
+ 
 +struct CountWait {  // counts one wait for the card
 +    std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
 +    ~CountWait() {
@@ -3221,7 +3384,7 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -5013,17 +5414,19 @@
+@@ -5024,17 +5440,19 @@
          for (std::size_t i = 0; i < g_bench.subs.size(); ++i) {
              WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, nullptr);
              Pipeline current = kPipelines;
@@ -3243,7 +3406,7 @@
                  }
                  const std::uint32_t offset = c.param * kParamStride;
                  wgpuComputePassEncoderSetBindGroup(pass, 0, bufs[i].group, 1, &offset);
-@@ -5542,6 +5945,7 @@
+@@ -5553,6 +5971,7 @@
  bool texel_rect(const std::uint32_t *setup, const Vertex *v, int count, std::uint32_t prim, bool fst, int rect[4]) {
      const int tw = 1 << (setup[15] & 0xFFu), th = 1 << (setup[15] >> 8);
      float u0, v0, u1, v1;
@@ -3251,10 +3414,10 @@
      if (!texel_extent(setup, v, count, prim, fst, u0, v0, u1, v1)) return false;
      const auto axis = [](std::uint32_t mode, float lo, float hi, int size, std::uint32_t clamp, int &a, int &b) {
          if (!(lo >= -1e8f && hi <= 1e8f)) return false;
-@@ -5901,9 +6305,19 @@
+@@ -5912,9 +6331,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
-
+ 
 +// Is a graphics card that a program only plays welcome? No: Microsoft's stand-in (the Basic Render Driver, all that Windows offers where the
 +// chip has no Direct3D 12) crashed while it built our draw programs, and the software renderer needs no such detour. For tests:
 +// PS2_GPU_SOFTWARE_ADAPTER=1, or PS2_GPU_FALLBACK, which asks for one.
@@ -3273,7 +3436,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -5959,8 +6373,10 @@
+@@ -5970,8 +6399,10 @@
      }
      bool selected_dx12 = false;
      g_vendor_id = 0;
@@ -3284,7 +3447,7 @@
  #endif
      WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
      if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
-@@ -5969,9 +6385,12 @@
+@@ -5980,9 +6411,12 @@
          g_prime_startup_uploads = (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12) &&
                                    info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
                                    os::env("PS2_GPU_PRIME_UPLOAD") != "0";
@@ -3297,7 +3460,7 @@
          const char *api = info.backendType == WGPUBackendType_Vulkan        ? "Vulkan"
                            : info.backendType == WGPUBackendType_D3D12       ? "Direct3D 12"
                            : info.backendType == WGPUBackendType_OpenGL      ? "OpenGL"
-@@ -5980,12 +6399,15 @@
+@@ -5991,12 +6425,15 @@
                                                                               : "other";
          const bool software = info.adapterType == WGPUAdapterType_CPU;
  #ifdef _WIN32
@@ -3315,7 +3478,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6011,10 +6433,22 @@
+@@ -6022,10 +6459,22 @@
      limits.maxBufferSize = supported.maxBufferSize;
      WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
      dd.requiredLimits = &limits;
@@ -3339,15 +3502,15 @@
      dd.requiredFeatures = features;
      dd.uncapturedErrorCallbackInfo.callback = on_error;
      bool device_done = false;
-@@ -6078,6 +6512,7 @@
+@@ -6089,6 +6538,7 @@
      WGPUBuffer vram{}, scratch{}, readback{};
      WGPUBindGroup group{}, blit{};
      WGPUComputePipeline programs[kPipelines]{}, mip{}, strips{}, strips_mip{};
 +    WGPUComputePipeline native32[2]{}, triangles[2]{};
-
+ 
      ScaleSet() = default;
      ScaleSet(const ScaleSet &) = delete;
-@@ -6086,6 +6521,8 @@
+@@ -6097,6 +6547,8 @@
          if (group) wgpuBindGroupRelease(group);
          if (blit) wgpuBindGroupRelease(blit);
          for (auto p : programs) if (p) wgpuComputePipelineRelease(p);
@@ -3356,7 +3519,7 @@
          for (auto p : {mip, strips, strips_mip}) if (p) wgpuComputePipelineRelease(p);
          for (auto b : {vram, scratch, readback}) if (b) wgpuBufferRelease(b);
      }
-@@ -6098,6 +6535,8 @@
+@@ -6109,6 +6561,8 @@
          std::swap(g_blit_group, blit);
          std::swap(g_pipelines, programs);
          std::swap(g_raster_mip, mip);
@@ -3365,7 +3528,16 @@
          std::swap(g_raster_strips, strips);
          std::swap(g_raster_strips_mip, strips_mip);
          g_scale = scale;
-@@ -6134,6 +6573,8 @@
+@@ -6118,7 +6572,7 @@
+     }
+ };
+ 
+-static bool compile_pipelines(ScaleSet &set, unsigned scale, bool fail);
++static bool compile_pipelines(ScaleSet &set, unsigned scale, bool fail, const std::atomic<bool> *stop = nullptr);
+ 
+ static unsigned painter_scale(unsigned value) {
+     if (value == 6 || value == 8) return value;
+@@ -6145,6 +6599,8 @@
  static void exchange_programs(ScaleSet &a, ScaleSet &b) {
      std::swap(a.programs, b.programs);
      std::swap(a.mip, b.mip);
@@ -3374,7 +3546,108 @@
      std::swap(a.strips, b.strips);
      std::swap(a.strips_mip, b.strips_mip);
  }
-@@ -6319,10 +6760,11 @@
+@@ -6160,6 +6616,45 @@
+     return ok;
+ }
+ 
++static void step_back() {
++#if defined(_WIN32)
++    SetThreadPriority(GetCurrentThread(), -1);  // THREAD_PRIORITY_BELOW_NORMAL
++#elif defined(__APPLE__)
++    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
++#elif defined(__linux__)
++    setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 10);
++#endif
++}
++
++// A side build owns only its new programs. No VRAM, active handles or flags
++// change until the window asks for the scale and prepare_scale commits it.
++static RestPrograms background;
++void finish_preparation() { background.finish(); }
++void prepare_rest(bool wait) {
++#ifndef __EMSCRIPTEN__
++    if (g_mode == Mode::off || !g_device) return;
++    static ScaleSet pending;
++    struct Finish { ~Finish() { finish_preparation(); } };
++    static Finish finish;  // stop before pending and scale_cache are destroyed
++    const bool started = background.start([](unsigned scale, const std::atomic<bool> &stop) {
++        static bool first = true;
++        if (first) step_back();
++        first = false;
++        ScaleSet made;
++        const auto errors = preparation_errors.load();
++        if (!compile_pipelines(made, scale, false, &stop) || errors != preparation_errors.load()) return false;
++        exchange_programs(made, pending);
++        return true;
++    }, [](unsigned scale, bool built) {
++        if (built) exchange_programs(pending, scale_cache[scale]);
++        std::fprintf(stderr, built ? "[gpu] prepared %ux programs in the background\n" :
++                                     "[gpu] %ux programs could not be prepared\n", scale);
++    });
++    if (started) std::fprintf(stderr, "[gpu] the other resolutions are prepared in the background\n");
++    if (wait) background.drain();
++#endif
++}
++
+ static void prewarm_scales() {
+ #ifndef __EMSCRIPTEN__
+     if (hw::enabled() || hwcache::g_on || g_bench.configured || !os::env("PS2_GS_SHADER").empty() ||
+@@ -6172,8 +6667,13 @@
+     const bool regular = !automatic && g_scale <= 4 && os::env("PS2_NO_VU_THREAD") != "1" &&
+                          standard == "1" && ultra != "0";
+     const bool high = !automatic && (ultra == "1" || (ultra.empty() && g_scale >= 6));
+-    const bool native = (automatic && g_scale == 2 && os::env("PS2_GPU_PRIME_NATIVE") != "0") ||
+-                        (high && g_scale >= 6);
++    const bool native = automatic && g_scale == 2 && os::env("PS2_GPU_PRIME_NATIVE") != "0";
++    if (!automatic && !g_gl && standard.empty() && ultra != "0" && os::env("PS2_NO_VU_THREAD") != "1") {
++        std::vector<unsigned> rest;
++        for (unsigned scale : {1u, 2u, 3u, 4u})
++            if (scale != g_scale && scale_fits(scale)) rest.push_back(scale);
++        background.plan(std::move(rest));
++    }
+     for (unsigned scale : {1u, 2u, 3u, 4u, 6u, 8u}) {
+         if (!(scale == 1 && native) && !(scale <= 4 ? regular : high)) continue;
+         if (scale == g_scale || scale_invalid[scale] || !scale_fits(scale)) continue;
+@@ -6195,6 +6695,11 @@
+         std::fprintf(stderr, "[scale] %ux exceeds the device or renderer limits\n", scale);
+         return false;
+     }
++    struct Resume {
++        unsigned scale;
++        ~Resume() { background.release(scale); }
++    } resume{scale};
++    if (!background.hold(scale)) background.wait();
+     ScaleSet set;
+     const auto fail = os::env("PS2_TEST_SCALE_FAIL");
+     const std::string prefix = boot ? (scale == 1 ? "native:" : "boot:") : "live:";
+@@ -6300,8 +6805,10 @@
+     struct Try {
+         std::uint32_t backends;  // WGPUInstanceBackend flags (the web build has none)
+         const char *name;
++        int compiler = 0;  // Direct3D 12: 0 DXC and then FXC, 1 only DXC, 2 only FXC
+     };
+     std::vector<Try> order;
++    const std::string dxc = find_dxc();
+     bool forced = false;
+ #ifdef __EMSCRIPTEN__
+     order.push_back({0, "WebGPU"});
+@@ -6323,30 +6830,37 @@
+             order.push_back({WGPUInstanceBackend_Vulkan, "Vulkan"});
+             order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12"});
+         } else
+-        {
++        if (std::string want = os::env("PS2_DX12_COMPILER"); want == "fxc" || want == "FXC") {
+             order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12"});
+             order.push_back({WGPUInstanceBackend_Vulkan, "Vulkan"});
++        } else {
++            // The old compiler of Windows (FXC) needs many times as long as DXC for our programs, up to minutes, and nothing keeps its work for the
++            // next start. What a driver compiles for Vulkan it keeps. So without DXC, or when Direct3D 12 cannot start with it, Vulkan comes before FXC.
++            if (!dxc.empty()) order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12", 1});
++            order.push_back({WGPUInstanceBackend_Vulkan, "Vulkan"});
++            order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12", 2});
+         }
+ #else
+         order.push_back({WGPUInstanceBackend_Primary, "the best API"});
  #endif
      }
  #endif
@@ -3382,22 +3655,39 @@
 +    // First round: real graphics chips only; second round, only where software adapters are welcome: those too.
 +    const bool allow_software = !g_hardware_only && software_adapters();
      const Try *chosen = nullptr;
-     const std::string dxc = find_dxc();
+-    const std::string dxc = find_dxc();
 -    for (int round = 0; round < 2 && !chosen; ++round) {
 +    for (int round = 0; round < (allow_software ? 2 : 1) && !chosen; ++round) {
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6330,7 +6772,7 @@
+ #else
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
-             // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
+-            // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
 -            const bool software_ok = !g_hardware_only && (round == 1 || order.size() == 1);
+-            bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
+-            if (!opened) {
+-                if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
++            // An explicitly selected Direct3D backend may try both compilers. Otherwise follow the order above.
 +            const bool software_ok = allow_software && (round == 1 || order.size() == 1);
-             bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
-             if (!opened) {
-                 if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -6356,6 +6798,12 @@
++            bool opened = dx12 && t.compiler != 2 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
++            if (!opened && t.compiler == 1) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying Vulkan before FXC\n");
++            else if (!opened) {
++                if (dx12 && t.compiler == 0 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
+                 opened = open_backend(t.backends, t.name, software_ok, std::string());
+             }
+             if (opened) {
+@@ -6358,6 +6872,8 @@
+     }
+     if (!chosen) return false;
+     if (forced) std::fprintf(stderr, "[gpu] graphics API: %s (asked for by PS2_GPU_BACKEND)\n", chosen->name);
++    else if (chosen->compiler == 2) std::fprintf(stderr, "[gpu] graphics API: Direct3D 12 (Vulkan could not be used, see above; the old shader compiler can need minutes)\n");
++    else if (order.back().compiler == 2 && chosen == &order[0] && !chosen->compiler) std::fprintf(stderr, "[gpu] graphics API: Vulkan (Microsoft's shader compiler DXC is missing; PS2_GPU_BACKEND=dx12 picks Direct3D 12 all the same)\n");
+     else if (chosen == &order[0] && order.size() > 1) std::fprintf(stderr, "[gpu] graphics API: %s (the default on Windows%s; PS2_GPU_BACKEND=vulkan, dx12 or gl picks)\n", chosen->name,
+                  hw::enabled() ? " with PS2_GPU_HW=1" :
+                  "");
+@@ -6369,6 +6885,12 @@
          ScaleSet stale;
          exchange_programs(stale, entry);
      }
@@ -3407,10 +3697,10 @@
 +        std::fprintf(stderr, "[gpu] timestamp period %.6f ns\n", g_ns_per_tick);
 +    }
 +#endif
-
+ 
      if (const std::string spec = os::env("PS2_GPU_PROFILE"); !spec.empty()) {
          char path[512] = {};
-@@ -6382,11 +6830,21 @@
+@@ -6395,11 +6917,21 @@
      if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 2u);
      g_scale_edges = os::env("PS2_SCALE_EDGES") != "0";
      if (const int tile = std::atoi(os::env("PS2_TILE").c_str()); tile == 4 || tile == 8 || tile == 16) g_tile = tile;
@@ -3433,7 +3723,16 @@
      g_strips = tiles::strips() != 0;  // not with 16-pixel tiles
      if (g_strips) std::fprintf(stderr, "[gpu] tile lists per strip of two rows (PS2_GPU_STRIPS=1)\n");
      // Split tiles: forced by PS2_GPU_STRIPS=2, off with 0 or 1, and on by default on Intel graphics (measured faster there, not slower elsewhere in the tests)
-@@ -6525,10 +6983,24 @@
+@@ -6488,7 +7020,7 @@
+     return true;
+ }
+ 
+-static bool compile_pipelines(ScaleSet &set, unsigned wanted, bool fail) {
++static bool compile_pipelines(ScaleSet &set, unsigned wanted, bool fail, const std::atomic<bool> *stop) {
+     // PS2_GS_SHADER=<file>: use this WGSL text instead of the built-in one (shader experiments without a rebuild)
+     std::string shader_text;
+     if (const std::string path = os::env("PS2_GS_SHADER"); !path.empty()) {
+@@ -6538,36 +7070,52 @@
      // a shader loaded with PS2_GS_SHADER may lack the later constants; TILE, EXPLICIT_FMA, SHARP, EDGE_CLAMP and HAS_MIP are listed only when it declares them
      const bool has_tile = shader_text.empty() || shader_text.find("override TILE") != std::string::npos;
      const bool has_fma = shader_text.empty() || shader_text.find("override EXPLICIT_FMA") != std::string::npos;
@@ -3456,9 +3755,35 @@
 +                              (g_intel_native || os::env("PS2_TEST_DECODE_TILES") == "1");
 +    if (decode_tiles) std::fprintf(stderr, "[gpu] texture decode in 8 x 8 tiles\n");
      const bool has_split = shader_text.empty() || shader_text.find("override SPLIT") != std::string::npos;
-     g_shader_lod_steps = shader_text.empty() || shader_text.find("const T_LOD") != std::string::npos;
-     if (g_split && !has_split) {  // a shader from a file without SPLIT: whole tiles
-@@ -6548,13 +7020,13 @@
+-    g_shader_lod_steps = shader_text.empty() || shader_text.find("const T_LOD") != std::string::npos;
+-    if (g_split && !has_split) {  // a shader from a file without SPLIT: whole tiles
+-        std::fprintf(stderr, "[gpu] the shader has no SPLIT, so every tile is drawn by one workgroup\n");
+-        g_split = false;
+-    }
+-    if (g_split) std::fprintf(stderr, "[gpu] split tiles: a workgroup per two rows, lists per tile (%s)\n", g_split_why);
+-    g_upload_blocks = os::env("PS2_GPU_UPLOAD_BLOCKS") != "0" && (shader_text.empty() || shader_text.find("PS2_GPU_UPLOAD_BLOCKS") != std::string::npos);
+-    g_self_tex_shader = shader_text.empty();
+-    if (g_upload_blocks) std::fprintf(stderr, "[gpu] uploads in 8 x 8 squares (PS2_GPU_UPLOAD_BLOCKS=0 turns it off)\n");
+-    if (g_strips && !has_strips) {  // a shader from a file that cannot read lists per strip: back to lists per tile (no list is built yet)
+-        std::fprintf(stderr, "[gpu] the shader has no STRIPS, so the tile lists are kept per tile\n");
+-        g_strips = false;
++    if (!stop) {
++        g_shader_lod_steps = shader_text.empty() || shader_text.find("const T_LOD") != std::string::npos;
++        if (g_split && !has_split) {  // a shader from a file without SPLIT: whole tiles
++            std::fprintf(stderr, "[gpu] the shader has no SPLIT, so every tile is drawn by one workgroup\n");
++            g_split = false;
++        }
++        if (g_split) std::fprintf(stderr, "[gpu] split tiles: a workgroup per two rows, lists per tile (%s)\n", g_split_why);
++        g_upload_blocks = os::env("PS2_GPU_UPLOAD_BLOCKS") != "0" && (shader_text.empty() || shader_text.find("PS2_GPU_UPLOAD_BLOCKS") != std::string::npos);
++        g_self_tex_shader = shader_text.empty();
++        if (g_upload_blocks) std::fprintf(stderr, "[gpu] uploads in 8 x 8 squares (PS2_GPU_UPLOAD_BLOCKS=0 turns it off)\n");
++        if (g_strips && !has_strips) {  // a shader from a file that cannot read lists per strip: back to lists per tile (no list is built yet)
++            std::fprintf(stderr, "[gpu] the shader has no STRIPS, so the tile lists are kept per tile\n");
++            g_strips = false;
++        }
+     }
+     const int scale = static_cast<int>(wanted), tile = g_tile;
+     const std::uint32_t sharp = g_sharp_2d;
      const bool edges = g_scale_edges;
      // `mip`: the draw program that reads mipmap levels (HAS_MIP in gs.wgsl); without it the program is the plain one. `strips`: the draw program for
      // lists per strip (STRIPS in gs.wgsl, PS2_GPU_STRIPS)
@@ -3474,7 +3799,7 @@
          std::size_t count = 0;
          const auto set = [&](bool declared, const char *key, double value) {
              if (!declared) return;
-@@ -6569,9 +7041,13 @@
+@@ -6582,11 +7130,16 @@
          set(has_sharp, "SHARP", static_cast<double>(sharp));
          set(has_edges, "EDGE_CLAMP", edges ? 1.0 : 0.0);
          set(has_mip, "HAS_MIP", mip ? 1.0 : 0.0);
@@ -3487,8 +3812,11 @@
 +        set(native32 != 0, "NATIVE32", static_cast<double>(native32));
          cd.compute.constantCount = count;
          cd.compute.constants = constants;
++        if (stop && stop->load()) return WGPUComputePipeline{};
          return wgpuDeviceCreateComputePipeline(g_device, &cd);
-@@ -6588,6 +7064,36 @@
+     };
+     // Keep creation on this thread so the error scopes include the mip
+@@ -6601,11 +7154,42 @@
          if (strips && !(set.strips = make_pipeline(kRaster, false, true))) return false;
          if (has_mip && !(set.mip = make_pipeline(kRaster, true))) return false;
          if (has_mip && strips && !(set.strips_mip = make_pipeline(kRaster, true, true))) return false;
@@ -3505,11 +3833,12 @@
 +                    // A rejected optional variant leaves its more general program available.
 +                    auto optional = [&](WGPUComputePipeline (&target)[2], unsigned kind) {
 +                        ScaleSet pending;
-+                        if (!checked_scale_step("32-bit raster variant", [&] {
++                        auto build = [&] {
 +                            pending.native32[0] = make_pipeline(kRaster, false, false, kind);
 +                            if (strips) pending.native32[1] = make_pipeline(kRaster, false, true, kind);
 +                            return pending.native32[0] && (!strips || pending.native32[1]);
-+                        })) return false;
++                        };
++                        if (!(stop ? build() : checked_scale_step("32-bit raster variant", build))) return false;
 +                        std::swap(target, pending.native32);
 +                        return true;
 +                    };
@@ -3525,12 +3854,17 @@
          return true;
      }();
      wgpuShaderModuleRelease(module);
-@@ -6618,6 +7124,17 @@
-     const bool fail_fb_no_z = can_fail && (afail == 1u || afail == 3u) &&
-                               fb_writes(setup[4] | (afail == 3u ? 0xFF000000u : 0u));
+-    if (good) std::fprintf(stderr, "[gpu] %d shaders compiled in %.0f ms\n", kPipelines,
+-                           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count());
++    if (good) std::fprintf(stderr, "[gpu] %d shaders compiled in %.0f ms at %dx\n", kPipelines,
++                           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count(), scale);
+     return good;
+ }
+ 
+@@ -6633,6 +7217,17 @@
      return {may_write_z, z_possible && (pass_fb_no_z || fail_fb_no_z)};
-+}
-+
+ }
+ 
 +static void check_triangles(Batch &b, const std::uint32_t *rec, std::uint32_t flags, const Vertex *v) {
 +    b.only_triangles &= (rec[1] & (kKindMask | kStripCoverage | kUpscaledSource)) == 0;
 +    if (g_scale == 6 && b.only_triangles && g_raster_native_tri[0]) {
@@ -3540,10 +3874,12 @@
 +            if (flat && upright) b.only_triangles = false;
 +        }
 +    }
- }
-
++}
++
  void draw(const State &st, const Vertex *v, int count) {
-@@ -6679,6 +7196,23 @@
+     if (g_image.active && !g_image.pending.empty()) flush_image();
+     std::uint64_t attr = st.prim;
+@@ -6692,6 +7287,23 @@
          miny = box[1];
          maxx = box[2];
          maxy = box[3];
@@ -3567,7 +3903,7 @@
          if (minx > maxx || miny > maxy) return;
          break;
      }
-@@ -6959,6 +7493,7 @@
+@@ -6972,6 +7584,7 @@
      if (b.prims.empty()) {
          b.texflushes = g_texflushes;
          b.shape_count = 0;
@@ -3575,7 +3911,7 @@
          b.key = key;
          b.fbp = setup[1];
          b.fbw = setup[2];
-@@ -6996,6 +7531,8 @@
+@@ -7009,6 +7622,8 @@
              setup_index = static_cast<std::uint32_t>(setups);
              new_setup = true;
              b.setups.insert(b.setups.end(), setup, setup + kSetupWords);
@@ -3584,7 +3920,7 @@
              b.mips.insert(b.mips.end(), cache.mip, cache.mip + kMipWords);
              if (cache.mip[0]) {
                  b.any_mip = true;
-@@ -7077,6 +7614,7 @@
+@@ -7090,6 +7705,7 @@
      rec[2] = static_cast<std::uint32_t>(minx) | (static_cast<std::uint32_t>(miny) << 16);
      rec[3] = static_cast<std::uint32_t>(maxx) | (static_cast<std::uint32_t>(maxy) << 16);
      const bool fresh_batch = b.prims.empty();
@@ -3592,7 +3928,7 @@
      b.prims.append(rec, kPrimWords);
      const std::uint32_t shapes = ++b.shape_count;
      // Stream big painter batches in kStreamStep chunks so their lists are mostly built at flush. A card batch only needs lists if it falls back there.
-@@ -7087,6 +7625,7 @@
+@@ -7100,6 +7716,7 @@
      }
      if (g_exact.pending_valid || g_exact.state == 1) [[unlikely]] exact_follow(rec, setup);  // it does nothing else (most shapes: a call saved)
      if (g_live && b.route == 1) [[unlikely]] hw::live_shape(cache.look, setup, rec, fresh_batch);  // the card's checks start now
@@ -3600,7 +3936,7 @@
      b.minx = std::min(b.minx, minx);
      b.miny = std::min(b.miny, miny);
      b.maxx = std::max(b.maxx, maxx);
-@@ -7101,7 +7640,13 @@
+@@ -7114,7 +7731,13 @@
  // out of the per-triangle loop and writes triangle records directly into g_batch.prims. Falls back to
  // per-triangle draw() whenever mipmaps, the centred 1:1 copies of an upscaled picture, a smooth texture above 1x that may lie on pages
  // the GS drew (kUpscaledSource; asked once per strip, for all its pages), fb/z texture overlap, a shared fb/z page, or live/trace modes are active so output is bit-for-bit identical (tests/draw_strip.cpp).
@@ -3615,7 +3951,7 @@
      if (verts < 3 || !draw_mask) return;
      const auto fallback = [&](int start) {
          for (int i = start; i <= verts - 3; ++i)
-@@ -7137,7 +7682,8 @@
+@@ -7150,7 +7773,8 @@
      }
      const std::uint32_t *setup = cache.setup;
      const std::uint32_t flags = cache.flags;
@@ -3625,7 +3961,7 @@
          fallback(i);
          return;
      }
-@@ -7212,15 +7758,28 @@
+@@ -7225,15 +7849,28 @@
      std::uint32_t zpage_w, zpage_h, zcells = ~0u;
      page_size(b.zpsm, zpage_w, zpage_h);
      const int zpage_x = std::countr_zero(zpage_w), zpage_y = std::countr_zero(zpage_h);
@@ -3661,7 +3997,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -7549,6 +8108,7 @@
+@@ -7562,6 +8199,7 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -3669,7 +4005,7 @@
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      wt::Scope s(wt::kWait);
-@@ -7725,6 +8285,15 @@
+@@ -7738,6 +8376,15 @@
      if (clut.size() >= kClutEntries) wgpuQueueWriteBuffer(g_queue, g_clut, static_cast<std::uint64_t>(g_clut_slot) * kClutEntries * 4, clut.data(), kClutEntries * 4);
      if (g_live) hw::pal_state(from == to && to == 1 && vram.size() == words ? vram.data() : nullptr, vram.size());
      if (g_live) hw::live_state_loaded();  // memory is the truth: the card's pictures are dropped, nothing is written back
@@ -3684,8 +4020,8 @@
 +#endif
      wait_idle();
  }
-
-@@ -7739,6 +8308,15 @@
+ 
+@@ -7752,6 +8399,15 @@
      std::fprintf(stderr, "[gpu] %llu submits, dispatches:", static_cast<unsigned long long>(g_submits));
      for (int i = 0; i < kPipelines; ++i) std::fprintf(stderr, " %s %llu", kEntryPoints[i], static_cast<unsigned long long>(g_dispatches[i]));
      std::fprintf(stderr, "\n");
@@ -3701,7 +4037,7 @@
      std::fprintf(stderr, "[gpu] mipmaps: %llu setups (%llu shapes) read levels above 0, %llu setups (%llu shapes) only pick the filter per pixel\n",
                   static_cast<unsigned long long>(g_mip_setups), static_cast<unsigned long long>(g_mip_shapes), static_cast<unsigned long long>(g_filter_setups),
                   static_cast<unsigned long long>(g_filter_shapes));
-@@ -8148,7 +8726,7 @@
+@@ -8161,7 +8817,7 @@
          const std::uint32_t param = display_params(g_last_src, current);
          push_display(g_last_src, current, param);
          const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3710,7 +4046,7 @@
          const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
          const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
          wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
-@@ -8194,7 +8772,7 @@
+@@ -8207,7 +8863,7 @@
      const DisplayOverlay &o = src.overlay;
      const std::uint32_t words[30] = {src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby,
                                       static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height, g_surface_width, g_surface_height,
@@ -3719,7 +4055,7 @@
                                       static_cast<std::uint32_t>(ps2::deinterlace_mode())};
      std::memcpy(key, words, sizeof words);
  }
-@@ -8250,7 +8828,7 @@
+@@ -8263,7 +8919,7 @@
      const std::uint32_t param = display_params(src, current);
      push_display(src, current, param);
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3728,7 +4064,15 @@
      const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
      const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
      post::drain();  // the last picture is presented before this one's acquire
-@@ -8460,7 +9038,7 @@
+@@ -8353,6 +9009,7 @@
+         g_hitch_now = HitchWork{};
+     }
+     log.picture();
++    if (static unsigned pictures = 0; pictures < 3 && ++pictures == 3) prepare_rest();
+     return true;
+ }
+ 
+@@ -8473,7 +9130,7 @@
      // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
      // window's size, the picture look and the Deinterlace choice of now
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3737,7 +4081,7 @@
      const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
      const std::uint32_t tail[4] = {blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
      wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
-@@ -8502,15 +9080,6 @@
+@@ -8515,15 +9172,6 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
@@ -3753,7 +4097,7 @@
  #ifdef __EMSCRIPTEN__
      wgpuInstanceProcessEvents(g_instance);
  #else
-@@ -8537,13 +9106,26 @@
+@@ -8550,13 +9198,26 @@
              }
              if (c.busy && (!oldest || c.order < oldest->order)) oldest = &c;
          }
@@ -3782,11 +4126,20 @@
      // A ready buffer guarantees a slot for this picture. Let the GPU start it
      // while the CPU reads the previous picture, without mapping any buffer twice.
      const auto draw_picture = [&]() {
+@@ -8662,6 +9323,8 @@
+ 
+ void suspend() {
+     if (g_mode == Mode::off) return;
++    background.hold(0);
++    background.wait();
+     detach_surface();
+     finish_downloads();
+     wait_idle();
 --- a/runtime/src/gs/gpu/gs.wgsl
 +++ b/runtime/src/gs/gpu/gs.wgsl
 @@ -12,6 +12,7 @@
  @group(0) @binding(7) var<storage, read_write> decoded: array<u32>;
-
+ 
  override SCALE: u32 = 1u;
 +override DECODE_TILES: bool = false;
  override TILE: u32 = 16u;
@@ -3799,7 +4152,7 @@
 +override NATIVE32: u32 = 0u;
 +override AF_TAPS: u32 = 0u; // 0 off, 1 adaptive area, 2/4 major axis
 +override MIP_MODE: u32 = 0u; // 0 guest, 1 base level, 2 blend guest levels
-
+ 
  // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
  // Microsoft's DXC another, which moved a colour or a texel position by the last bit on a few pixels (docs/speed.md, section DXC).
 @@ -454,8 +458,8 @@
@@ -3873,7 +4226,7 @@
      mip_at: u32,
 +    road_prim: u32,
  }
-
+ 
  const F_IIP: u32 = 1u;
 @@ -631,10 +613,10 @@
      s.flags = data[at];
@@ -3900,7 +4253,7 @@
 @@ -928,7 +910,14 @@
      return blend4(tap_upscaled(s, x0, y0), tap_upscaled(s, x0 + 1, y0), tap_upscaled(s, x0, y0 + 1), tap_upscaled(s, x0 + 1, y0 + 1), u - f32(x0), v - f32(y0));
  }
-
+ 
 -fn sample(s: Setup, uin: f32, vin: f32, k: u32) -> u32 {
 +fn sample(s: Setup, uin: f32, vin: f32, subsample: u32) -> u32 {
 +    // Preserve native bilinear filtering on low-resolution masks. WRC filters
@@ -3934,7 +4287,7 @@
 -    return Pick(capped >> 4u, capped & 15u, linear);
 +    return Pick(capped >> 4u, capped & 15u, select(linear, 1u, MIP_MODE == 2u));
  }
-
+ 
  fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
 @@ -1197,7 +1187,7 @@
      if (x < s.scax0 || x > s.scax1 || y < s.scay0 || y > s.scay1) {
@@ -3969,7 +4322,7 @@
      }
      return true;
  }
-
+ 
 -fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
 +// Compute the major axis of the local texel footprint from the STQ Jacobian.
 +// A region clamp is enforced on each bilinear tap by texel_x/texel_y.
@@ -4292,7 +4645,7 @@
 @@ -1519,13 +1802,37 @@
      return select(w, -w, swap);
  }
-
+ 
 +// Sample a 4x4 grid within this native pixel. Test all three half-planes
 +// using the same top-left convention as the ordinary triangle path.
 +// Return the average location of the covered samples and their fraction.
@@ -4391,11 +4744,10 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
-@@ -1697,6 +2024,14 @@
-                 let ay = ceil(min(y0, y0 + dy));
+@@ -1698,6 +2025,14 @@
                  ux = clamp(ux, ax, max(ax, ceil(max(x0, x0 + dx)) - 1.0));
                  uy = clamp(uy, ay, max(ay, ceil(max(y0, y0 + dy)) - 1.0));
-+            }
+             }
 +            // WRC blurs the shadow mask in place on the native texel grid.
 +            // The projector reads sample zero. A sprite centre offset here
 +            // shifts every blur pass and makes the silhouette crawl at scale.
@@ -4403,9 +4755,10 @@
 +                has(s, F_TME) && has(s, F_FST) && !has(s, F_ABE) && s.tbp == s.fbp && mode(s, 12u, 8u) == 0x48u) {
 +                ux = cx;
 +                uy = cy;
-             }
++            }
              var tx = 0.0;
              var ty = 0.0;
+             if (dx != 0.0) {
 @@ -1768,16 +2103,77 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
          }
@@ -4427,7 +4780,7 @@
 +    let v = ((sum + vec4<u32>(2u)) >> vec4<u32>(2u)) << shifts;
 +    return v.x | v.y | v.z | v.w;
  }
-
+ 
  @compute @workgroup_size(64)
  fn decode(@builtin(global_invocation_id) gid: vec3<u32>) {
      let i = gid.x + gid.y * 64u * 1024u;
@@ -4536,7 +4889,7 @@
 @@ -1,3 +1,4 @@
 +#include "ps2/wide.hpp"
  #include "gs.hpp"
-
+ 
  #include "backend.hpp"
 @@ -8,6 +9,7 @@
  #include "../kernel.hpp"
@@ -4544,12 +4897,12 @@
  #include "gpu/gpu.hpp"
 +#include "gpu/strips.hpp"
  #endif
-
+ 
  #include "ps2/hitch.hpp"
 @@ -797,11 +799,19 @@
      }
  }
-
+ 
 +// During the private Monte Carlo warm-up, execute the transfers, registers,
 +// vertex queue and VU programs without rasterizing a picture for display.
 +static bool cache_only = false;
@@ -4577,11 +4930,11 @@
 +    }
  #endif
  }
-
+ 
 @@ -1075,6 +1088,16 @@
-
+ 
  }
-
+ 
 +// PS2_TEST_DRAW_EVERY=<n>: the software renderer draws only from three frames before to one frame after each multiple of n. For long
 +// headless test runs: guest time does not depend on drawing, and captures taken at those multiples stay close to a full run.
 +static bool test_draws_now() {
@@ -4600,9 +4953,6 @@
      if (draw) {
          if (!trace::any() || trace::draw(s, needed)) {
 -            if (cpu_raster()) raster::draw(s, s.queue, needed);
--#ifdef PS2_GPU
--            if (gpu_on()) gpu::draw(s, s.queue, needed);
--#endif
 +            Vertex adjusted[3];
 +             const Vertex *vertices = s.queue;
 +             Context *clipped = nullptr;
@@ -4628,9 +4978,10 @@
 +                 }
 +             }
 +             if (!cache_only && cpu_raster() && test_draws_now()) raster::draw(s, vertices, needed);
-+#ifdef PS2_GPU
+ #ifdef PS2_GPU
+-            if (gpu_on()) gpu::draw(s, s.queue, needed);
 +            if (gpu_on()) gpu::draw(s, vertices, needed);
-+#endif
+ #endif
 +            if (clipped) { clipped->scissor = saved; ++g_setup_generation; }
          }
          ++g_primitives;
@@ -4663,7 +5014,7 @@
 @@ -1470,6 +1520,270 @@
      return triplets * 3u;
  }
-
+ 
 +#ifdef PS2_GPU
 +// The same triplets when they are triangle strips that only the graphics chip draws. The corners go into one block, and the drawing thread's
 +// set-up takes the block at once (gpu::draw_strip). One block can hold many strips: some games send thousands of strips of a few corners each,
@@ -4966,24 +5317,25 @@
  #include <cstdlib>
  #include <cstring>
 +#include <vector>
-
+ 
  namespace ps2::gs::raster {
-
-@@ -39,7 +40,14 @@
+ 
+@@ -39,8 +40,15 @@
      std::uint32_t fogcol;
      int scanmsk;
      const std::uint32_t *clut;
 +    const std::uint32_t *feedback{};
  };
-+
+ 
 +struct Feedback {
 +    std::vector<std::uint32_t> texels;
 +    std::uint32_t base{}, stride{}, width{}, height{};
 +    bool valid = false;
 +} g_feedback;
-
++
  struct Attr {
      float r, g, b, a, s, t, q, f;
+     double z;
 @@ -67,7 +75,8 @@
      };
      x = wrap(x, 1 << s.tw, s.wms, s.minu, s.maxu);
@@ -5011,14 +5363,14 @@
      }
  }
 @@ -567,10 +583,32 @@
-
+ 
  Probe g_probe;
-
+ 
 -void reset() {}
 +void reset() { texflush(); }
 +
 +void texflush() { g_feedback.valid = false; }
-
+ 
  void draw(const State &st, const Vertex *v, int count) {
 -    const Setup s = make_setup(st);
 +    Setup s = make_setup(st);
@@ -5210,10 +5562,10 @@
 +#endif
      std::uint64_t reads = 0, writes = 0, erases = 0, reported = 0;  // pages read, pages written, blocks erased (one line at the end of the run)
  };
-
+ 
 @@ -472,7 +485,7 @@
  }
-
+ 
  // Copies the card file as it is now into its backups folder (see above). `must`: whatever the time since the last copy (the card
 -// about to be written fails the check, so the file there may be the last whole card). Called with the card lock held, before the
 +// about to be written fails the check, so the file there may be the last whole card). Called by the sole writer before the
@@ -5246,12 +5598,12 @@
 +    }
 +    return ok;
  }
-
+ 
  // PS2_TEST_CARD_DIRTY=<frame>[,stop][,hold][,crash] is a switch for scripts/test_memcard.py, not for players. At that frame a marker text is
 @@ -888,12 +912,47 @@
      }
  }
-
+ 
 -// Writes the card file if the game changed the card since the last write. In a hurry (Ctrl+C, the console or terminal closing)
 -// the card lock is waited for only a moment; a card command that still holds it is in the middle of changing a page, so then
 -// the file is not written at all and keeps the last whole card.
@@ -5330,14 +5682,6 @@
 -        complained = true;
 -        c.dirty = true;
 -        return;
--    }
--    std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
--    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
--}
--
--}
--
--// every frame: the file is written 50 frames after the card was last changed (a game writes it in many small steps)
 +#ifndef __EMSCRIPTEN__
 +    if (periodic) {
 +        try {
@@ -5353,16 +5697,19 @@
 +        } catch (...) {
 +            std::fprintf(stderr, "[mc] cannot start card writer, saving synchronously\n");
 +        }
-+    }
+     }
+-    std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
+-    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
 +    std::vector<std::uint8_t>().swap(c.staging);
 +#endif
 +    const bool ok = write_card_file(c, c.data, hurry);
 +    if (ok) c.dirty = false;
 +    card_result(c, ok);
-+}
-+
-+}
-+
+ }
+ 
+ }
+ 
+-// every frame: the file is written 50 frames after the card was last changed (a game writes it in many small steps)
 +// Give the game 50 quiet frames to finish a save. Also collect the result on idle frames.
  void flush_cards() {
      if (snapshot::speculating()) return;
@@ -5383,7 +5730,7 @@
 +    if (quiet >= 50) write_card(false, true);
 +#endif
  }
-
+ 
  // the end of the run (the window was closed, the frame limit was reached, the game stopped, Ctrl+C): the card file is written now
 @@ -949,7 +1046,12 @@
  // the copy could not be written.
@@ -5538,7 +5885,7 @@
  #include "dmac.hpp"
  #include "dispatch_cache.hpp"
  #include "gs/gif.hpp"
-@@ -199,6 +200,43 @@
+@@ -200,6 +201,43 @@
      if (std::fclose(f) != 0 || !written) std::fprintf(stderr, "[capture] Failed to write %s\n", name);
  }
  
@@ -5582,7 +5929,7 @@
  void apply_presses() {
      // Once the last press is over the pad is left alone, so the web page's live input works after a scripted start.
      std::uint64_t last = 0;
-@@ -229,6 +267,7 @@
+@@ -230,6 +268,7 @@
              if (g_frames >= p.frame && g_frames < p.frame + p.frames) axes[p.axis] = p.value;
          for (int a = 0; a < 4; ++a) set_pad_axis(a, axes[a], 0);
      }
@@ -5590,7 +5937,7 @@
  }
  
  std::mutex g_pad_lock;
-@@ -404,6 +443,7 @@
+@@ -405,6 +444,7 @@
  
  void vblank() {
      ++g_frames;
@@ -5598,7 +5945,7 @@
      if (snapshot::speculating()) {
          // Continue with the pads latched on the real frame. Never consume a
          // future replay input, poll the window, flush a card or tick a recorder.
-@@ -523,7 +563,12 @@
+@@ -524,7 +564,12 @@
      if (!g_options.frames_dir.empty() && frame_capture_requested(g_frames)) dump_frame();
      g_preview.ready = false;
      start_vblank_interrupts();
@@ -5612,7 +5959,7 @@
      if (g_options.save_state_frame && g_frames == g_options.save_state_frame) g_state_request = g_file_state_request = true;
      if (quick::vblank_tick()) g_state_request = true;  // F5, F8 or F9 was pressed: served at the same safe point
      schedule(hw::kEventVblank, now() + frame_cycles(g_frames), vblank);
-@@ -726,7 +771,9 @@
+@@ -727,7 +772,9 @@
      // 11 preserves a VU0 program waiting for a VI write from the EE.
      // 12 adds the four host pads and the selected slot of the multitap (sio2.cpp); an older state has two pads and no slot.
      // 13 adds the HLE RPC calls that wait for their server's IOP thread (sif.cpp, g_hle_waiting); an older state has none.
@@ -5623,7 +5970,7 @@
      s.set_version(version);
      s.tag("ee");
      s.pod(g_cpu);
-@@ -1407,6 +1461,10 @@
+@@ -1434,6 +1481,10 @@
          step(c);
      }
      snapshot::discard();
@@ -5634,7 +5981,7 @@
      quick::finish();  // a quick save or a report that is still being written to the disk
      kernel::dump();
      iop::dump();
-@@ -1437,6 +1495,9 @@
+@@ -1464,6 +1515,9 @@
      dmac::stats();
      gif::stats();
      vif::stats();
@@ -5646,7 +5993,7 @@
                       100.0 * static_cast<double>(skipped) / static_cast<double>(std::max<std::uint64_t>(now() - started_at, 1)));
 --- a/runtime/src/vif.cpp
 +++ b/runtime/src/vif.cpp
-@@ -761,6 +761,22 @@
+@@ -762,6 +762,22 @@
          return;
      }
      const std::size_t old = u.pending.size();
@@ -5973,7 +6320,7 @@
 +}
 --- a/tests/iop_thbase.cpp
 +++ b/tests/iop_thbase.cpp
-@@ -97,7 +97,13 @@
+@@ -170,7 +170,13 @@
          g_thbase[index] = op & 0x03FFFFFFu;
      }
      for (unsigned index : kThsemap) g_thsemap[index] = iop::ram32(stub_address(kThsemap, index, 0x100)) & 0x03FFFFFFu;
@@ -6241,7 +6588,7 @@
              defaults_popup_choice_ = 1;  // default to Cancel for safety
              return Command::none;
 @@ -639,8 +640,9 @@
-
+ 
      y += page.space.gap * s;
      footer_y_ = out.y + y;
 -    full_row(h_rows + t_rows, "Restore Defaults");
@@ -6249,21 +6596,21 @@
 +    full_row(h_rows + t_rows, "Controllers: pass to the next player");
 +    full_row(h_rows + t_rows + 1, "Restore Defaults");
 +    full_row(h_rows + t_rows + 2, "Back");
-
+ 
      y += page.space.before_line * s;
      c.fill(pad * s, y, inner_w, std::max(1, s / 2), kFrame);
 --- a/runtime/src/gs/gpu/gpu.hpp
 +++ b/runtime/src/gs/gpu/gpu.hpp
 @@ -2,6 +2,7 @@
-
+ 
  #include "../gs.hpp"
-
+ 
 +#include <atomic>
  #include <cstdint>
  #include <string>
  #include <vector>
 @@ -27,6 +28,10 @@
-
+ 
  extern Mode g_current_mode;  // set by init(); read through mode() on every shape, so it is not a call
  inline Mode mode() { return g_current_mode; }
 +// Waits for values that the game reads back from the card: how many and how long, since the start. For the log line of a slow second.
@@ -6285,11 +6632,21 @@
  void image_begin(const State &s);
  void image_data(const std::uint8_t *data, std::size_t bytes);
  void local_copy(const State &s);
+@@ -75,6 +83,9 @@
+ bool suspended();
+ bool resume(std::uint32_t scale);
+ bool present(const DisplaySource &src);
++// Start after the third picture. Join before leaving the window.
++void prepare_rest(bool wait = false);
++void finish_preparation();
+ std::uint32_t scale();
+ void set_scale(std::uint32_t s);
+ double busy_ms();
 --- a/runtime/src/gs/gpu/tiles.cpp
 +++ b/runtime/src/gs/gpu/tiles.cpp
 @@ -39,6 +39,7 @@
  }
-
+ 
  struct Geometry {
 +    bool native_bounds = false;
      int scale = 1, tile = 8, per_row = 128;  // resolution scale, tile size in pixels, tiles along one row of the screen
@@ -6348,9 +6705,9 @@
              std::uint32_t row_base = static_cast<std::uint32_t>(ty0) * per_row + static_cast<std::uint32_t>(tx0);
              if (!strips) {
 @@ -690,7 +702,8 @@
-
+ 
  }  // namespace
-
+ 
 -void configure(int scale, int tile, bool strips, double strip_ratio) {
 +void configure(int scale, int tile, bool strips, double strip_ratio, bool native_bounds) {
 +    g_geo.native_bounds = native_bounds && scale == 1;
@@ -6367,12 +6724,12 @@
 +void configure(int scale, int tile, bool strips = false, double strip_ratio = 4.0, bool native_bounds = false);
  // The number of strips per tile when the lists are kept per strip (tile / 2), 0 when they are not.
  int strips();
-
+ 
 --- a/runtime/src/ee_live.cpp
 +++ b/runtime/src/ee_live.cpp
 @@ -198,6 +198,8 @@
      std::atomic<std::uint64_t> log_frame{0};   // workers must not read the emulation thread's frame counter
-
+ 
      // Background translation of settled windows. Everything here but what is marked is used by the emulation thread only.
 +    bool interactive = false;
 +    unsigned interactive_logs = 0;
@@ -6392,7 +6749,7 @@
 @@ -2263,6 +2268,14 @@
      }
      if (files) say("loaded %zu translated code windows from %zu files in %s", modules, files, cache.c_str());
-
+ 
 +    if (modules && ps2::async_for_misses() && ps2::os::env("PS2_EE_INTERACTIVE") == "1") {
 +        g->background = false;
 +        g->interactive = true;
@@ -6406,16 +6763,16 @@
          say("no C++ compiler found (PS2_VU_CXX names one, or put one in a compiler folder next to the runner): no new live libraries will be built");
 @@ -2281,7 +2294,7 @@
  }
-
+ 
  bool started() { return g != nullptr; }
 -bool active() { return g && g->ready; }
 +bool active() { return g && g->ready && !g->interactive; }
-
+ 
  constexpr std::uint32_t kLoadedCap = 0x400000;   // the longest run of memory taken as a loaded program (loaded_run) or as the image of a segment
-
+ 
 @@ -2526,7 +2539,7 @@
  }
-
+ 
  bool translate_missing(std::uint32_t pc) {
 -    if (!g || !g->ready || g->failed.count(pc)) return false;
 +    if (!g || !g->ready || g->interactive || g->failed.count(pc)) return false;
@@ -6450,7 +6807,7 @@
 +#include <unordered_set>
  #include "ps2/system.hpp"
  #include "dispatch_cache.hpp"
-
+ 
 @@ -584,12 +585,17 @@
      std::uint32_t lo = 0, hi = 0;
  };
@@ -6458,9 +6815,9 @@
 +std::unordered_set<std::uint32_t> g_live_attempts, g_live_fallback;
 +bool g_repeated_live_fallback = false;
  bool g_force_tier1 = false;
-
+ 
  }
-
+ 
  void read_dispatch_switches() {
  #ifndef __EMSCRIPTEN__
 +    g_repeated_live_fallback = os::env("PS2_EE_LIVE_REPEATED_INTERPRET") == "1";
@@ -6472,7 +6829,7 @@
 @@ -602,8 +608,11 @@
  #endif
  }
-
+ 
 -bool interp_forced_any() { return g_forced.on; }
 -bool interp_forced(std::uint32_t pc) { return g_forced.on && pc - g_forced.lo < g_forced.hi - g_forced.lo; }
 +bool interp_forced_any() { return g_forced.on || !g_live_fallback.empty(); }
@@ -6480,7 +6837,7 @@
 +    return (g_forced.on && pc - g_forced.lo < g_forced.hi - g_forced.lo) ||
 +           (!g_live_fallback.empty() && g_live_fallback.contains(pc));
 +}
-
+ 
  bool async_for_misses() {
  #ifdef __EMSCRIPTEN__
 @@ -687,7 +696,7 @@
@@ -6719,18 +7076,18 @@
  // No game needed: ninja ps2drawsetuptest && ./ps2drawsetuptest
  #include "gs/gpu/setup.hpp"
 +#include "gs/gpu/strips.hpp"
-
+ 
  #include <chrono>
  #include <cstdio>
  #include <cstring>
 +#include <vector>
-
+ 
  using ps2::gs::Vertex;
  namespace ps = ps2::gs::gpu::prim_setup;
 @@ -141,6 +143,65 @@
                  }
  }
-
+ 
 +// Whole strips (strips.hpp) against one triangle after the other: the drawn triangles, their records, the box and the pixels of all.
 +void strip_case(int kind) {
 +    static ps::Strip strip;
@@ -6811,10 +7168,10 @@
 +// buffer in the frame buffer's pages, triangles that read the very pixel they draw, scales 1 to 4, 6 and 8. gpu.cpp is compiled into this test, so it needs no graphics chip and no game:
  // ninja ps2drawstriptest && ./ps2drawstriptest
  #include "gs/gpu/gpu.cpp"
-
+ 
  #include "gs/gs.hpp"
 +#include "gs/gif.hpp"
-
+ 
  namespace {
  using namespace ps2;
 @@ -162,6 +163,20 @@
@@ -7244,7 +7601,7 @@
 +        if (!s.tag_at(0, "iopio")) throw std::runtime_error("state section mismatch at iopio");
 +    }
  }
-
+ 
  }
 --- a/runtime/src/gs/gpu/hwdraw.wgsl
 +++ b/runtime/src/gs/gpu/hwdraw.wgsl
@@ -7270,7 +7627,7 @@
 +// For the text of a key file from an older version: when all its keys are still the old defaults, they are replaced by the new ones and true
 +// comes back. Otherwise nothing changes. `base` is what a line that is missing in the file stands for.
 +bool renew_defaults(std::string &text, Config &base);
-
+ 
  // Reads the text of a key file on top of `config` (which starts as defaults()). Every problem becomes a line in `problems`; the
  // line it is about is ignored, the rest still counts.
 --- /dev/null
@@ -7304,3 +7661,120 @@
 +};
 +
 +}  // namespace start_hint
+--- /dev/null
++++ b/runtime/src/gs/gpu/rest_programs.hpp
+@@ -0,0 +1,97 @@
++#pragma once
++
++#include <algorithm>
++#include <atomic>
++#include <condition_variable>
++#include <functional>
++#include <mutex>
++#include <thread>
++#include <vector>
++
++namespace ps2::gs::gpu {
++
++// The graphics programs of the resolutions that are not in use, built one after the other in a thread while the game already runs. A switch
++// to one of them holds the thread first: what it is building is either waited for (the wanted one) or left and built again later.
++// Never destroyed while its thread runs: gpu.cpp keeps the only one for the life of the program.
++class RestPrograms {
++public:
++    using Build = std::function<bool(unsigned scale, const std::atomic<bool> &stop)>;  // in the thread; false: not finished or not possible
++    using Keep = std::function<void(unsigned scale, bool built)>;                      // in the thread too, but never during a hold
++
++    ~RestPrograms() { finish(); }
++    // Called on the window thread before the graphics device can go away.
++    void finish() {
++        {
++            std::lock_guard<std::mutex> lock(lock_);
++            stop_.store(true);
++            plan_.clear();
++            held_ = false;
++            changed_.notify_all();
++        }
++        if (worker_.joinable()) worker_.join();
++    }
++    void plan(std::vector<unsigned> scales) {
++        std::lock_guard<std::mutex> lock(lock_);
++        plan_ = std::move(scales);
++    }
++    // Starts the thread once, if anything is planned.
++    bool start(Build build, Keep keep) {
++        std::lock_guard<std::mutex> lock(lock_);
++        if (started_ || plan_.empty()) return false;
++        started_ = true;
++        worker_ = std::thread([this, build = std::move(build), keep = std::move(keep)] { run(build, keep); });
++        return true;
++    }
++    // Nothing new is begun until release(). True: nothing is being built either, so wait() returns at once.
++    bool hold(unsigned wanted) {
++        std::lock_guard<std::mutex> lock(lock_);
++        held_ = true;
++        if (building_ && building_ != wanted) stop_.store(true);
++        return !building_;
++    }
++    void drain() {
++        std::unique_lock<std::mutex> lock(lock_);
++        changed_.wait(lock, [&] { return !started_ || (plan_.empty() && !building_); });
++    }
++    void wait() {
++        std::unique_lock<std::mutex> lock(lock_);
++        changed_.wait(lock, [&] { return !building_; });
++    }
++    // `done` is in use now, or could not be built: it is no longer planned.
++    void release(unsigned done) {
++        std::lock_guard<std::mutex> lock(lock_);
++        held_ = false;
++        stop_.store(false);
++        plan_.erase(std::remove(plan_.begin(), plan_.end(), done), plan_.end());
++        changed_.notify_all();
++    }
++
++private:
++    void run(const Build &build, const Keep &keep) {
++        std::unique_lock<std::mutex> lock(lock_);
++        for (;;) {
++            changed_.wait(lock, [&] { return !held_; });
++            if (plan_.empty()) return;
++            const unsigned scale = building_ = plan_.front();
++            lock.unlock();
++            const bool built = build(scale, stop_);
++            lock.lock();
++            if (built || !stop_.load()) {  // else it was left for a switch, and its turn comes again
++                keep(scale, built);
++                plan_.erase(std::remove(plan_.begin(), plan_.end(), scale), plan_.end());
++            }
++            building_ = 0;
++            changed_.notify_all();
++        }
++    }
++
++    std::thread worker_;
++    std::mutex lock_;
++    std::condition_variable changed_;
++    std::vector<unsigned> plan_;
++    unsigned building_ = 0;
++    bool held_ = false, started_ = false;
++    std::atomic<bool> stop_{false};
++};
++
++}  // namespace ps2::gs::gpu
+--- a/tests/scale_transition.cpp
++++ b/tests/scale_transition.cpp
+@@ -17,6 +17,7 @@
+     const unsigned expected_start = test == "fallback" || fault.starts_with("boot:") ? 1u :
+                                     start == "8" ? 8u : start == "6" ? 6u : 2u;
+     if (initial != expected_start) return 1;
++    if (test == "background") gpu::prepare_rest(true);
+     std::mt19937 rnd(586);
+     std::vector<std::uint32_t> vram(kMemorySize / 4 * initial * initial), clut(512), raw(kMemorySize / 4);
+     for (auto &v : clut) v = rnd();
+@@ -93,5 +94,6 @@
+         }
+     }
+     gpu::wait_idle();
++    gpu::finish_preparation();
+     std::printf("PASS scale transitions, VRAM, CLUT, old depth ticket, SDL ring, fault=%s\n", fault.c_str());
+ }

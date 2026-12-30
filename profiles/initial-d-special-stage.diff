@@ -1,6 +1,20 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -573,6 +573,9 @@
+@@ -365,6 +365,13 @@
+         target_link_libraries(ps2savetest PRIVATE synchronization)
+     endif()
+     # which graphics chips get the draw program without wgpu's run-time checks by default (no game, no graphics): ninja ps2trustedtest
++    # cancelled alarms of the IOP leave nothing behind, no game needed: ninja ps2alarmtest
++    add_executable(ps2alarmtest EXCLUDE_FROM_ALL tests/iop_alarms.cpp)
++    target_include_directories(ps2alarmtest PRIVATE runtime/src)
++    target_link_libraries(ps2alarmtest PRIVATE ps2runtime)
++    if(WIN32)
++        target_link_libraries(ps2alarmtest PRIVATE synchronization)
++    endif()
+     add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
+     target_include_directories(ps2trustedtest PRIVATE runtime/src)
+     # triangle texel read bounds (runtime/src/gs/gpu/texel_bounds.hpp) against random UV and STQ triangles sampled like gs.wgsl: ninja ps2triangletexeltest
+@@ -576,6 +583,9 @@
      # no game needed: ninja ps2drawsetuptest
      add_executable(ps2drawsetuptest EXCLUDE_FROM_ALL tests/draw_setup.cpp)
      target_include_directories(ps2drawsetuptest PRIVATE runtime/include runtime/src)
@@ -10,7 +24,7 @@
      # triangle strips set up in one go (gpu::draw_strip) against one gpu::draw per triangle: records, batches, lists and GS state bit for
      # bit; gpu.cpp is compiled into the test, so no graphics chip and no game needed: ninja ps2drawstriptest
      if(EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
-@@ -1074,6 +1077,8 @@
+@@ -1077,6 +1087,8 @@
      if(WIN32)
          target_link_libraries(ps2vifdefertest PRIVATE synchronization)
      endif()
@@ -19,7 +33,7 @@
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1202,6 +1207,7 @@
+@@ -1205,6 +1217,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -40,16 +54,16 @@
      {"left_right", ""},
 @@ -52,6 +52,7 @@
  };
-
+ 
  constexpr int kScancodes = SDL_NUM_SCANCODES;
 +constexpr const char *kLayoutMark = "# layout: driving keys (this line tells the program that the keys above are not the old ones)";
-
+ 
  std::string squash(const std::string &text) {
      std::string out;
 @@ -372,7 +373,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
-
+ 
 -Config defaults() {
 +// the layout of the versions before the driving layout
 +Config old_defaults() {
@@ -67,13 +81,10 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
-@@ -416,6 +418,28 @@
-     set_pad_btn(DpadDown, SDL_CONTROLLER_BUTTON_DPAD_DOWN);
-     set_pad_btn(DpadLeft, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
-     set_pad_btn(DpadRight, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
-+    return c;
-+}
-+
+@@ -419,6 +421,28 @@
+     return c;
+ }
+ 
 +// The driving layout. W and S are accelerator and brake, A and D or the arrow keys steer, and the arrow keys move through the menus. This game takes
 +// nothing from the right stick and nothing from up and down in a race, so the arrow keys cannot be pedals as well: Cross also chooses in every menu.
 +// Space and B, the keys of the versions before, still work.
@@ -93,9 +104,12 @@
 +    set(L3, {SDL_SCANCODE_G}), set(R3, {SDL_SCANCODE_V});
 +    set(Start, {SDL_SCANCODE_ESCAPE, SDL_SCANCODE_P});
 +    set(Select, {SDL_SCANCODE_TAB});
-     return c;
- }
-
++    return c;
++}
++
+ std::string input_name(int input) {
+     switch (input) {
+     case kMouseLeft: return "Left Mouse";
 @@ -737,6 +761,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
@@ -103,9 +117,9 @@
 +    t += "\n" + std::string(kLayoutMark) + "\n";
      return t;
  }
-
+ 
 @@ -773,9 +798,9 @@
-
+ 
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
 -        "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
@@ -116,7 +130,7 @@
 +        "L1 (gear down)", "R1 (gear up)", "L2", "R2 (view)", "L3", "R3", "Start (pause)", "Select", "Mirror to right stick", "L3 + R3"};
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
-
+ 
 @@ -815,8 +840,15 @@
      }
      // what moves to the other button: the keys this line had (without the one it takes)
@@ -138,7 +152,7 @@
 @@ -838,6 +870,26 @@
      return true;
  }
-
+ 
 +bool renew_defaults(std::string &text, Config &base) {
 +    base = defaults();
 +    if (text.find(kLayoutMark) != std::string::npos) return false;
@@ -391,11 +405,11 @@
  #include "wheel.hpp"
 +#include "start_hint.hpp"
 +#include "pad_ports.hpp"
-
+ 
  #include <algorithm>
  #include <cmath>
 @@ -38,9 +40,12 @@
-
+ 
  // One pass of the window's input code, then the frame boundary the emulation would reach: the host's pad state only goes on to the
  // console's ports when the emulation takes it over once per frame (latch_pads in runtime/src/system.cpp, since 2026-10-25).
 +std::uint64_t g_test_frames = 0;
@@ -405,7 +419,7 @@
      ps2::latch_pads_now();
 +    ++g_test_frames;
  }
-
+ 
  void check(bool ok, const char *format, ...) {
 @@ -101,7 +106,7 @@
      v.low = low;
@@ -414,7 +428,7 @@
 -    return 0;
 +    return virtual_rumble_success();
  }
-
+ 
  void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
 @@ -230,15 +235,21 @@
      move(p, 0, 0);
@@ -457,7 +471,7 @@
 @@ -276,6 +287,434 @@
      return g_failed ? 1 : 0;
  }
-
+ 
 +// PS2_PAD_PEDAL_RANGE: the bytes a game gets from the triggers, alone and together with buttons
 +int test_pedal_range(bool racing, int cross_low, int cross_high, int square_low, int square_high) {
 +    plug(0);
@@ -898,13 +912,13 @@
 +        if (!SDL_getenv("PS2_PAD_PEDAL_RANGE_BAD")) std::sscanf(spec, "%d-%d,%d-%d", &r[0], &r[1], &r[2], &r[3]);
 +        return test_pedal_range(ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers", r[0], r[1], r[2], r[3]);
 +    }
-
+ 
      std::printf("port 1 with no controller (the keyboard drives it)\n");
      {
 @@ -299,6 +743,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
-
+ 
 +    set_up_pad(0);
 +    tt_test_keys[SDL_SCANCODE_S] = tt_test_keys[SDL_SCANCODE_A] = 1;
 +    pump();
@@ -958,7 +972,7 @@
          };
          const auto keys_page = [&](int down) {  // Guide, up over Quit to Change keys, and `down` lines into the page
 @@ -704,6 +1178,17 @@
-
+ 
      unplug(0);
      pump();
 +    ps2::os::set_env("PS2_MULTITAP", "0");
@@ -994,7 +1008,7 @@
      const std::int64_t hi = std::min(nom + kSeek, head - 2 * kHop);
      if (hi < lo || cont_ + kHop > head) return false;
  
-@@ -301,6 +302,22 @@
+@@ -302,6 +303,22 @@
      frame_gap_.store(longest, std::memory_order_relaxed);
  }
  
@@ -1017,7 +1031,7 @@
  // ---- device thread
  
  double SoundPipe::choose_tempo(double now, double waiting_ms) {
-@@ -313,6 +330,12 @@
+@@ -314,6 +331,12 @@
      // Allow the observed frame interval plus 2 ms of jitter. A steady 40 FPS
      // producer is on time at 25 ms. Never wait beyond two PAL frames.
      const double overdue = std::clamp(gap + 0.002, 0.022, 0.040);
@@ -1030,7 +1044,7 @@
      const bool overdue_push = last >= 0.0 && now - last > overdue && waiting_ms < config_.pace_ms;
      // At low speed, allow three PAL fields at the measured rate. A full
      // queue can also block the producer and needs no extra reserve.
-@@ -346,13 +369,27 @@
+@@ -353,13 +376,27 @@
          }
      }
      if (flush_.exchange(false, std::memory_order_relaxed)) {
@@ -1059,7 +1073,7 @@
          // Preserve the queue, playback position and genuine starvation counters.
          // Leave the device and UI tones running and keep the heard tap in time.
          std::fill_n(out, frames * 2, std::int16_t{0});
-@@ -448,7 +485,7 @@
+@@ -455,7 +492,7 @@
      if (made > 0) stats_.slowest = std::min(stats_.slowest, tempo);
      stats_.first = first_;
      stats_.last = now;
@@ -1110,7 +1124,7 @@
  
      // ---- device thread. Fills `frames` frames. `overlay` (may be null) is applied to the whole block, before the taps see it.
      void render(std::int16_t *out, std::size_t frames, double now, void (*overlay)(std::int16_t *, std::size_t) = nullptr);
-@@ -161,6 +173,7 @@
+@@ -171,6 +183,7 @@
  
      // device thread only
      double level_ms_ = -1.0, last_render_ = -1.0;
@@ -1122,15 +1136,15 @@
 +++ b/host/window.cpp
 @@ -3,6 +3,7 @@
  #include "stick_map.hpp"
-
+ 
  #include "ps2/system.hpp"
 +#include "ps2/vu_live.hpp"
-
+ 
  #ifdef _WIN32
  #define NOMINMAX
 @@ -68,7 +69,9 @@
  #endif
-
+ 
  #include <algorithm>
 +#include <array>
  #include <atomic>
@@ -1140,7 +1154,7 @@
  #include <filesystem>
 @@ -81,10 +84,13 @@
  #include <vector>
-
+ 
  #include "keymap.hpp"
 +#include "pad_guess.hpp"
 +#include "pad_ports.hpp"
@@ -1152,11 +1166,10 @@
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
  #include "ps2/hitch.hpp"
-@@ -102,6 +108,15 @@
- #include "../runtime/src/gs/gpu/gpu.hpp"
+@@ -103,6 +109,15 @@
  #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
  #endif
-+
+ 
 +int virtual_rumble_success() {
 +    // sdl2-compat through 2.32.76 forwards the SDL2 int to SDL3 as a bool.
 +    // Returning 0 there leaves SDL3's cached motor state at zero, so it
@@ -1165,9 +1178,10 @@
 +    SDL_GetVersion(&v);
 +    return v.major == 2 && v.minor == 32 && v.patch >= 50 && v.patch <= 76 ? 1 : 0;
 +}
-
++
  namespace {
-
+ 
+ enum Button : std::uint16_t {
 @@ -207,6 +222,7 @@
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
@@ -1195,7 +1209,7 @@
 @@ -483,24 +501,33 @@
      bind_port1_controller(next, true);
  }
-
+ 
 -// a new controller takes the first free port, the second one plugs in player 2; with a multitap there are four
 +std::string g_pad_note;  // for the screen, shown by show_notice() as soon as there is a picture
 +
@@ -1236,18 +1250,17 @@
 +    if (port > 0 && !g_pads[0]) g_pad_note = "This controller is player " + player + ". Change: F1, Change keys, Controllers";
 +    else if (back) g_pad_note = "Player " + player + "'s controller is back";
  }
-
+ 
  void close_pad(SDL_JoystickID id) {
-@@ -510,7 +537,87 @@
+@@ -510,14 +537,96 @@
          std::fprintf(stderr, "[pad] %s unplugged from port %d\n", or_unknown(SDL_GameControllerName(pad)), port + 1);
          SDL_GameControllerClose(pad);
          pad = nullptr;
--    }
 +        g_pad_note = "Player " + std::to_string(port + 1) + "'s controller is gone" + (port ? "" : ". The keyboard works too");
 +        if (port == 0 && pad_ports::in_use) pad_ports::empty = true, pad_ports::empty_until = pad_ports::frames() + pad_ports::kEmptyFrames;
-+    }
-+}
-+
+     }
+ }
+ 
 +int pads_in() { return ps2::pad_count() - static_cast<int>(std::count(g_pads, g_pads + ps2::pad_count(), nullptr)); }
 +
 +// The players change controllers: each one goes to the next player who has one, with two controllers they swap. A single one goes on to the
@@ -1324,10 +1337,10 @@
 +            return;
 +        }
 +    g_pad_note = name + " is not used: every port has a controller";
- }
-
++}
++
  // --- PS2_PAD_SCRIPT: virtual controllers, to test without hardware ---
-@@ -518,6 +625,8 @@
+ //
  // PS2_PAD_SCRIPT=<file> plugs in virtual game controllers (SDL's virtual joysticks, which go through the same game controller
  // code as a real pad) and plays a sequence on them, one step per line, at a video frame of the game:
  //   <frame> plug <n>                          plugs in virtual controller n (0 to 3)
@@ -1343,7 +1356,7 @@
 -    return 0;
 +    return virtual_rumble_success();
  }
-
+ 
  Sint16 raw_axis(int control, int value) {
 @@ -586,7 +695,10 @@
          step.pad = pad;
@@ -1360,7 +1373,7 @@
 @@ -609,7 +721,7 @@
      std::fprintf(stderr, "[pad] playing %zu steps from %s on virtual controllers\n", g_script.size(), path.c_str());
  }
-
+ 
 -void plug_virtual(int n, bool on) {
 +void plug_virtual(int n, bool on, bool unknown = false) {
      VirtualPad &v = g_virtual[n];
@@ -1419,7 +1432,7 @@
 @@ -1003,24 +1134,52 @@
      }
  }
-
+ 
 +// PS2_PAD_PEDAL_RANGE=<low>-<high>,<low>-<high>: the Cross (throttle) and Square (brake) pressures this game answers to, from the
 +// first that moves the car to the first that counts as full. Many games treat a light press as full throttle, which leaves a
 +// trigger or a wheel pedal most of its travel without effect. The analog pedals of the racing layouts are spread over this range;
@@ -1523,7 +1536,7 @@
          g_key_note = g_controllers.empty() ? "No controllers detected." : ("Controller: " + g_keys.controller_port1_name);
 @@ -1942,6 +2116,12 @@
  }
-
+ 
  void show_notice() {
 +    if (!g_pad_note.empty() && g_window && !g_menu.is_open()) {
 +        g_note_text = std::move(g_pad_note);
@@ -1542,12 +1555,10 @@
          if (g_beep_on && n.kind > 0 && n.kind < 5) g_beep_request = n.kind;
          refresh_title();
      } else if (!g_notice_text.empty() && static_cast<Sint32>(SDL_GetTicks() - g_notice_until) >= 0) {
-@@ -1977,6 +2156,40 @@
-         g_note_text = std::move(g_slow_text);
-         g_slow_text.clear();
+@@ -1979,6 +2158,40 @@
          g_note_until = SDL_GetTicks() + 10000;
-+        menu_paint(false);
-+    }
+         menu_paint(false);
+     }
 +#ifdef PS2_GPU
 +    // No usable graphics card: say so for 12 s in all. Another note may stand in between; then this one comes back.
 +    // Its last moment counts too, although the note is already cleared above: otherwise some time is always left and it never goes.
@@ -1580,10 +1591,12 @@
 +        std::fprintf(stderr, "[window] the player is told: %s\n", start_hint::kText);
 +        g_note_text = start_hint::kText;
 +        g_note_until = SDL_GetTicks() + start_hint::kMilliseconds;
-         menu_paint(false);
-     }
++        menu_paint(false);
++    }
  }
-@@ -2025,6 +2238,8 @@
+ 
+ // PS2_HITCH_LOG=<ms>: SDL_PollEvent also pumps the system's messages and looks for controllers; say when it, or the handling of
+@@ -2039,6 +2252,8 @@
              sound_device_event(e.adevice);
              continue;
          }
@@ -1592,7 +1605,7 @@
          if (wheel::event(e, g_window)) continue;
          if (menu_event(e)) continue;
          if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
-@@ -2046,6 +2261,8 @@
+@@ -2060,6 +2275,8 @@
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
              menu_paint();  // the panel for the new size
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
@@ -1601,7 +1614,7 @@
              if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                  g_focus_gained_ticks = SDL_GetTicks();
                  reload_keys_if_changed();
-@@ -2070,9 +2287,7 @@
+@@ -2084,9 +2301,7 @@
              match_port1_controller();
              if (g_menu.is_open() && g_menu.on_keys_page()) menu_paint();
          }
@@ -1612,9 +1625,9 @@
      }
      if (g_menu.is_open() && g_menu.capturing()) {
          bool timed_out = false;
-@@ -2100,6 +2315,12 @@
+@@ -2114,6 +2329,12 @@
  }
-
+ 
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
 +    // PS2_NO_SDL_PICTURE=1 (a test aid): a machine without a screen draws every picture with SDL's software renderer. This leaves that
 +    // step out, so a timing run shows what the game itself costs.
@@ -1625,7 +1638,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2223,7 +2444,23 @@
+@@ -2237,7 +2458,23 @@
          SDL_PauseAudioDevice(g_audio, 0);
      }
      if (no_limit()) return;
@@ -1650,7 +1663,7 @@
      if (g_audio && !audio_paced() && !stuck) {
          g_pipe->frame(audio_seconds());
          const double started = audio_seconds();
-@@ -2240,27 +2477,24 @@
+@@ -2254,27 +2491,24 @@
          }
          // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
          const double hold = audio_seconds();
@@ -1684,11 +1697,12 @@
          return;
      }
      const std::uint64_t frequency = SDL_GetPerformanceFrequency();
-@@ -2386,8 +2620,24 @@
+@@ -2400,8 +2634,24 @@
                           target_hz, size.c_str(), tenths / 10, tenths % 10);
          }
      }
-+    const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
+-    mixed = false;
+     const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
 +    // A second that was too slow says so in the log. Many waits: the program and the card waited for each other over values that the game reads
 +    // back. Few waits and little load on the processor: the card is at its limit. (The card's load in the title is only an estimate.)
 +#ifdef PS2_GPU
@@ -1705,12 +1719,11 @@
 +    waits_start = waits;
 +    wait_us_start = wait_us;
 +#endif
-     mixed = false;
--    const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
++    mixed = false;
      char title[192];
      const double queued = queued_ms();
      char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
-@@ -2643,6 +2893,8 @@
+@@ -2665,6 +2915,8 @@
  // The sound device asks for its next block (its own thread): the pipe hands over the game's sound, stretched when the game is slow,
  // and the tone for F5, F8 and F9 is mixed on top, and the player's volume comes last.
  // Only the device thread writes these counters. Read them after closing SDL.
@@ -1719,7 +1732,7 @@
  static std::uint64_t shutdown_frames = 0;
  static bool shutdown_fade = false;
  void audio_callback(void *, Uint8 *stream, int length) {
-@@ -2652,6 +2904,7 @@
+@@ -2674,6 +2926,7 @@
          ps2::crash::enter_thread(ps2::crash::Thread::Sound);
      }
      ps2::crash::test_poll(ps2::crash::Thread::Sound);
@@ -1727,7 +1740,7 @@
      // A final card write or graphics teardown can outlive the last sample.
      // Drain queued audio first, then use the existing click-free fade. Never
      // enter this path for a slow or stalled race that can still produce sound.
-@@ -2706,6 +2959,11 @@
+@@ -2728,6 +2981,11 @@
          std::fprintf(stderr, "[audio] the device got %.2f s of sound in %.2f s; the queue ran dry %llu times (about %.2f s of silence in between), %llu samples dropped\n",
                       static_cast<double>(s.pushed) / 48000.0, wall, static_cast<unsigned long long>(s.dry), static_cast<double>(s.silence) / 48000.0,
                       static_cast<unsigned long long>(s.dropped));
@@ -1739,7 +1752,7 @@
          if (g_pipe->stretch())
              std::fprintf(stderr, "[audio] stretching: %.2f s of game sound played as %.2f s, %.2f s of that stretched (slowest tempo x%.2f; %.2f s at the limit of x%.1f, where it runs dry like without stretching)\n",
                           s.consumed / 48000.0, static_cast<double>(s.played) / 48000.0, static_cast<double>(s.stretched) / 48000.0, 1.0 / s.slowest,
-@@ -2900,10 +3158,26 @@
+@@ -2922,10 +3180,26 @@
      }
      // Also without a device: one can come later (plugged in, chosen in the menu). Until then the pipe drops what it cannot hold.
      if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
@@ -1766,10 +1779,10 @@
      SDL_ShowCursor(SDL_DISABLE);  // no pointer over the game (the title bar and the window's edge still show it)
      g_notice_text = kStartNotice;
      std::fprintf(stderr, "[menu] the quick menu: F1%s on the keyboard, hold Select then press Start (or Guide) on a controller\n",
-@@ -3014,6 +3288,17 @@
+@@ -3036,6 +3310,17 @@
  }  // namespace
  #endif
-
+ 
 +// The threaded loop calls _Exit instead of returning to main. Finish
 +// bounded QA/setup compilations on both paths after stopping the audio.
 +static int finish_window_run(int result) {
@@ -1784,7 +1797,7 @@
  int run_window(const std::function<int()> &emulate) {
  #ifdef _WIN32
      // The graphics start compiles the shaders: about 4 s with DXC on the test laptop (7 s without an answer from the window), 37 s with FXC
-@@ -3050,7 +3335,7 @@
+@@ -3082,7 +3367,7 @@
  #ifdef __APPLE__
          destroy_metal_view();
  #endif
@@ -1793,7 +1806,7 @@
      }
      ps2::g_options.on_vblank = [] {
          ra::tick();
-@@ -3131,6 +3416,7 @@
+@@ -3163,6 +3448,7 @@
      wheel_force::stop();
      wheel::close();
      if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
@@ -1803,11 +1816,10 @@
      std::_Exit(result);
 --- a/host/window.hpp
 +++ b/host/window.hpp
-@@ -1,6 +1,14 @@
- #pragma once
+@@ -2,6 +2,14 @@
  
  #include <functional>
-+
+ 
 +#ifdef TT_PAD_TEST
 +#include <SDL_scancode.h>
 +inline unsigned char tt_test_keys[SDL_NUM_SCANCODES]{};
@@ -1815,9 +1827,10 @@
 +
 +// Result for SDL_VirtualJoystickDesc::Rumble callbacks only.
 +int virtual_rumble_success();
- 
++
  bool open_window(bool fullscreen);
  int run_window(const std::function<int()> &emulate);
+ // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/runtime/include/ps2/system.hpp
 +++ b/runtime/include/ps2/system.hpp
 @@ -224,6 +224,8 @@
@@ -1969,23 +1982,23 @@
  #endif
  WGPUSurface g_surface = nullptr;
  WGPUTextureFormat g_surface_format = WGPUTextureFormat_Undefined;
-@@ -138,6 +141,13 @@
- bool g_scale_edges = true;  // PS2_SCALE_EDGES=0: upscaled 2D pieces drawn as triangles may read past their texels (EDGE_CLAMP in gs.wgsl)
-
+@@ -139,6 +142,13 @@
+ 
  std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1u) * g_field_words; }
-+
+ 
 +// Browser WebGPU reports nanoseconds. Native backends can return raw
 +// ticks (e.g. 19.2 MHz on Intel DX12). Convert only the elapsed ticks.
 +double g_ns_per_tick = 1.0;
 +std::uint64_t elapsed_ns(const std::uint64_t *pair) {
 +    return pair[1] > pair[0] ? static_cast<std::uint64_t>((pair[1] - pair[0]) * g_ns_per_tick + 0.5) : 0;
 +}
-
++
  bool g_timestamps = false;
  std::uint32_t g_vendor_id = 0;  // PCI vendor id of the chosen adapter (0x8086 Intel), 0 when unknown
+ WGPUQuerySet g_queries = nullptr;
 @@ -1067,6 +1077,11 @@
  };
-
+ 
  WGPUBuffer g_cache = nullptr;
 +namespace host_uploads {
 +bool later(WGPUBuffer to, std::uint64_t offset, const void *from, std::uint64_t size);
@@ -2072,7 +2085,7 @@
 @@ -4335,6 +4385,177 @@
      else g_query_pending = false;
  }
-
+ 
 +// Upload buffers in ordinary memory (Linux, Vulkan). wgpuQueueWriteBuffer copies into a staging buffer that the library puts into the card's
 +// own memory where the processor can reach it. The NVIDIA driver can take such a mapping back and restore it page by page; it then came
 +// back without the kernel's memory type tracking, and the copy of a frame's data (5 MB) fell from 1.2 GB/s to 2.3 MB/s: 0.3 pictures a second until
@@ -2304,7 +2317,7 @@
      finish_tiles(true);  // the helper's lists go into the arena before it is measured, copied or uploaded
      place_shapes();
      if (g_bench.capturing) bench_capture();
-@@ -4764,7 +5003,7 @@
+@@ -4775,7 +5014,7 @@
              std::uint64_t t[2];
              std::memcpy(t, mapped, sizeof t);
              if (t[1] > t[0]) {
@@ -2313,10 +2326,10 @@
                  ++g_measured;
              }
          }
-@@ -4933,7 +5172,16 @@
+@@ -4944,7 +5183,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
-
+ 
 +struct CountWait {  // counts one wait for the card
 +    std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
 +    ~CountWait() {
@@ -2330,10 +2343,10 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -5901,9 +6149,19 @@
+@@ -5912,9 +6160,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
-
+ 
 +// Is a graphics card that a program only plays welcome? No: Microsoft's stand-in (the Basic Render Driver, all that Windows offers where the
 +// chip has no Direct3D 12) crashed while it built our draw programs, and the software renderer needs no such detour. For tests:
 +// PS2_GPU_SOFTWARE_ADAPTER=1, or PS2_GPU_FALLBACK, which asks for one.
@@ -2352,7 +2365,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -5961,6 +6219,7 @@
+@@ -5972,6 +6230,7 @@
      g_vendor_id = 0;
  #ifdef _WIN32
      g_prime_startup_uploads = false;
@@ -2360,7 +2373,7 @@
  #endif
      WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
      if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
-@@ -5969,6 +6228,7 @@
+@@ -5980,6 +6239,7 @@
          g_prime_startup_uploads = (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12) &&
                                    info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
                                    os::env("PS2_GPU_PRIME_UPLOAD") != "0";
@@ -2368,7 +2381,7 @@
  #endif
          g_gl = info.backendType == WGPUBackendType_OpenGL || info.backendType == WGPUBackendType_OpenGLES;
          g_vendor_id = info.vendorID;
-@@ -5980,12 +6240,15 @@
+@@ -5991,12 +6251,15 @@
                                                                               : "other";
          const bool software = info.adapterType == WGPUAdapterType_CPU;
  #ifdef _WIN32
@@ -2386,7 +2399,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6011,10 +6274,22 @@
+@@ -6022,10 +6285,22 @@
      limits.maxBufferSize = supported.maxBufferSize;
      WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
      dd.requiredLimits = &limits;
@@ -2410,7 +2423,7 @@
      dd.requiredFeatures = features;
      dd.uncapturedErrorCallbackInfo.callback = on_error;
      bool device_done = false;
-@@ -6319,10 +6594,11 @@
+@@ -6332,10 +6607,11 @@
  #endif
      }
  #endif
@@ -2424,7 +2437,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6330,7 +6606,7 @@
+@@ -6343,7 +6619,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -2433,7 +2446,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -6356,6 +6632,12 @@
+@@ -6369,6 +6645,12 @@
          ScaleSet stale;
          exchange_programs(stale, entry);
      }
@@ -2443,10 +2456,10 @@
 +        std::fprintf(stderr, "[gpu] timestamp period %.6f ns\n", g_ns_per_tick);
 +    }
 +#endif
-
+ 
      if (const std::string spec = os::env("PS2_GPU_PROFILE"); !spec.empty()) {
          char path[512] = {};
-@@ -7549,6 +7831,7 @@
+@@ -7562,6 +7844,7 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -2454,7 +2467,7 @@
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      wt::Scope s(wt::kWait);
-@@ -7725,6 +8008,15 @@
+@@ -7738,6 +8021,15 @@
      if (clut.size() >= kClutEntries) wgpuQueueWriteBuffer(g_queue, g_clut, static_cast<std::uint64_t>(g_clut_slot) * kClutEntries * 4, clut.data(), kClutEntries * 4);
      if (g_live) hw::pal_state(from == to && to == 1 && vram.size() == words ? vram.data() : nullptr, vram.size());
      if (g_live) hw::live_state_loaded();  // memory is the truth: the card's pictures are dropped, nothing is written back
@@ -2469,8 +2482,8 @@
 +#endif
      wait_idle();
  }
-
-@@ -7739,6 +8031,15 @@
+ 
+@@ -7752,6 +8044,15 @@
      std::fprintf(stderr, "[gpu] %llu submits, dispatches:", static_cast<unsigned long long>(g_submits));
      for (int i = 0; i < kPipelines; ++i) std::fprintf(stderr, " %s %llu", kEntryPoints[i], static_cast<unsigned long long>(g_dispatches[i]));
      std::fprintf(stderr, "\n");
@@ -2486,7 +2499,7 @@
      std::fprintf(stderr, "[gpu] mipmaps: %llu setups (%llu shapes) read levels above 0, %llu setups (%llu shapes) only pick the filter per pixel\n",
                   static_cast<unsigned long long>(g_mip_setups), static_cast<unsigned long long>(g_mip_shapes), static_cast<unsigned long long>(g_filter_setups),
                   static_cast<unsigned long long>(g_filter_shapes));
-@@ -8502,15 +8803,6 @@
+@@ -8515,15 +8816,6 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
@@ -2502,7 +2515,7 @@
  #ifdef __EMSCRIPTEN__
      wgpuInstanceProcessEvents(g_instance);
  #else
-@@ -8537,13 +8829,26 @@
+@@ -8550,13 +8842,26 @@
              }
              if (c.busy && (!oldest || c.order < oldest->order)) oldest = &c;
          }
@@ -2674,11 +2687,11 @@
 +    }
  #endif
  }
-
+ 
 @@ -1075,6 +1078,16 @@
-
+ 
  }
-
+ 
 +// PS2_TEST_DRAW_EVERY=<n>: the software renderer draws only from three frames before to one frame after each multiple of n. For long
 +// headless test runs: guest time does not depend on drawing, and captures taken at those multiples stay close to a full run.
 +static bool test_draws_now() {
@@ -2819,10 +2832,10 @@
 +#endif
      std::uint64_t reads = 0, writes = 0, erases = 0, reported = 0;  // pages read, pages written, blocks erased (one line at the end of the run)
  };
-
+ 
 @@ -472,7 +485,7 @@
  }
-
+ 
  // Copies the card file as it is now into its backups folder (see above). `must`: whatever the time since the last copy (the card
 -// about to be written fails the check, so the file there may be the last whole card). Called with the card lock held, before the
 +// about to be written fails the check, so the file there may be the last whole card). Called by the sole writer before the
@@ -2855,12 +2868,12 @@
 +    }
 +    return ok;
  }
-
+ 
  // PS2_TEST_CARD_DIRTY=<frame>[,stop][,hold][,crash] is a switch for scripts/test_memcard.py, not for players. At that frame a marker text is
 @@ -888,12 +912,47 @@
      }
  }
-
+ 
 -// Writes the card file if the game changed the card since the last write. In a hurry (Ctrl+C, the console or terminal closing)
 -// the card lock is waited for only a moment; a card command that still holds it is in the middle of changing a page, so then
 -// the file is not written at all and keeps the last whole card.
@@ -2939,14 +2952,6 @@
 -        complained = true;
 -        c.dirty = true;
 -        return;
--    }
--    std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
--    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
--}
--
--}
--
--// every frame: the file is written 50 frames after the card was last changed (a game writes it in many small steps)
 +#ifndef __EMSCRIPTEN__
 +    if (periodic) {
 +        try {
@@ -2962,16 +2967,19 @@
 +        } catch (...) {
 +            std::fprintf(stderr, "[mc] cannot start card writer, saving synchronously\n");
 +        }
-+    }
+     }
+-    std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
+-    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
 +    std::vector<std::uint8_t>().swap(c.staging);
 +#endif
 +    const bool ok = write_card_file(c, c.data, hurry);
 +    if (ok) c.dirty = false;
 +    card_result(c, ok);
-+}
-+
-+}
-+
+ }
+ 
+ }
+ 
+-// every frame: the file is written 50 frames after the card was last changed (a game writes it in many small steps)
 +// Give the game 50 quiet frames to finish a save. Also collect the result on idle frames.
  void flush_cards() {
      if (snapshot::speculating()) return;
@@ -2992,7 +3000,7 @@
 +    if (quiet >= 50) write_card(false, true);
 +#endif
  }
-
+ 
  // the end of the run (the window was closed, the frame limit was reached, the game stopped, Ctrl+C): the card file is written now
 @@ -949,7 +1046,12 @@
  // the copy could not be written.
@@ -3142,7 +3150,7 @@
  void record_begin_run() { quick::record_run_start(); }
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
-@@ -199,6 +199,43 @@
+@@ -200,6 +200,43 @@
      if (std::fclose(f) != 0 || !written) std::fprintf(stderr, "[capture] Failed to write %s\n", name);
  }
  
@@ -3186,7 +3194,7 @@
  void apply_presses() {
      // Once the last press is over the pad is left alone, so the web page's live input works after a scripted start.
      std::uint64_t last = 0;
-@@ -229,6 +266,7 @@
+@@ -230,6 +267,7 @@
              if (g_frames >= p.frame && g_frames < p.frame + p.frames) axes[p.axis] = p.value;
          for (int a = 0; a < 4; ++a) set_pad_axis(a, axes[a], 0);
      }
@@ -3194,7 +3202,7 @@
  }
  
  std::mutex g_pad_lock;
-@@ -523,7 +561,12 @@
+@@ -524,7 +562,12 @@
      if (!g_options.frames_dir.empty() && frame_capture_requested(g_frames)) dump_frame();
      g_preview.ready = false;
      start_vblank_interrupts();
@@ -3208,7 +3216,7 @@
      if (g_options.save_state_frame && g_frames == g_options.save_state_frame) g_state_request = g_file_state_request = true;
      if (quick::vblank_tick()) g_state_request = true;  // F5, F8 or F9 was pressed: served at the same safe point
      schedule(hw::kEventVblank, now() + frame_cycles(g_frames), vblank);
-@@ -726,7 +769,9 @@
+@@ -727,7 +770,9 @@
      // 11 preserves a VU0 program waiting for a VI write from the EE.
      // 12 adds the four host pads and the selected slot of the multitap (sio2.cpp); an older state has two pads and no slot.
      // 13 adds the HLE RPC calls that wait for their server's IOP thread (sif.cpp, g_hle_waiting); an older state has none.
@@ -3219,7 +3227,7 @@
      s.set_version(version);
      s.tag("ee");
      s.pod(g_cpu);
-@@ -1407,6 +1459,10 @@
+@@ -1434,6 +1479,10 @@
          step(c);
      }
      snapshot::discard();
@@ -3230,7 +3238,7 @@
      quick::finish();  // a quick save or a report that is still being written to the disk
      kernel::dump();
      iop::dump();
-@@ -1437,6 +1493,9 @@
+@@ -1464,6 +1513,9 @@
      dmac::stats();
      gif::stats();
      vif::stats();
@@ -3242,7 +3250,7 @@
                       100.0 * static_cast<double>(skipped) / static_cast<double>(std::max<std::uint64_t>(now() - started_at, 1)));
 --- a/runtime/src/vif.cpp
 +++ b/runtime/src/vif.cpp
-@@ -761,6 +761,22 @@
+@@ -762,6 +762,22 @@
          return;
      }
      const std::size_t old = u.pending.size();
@@ -3320,7 +3328,34 @@
  void note_call(std::uint64_t key, int unit) {
 --- a/runtime/src/vu_micro.cpp
 +++ b/runtime/src/vu_micro.cpp
-@@ -2268,7 +2268,10 @@
+@@ -1206,6 +1206,26 @@
+                      interpret_vu0 ? "PS2_VU0_INTERPRET is set: VU0 programs run in the interpreter" : "");
+ }
+ 
++// PS2_VU_PREPARE=<folder>: vector programs to compile although nothing has started them yet, for a setup that knows more programs than the
++// scenes it plays. Files as PS2_VU_RECORD writes them: the 16 KB of code memory, with the entry in the name (NAME_ENTRY.bin, four hex digits).
++void prepare_programs(const std::string &folder) {
++    std::error_code error;
++    unsigned known = 0, asked = 0;
++    for (std::filesystem::directory_iterator it(ps2::os::path(folder), error), end; !error && it != end; it.increment(error)) {
++        const std::string name = ps2::os::utf8(it->path().filename());
++        if (name.size() < 9 || name.substr(name.size() - 4) != ".bin" || name[name.size() - 9] != '_') continue;
++        const std::uint32_t entry = static_cast<std::uint32_t>(std::strtoul(name.substr(name.size() - 8, 4).c_str(), nullptr, 16)) & 16376u;
++        std::vector<char> code(16384);
++        if (!std::ifstream(it->path(), std::ios::binary).read(code.data(), 16384)) continue;
++        const auto *bytes = reinterpret_cast<const std::uint8_t *>(code.data());
++        const std::uint64_t key = program_key_moved(bytes, reachable(bytes, 16383u, entry), entry, 16383u);
++        if (g_programs.count(key)) ++known;
++        else ++asked, live::unknown(key, entry, bytes);
++        if (!ps2::os::env("PS2_VU_PREPARE_SAY").empty()) std::fprintf(stderr, "[vu] prepare %s: key %016llX\n", name.c_str(), static_cast<unsigned long long>(key));
++    }
++    std::fprintf(stderr, "[vu] %u vector programs to prepare from %s, %u known already\n", asked, folder.c_str(), known);
++}
++
+ // Programs the background thread compiled and loaded (vu_live.cpp) join the table of built-in ones. A program the build knew keeps
+ // its built-in code. What lookup() remembered is thrown away so that programs that were unknown are looked at again.
+ void install_live() {
+@@ -2268,7 +2288,10 @@
      UpperOut out;
      static std::uint64_t total = 0, calls = 0;
      static const bool count = std::getenv("PS2_VU_COUNT") != nullptr;
@@ -3448,7 +3483,7 @@
  }
 --- a/tests/iop_thbase.cpp
 +++ b/tests/iop_thbase.cpp
-@@ -97,7 +97,13 @@
+@@ -170,7 +170,13 @@
          g_thbase[index] = op & 0x03FFFFFFu;
      }
      for (unsigned index : kThsemap) g_thsemap[index] = iop::ram32(stub_address(kThsemap, index, 0x100)) & 0x03FFFFFFu;
@@ -3619,7 +3654,7 @@
              defaults_popup_choice_ = 1;  // default to Cancel for safety
              return Command::none;
 @@ -639,8 +640,9 @@
-
+ 
      y += page.space.gap * s;
      footer_y_ = out.y + y;
 -    full_row(h_rows + t_rows, "Restore Defaults");
@@ -3627,21 +3662,21 @@
 +    full_row(h_rows + t_rows, "Controllers: pass to the next player");
 +    full_row(h_rows + t_rows + 1, "Restore Defaults");
 +    full_row(h_rows + t_rows + 2, "Back");
-
+ 
      y += page.space.before_line * s;
      c.fill(pad * s, y, inner_w, std::max(1, s / 2), kFrame);
 --- a/runtime/src/gs/gpu/gpu.hpp
 +++ b/runtime/src/gs/gpu/gpu.hpp
 @@ -2,6 +2,7 @@
-
+ 
  #include "../gs.hpp"
-
+ 
 +#include <atomic>
  #include <cstdint>
  #include <string>
  #include <vector>
 @@ -27,6 +28,10 @@
-
+ 
  extern Mode g_current_mode;  // set by init(); read through mode() on every shape, so it is not a call
  inline Mode mode() { return g_current_mode; }
 +// Waits for values that the game reads back from the card: how many and how long, since the start. For the log line of a slow second.
@@ -3665,7 +3700,7 @@
 +        if (!s.tag_at(0, "iopio")) throw std::runtime_error("state section mismatch at iopio");
 +    }
  }
-
+ 
  }
 --- a/runtime/src/gs/raster.cpp
 +++ b/runtime/src/gs/raster.cpp
@@ -3709,7 +3744,7 @@
 +// For the text of a key file from an older version: when all its keys are still the old defaults, they are replaced by the new ones and true
 +// comes back. Otherwise nothing changes. `base` is what a line that is missing in the file stands for.
 +bool renew_defaults(std::string &text, Config &base);
-
+ 
  // Reads the text of a key file on top of `config` (which starts as defaults()). Every problem becomes a line in `problems`; the
  // line it is about is ignored, the rest still counts.
 --- /dev/null
@@ -3743,3 +3778,201 @@
 +};
 +
 +}  // namespace start_hint
+--- a/runtime/src/dispatch.cpp
++++ b/runtime/src/dispatch.cpp
+@@ -5,6 +5,7 @@
+ #include "ps2/generated.hpp"
+ #include "ps2/snapshot.hpp"
+ #include "ps2/os.hpp"
++#include <unordered_set>
+ #include "ps2/system.hpp"
+ #include "dispatch_cache.hpp"
+ 
+@@ -584,12 +585,17 @@
+     std::uint32_t lo = 0, hi = 0;
+ };
+ InterpRange g_forced;
++std::unordered_set<std::uint32_t> g_live_attempts, g_live_fallback;
++bool g_repeated_live_fallback = false;
+ bool g_force_tier1 = false;
+ 
+ }
+ 
+ void read_dispatch_switches() {
+ #ifndef __EMSCRIPTEN__
++    g_repeated_live_fallback = os::env("PS2_EE_LIVE_REPEATED_INTERPRET") == "1";
++    g_live_attempts.clear();
++    g_live_fallback.clear();
+     InterpRange r;
+     if (const char *s = std::getenv("PS2_INTERP_RANGE"); s && *s) {
+         if (std::string(s) == "all") r = {true, 0, 0xFFFFFFFFu};
+@@ -602,8 +608,11 @@
+ #endif
+ }
+ 
+-bool interp_forced_any() { return g_forced.on; }
+-bool interp_forced(std::uint32_t pc) { return g_forced.on && pc - g_forced.lo < g_forced.hi - g_forced.lo; }
++bool interp_forced_any() { return g_forced.on || !g_live_fallback.empty(); }
++bool interp_forced(std::uint32_t pc) {
++    return (g_forced.on && pc - g_forced.lo < g_forced.hi - g_forced.lo) ||
++           (!g_live_fallback.empty() && g_live_fallback.contains(pc));
++}
+ 
+ bool async_for_misses() {
+ #ifdef __EMSCRIPTEN__
+@@ -687,7 +696,7 @@
+     const std::uint32_t pc = c.pc;
+     if (pc & kUnwind) return;
+     if (pc == kHandlerReturn || pc == kIdle) return;
+-    if (g_force_tier1 || (g_forced.on && interp_forced(pc))) [[clang::musttail]] return interpret(c, 0u, depth);
++    if (g_force_tier1 || interp_forced(pc)) [[clang::musttail]] return interpret(c, 0u, depth);
+     const UnitInfo *u = unit_for(pc);
+     const std::uint16_t id = u ? u->entries[(pc - u->base) >> 2] : 0;
+     if (!id) {
+@@ -711,7 +720,13 @@
+ #endif
+             // Only platforms without a first tier retain synchronous compilation.
+             if constexpr (ee::tier1::supported) break;
+-            if (translated || !ee::live::translate_missing(pc)) break;
++            if (translated) break;
++            if (g_repeated_live_fallback && ee::live::active() && !g_live_attempts.insert(pc).second) {
++                g_live_fallback.insert(pc);
++                std::fprintf(stderr, "[ee] repeated translation at 0x%08X; interpreting this entry for the rest of the run\n", pc);
++                [[clang::musttail]] return interpret(c, 0u, depth);
++            }
++            if (!ee::live::translate_missing(pc)) break;
+         }
+         missing_code(c, pc);
+         return;
+--- a/host/main.cpp
++++ b/host/main.cpp
+@@ -1054,7 +1054,10 @@
+             std::string cache = setting == "1" || setting == "on" ? std::string() : setting;
+             if (cache.empty() && use_self_bundle) cache = ps2::disc::ensure_bundle_live_cache("vu1-live");  // libraries packed with the game
+             if (cache.empty()) cache = ps2::os::utf8(data_dir / "vu1-live");
+-            while_window_open(window, [&] { ps2::vu::live::start(cache); });
++            while_window_open(window, [&] {
++                ps2::vu::live::start(cache);
++                if (const std::string folder = ps2::os::env("PS2_VU_PREPARE"); !folder.empty()) ps2::vu::prepare_programs(folder);
++            });
+         }
+     }
+     // Hot IOP blocks (e.g. sound drivers) are compiled to native code in the background while the game runs.
+--- a/runtime/include/ps2/vu_live.hpp
++++ b/runtime/include/ps2/vu_live.hpp
+@@ -48,3 +48,8 @@
+ std::vector<Program> take_vu0();
+ 
+ }  // namespace ps2::vu::live
++
++// vu_micro.cpp: programs of a folder are compiled before anything starts them (PS2_VU_PREPARE).
++namespace ps2::vu {
++void prepare_programs(const std::string &folder);
++}
+--- /dev/null
++++ b/tests/iop_alarms.cpp
+@@ -0,0 +1,104 @@
++// No game data: cancelled alarms of the IOP's thread manager (thbase 35 SetAlarm, 37 CancelAlarm) are gone at once, and only those.
++// They used to stay in the list, marked, and every later CancelAlarm walked all of them, so a driver that sets and cancels an alarm in
++// every picture made the game slower for as long as it ran. Build: ninja ps2alarmtest, run ps2alarmtest (prints "alarms: 0 failed").
++#include "iop/kernel.hpp"
++#include "ps2/state.hpp"
++
++#include <chrono>
++#include <cstdio>
++#include <cstring>
++#include <vector>
++
++namespace {
++namespace iop = ps2::iop;
++namespace kernel = ps2::iop::kernel;
++
++int failed = 0;
++void check(bool ok, const char *message) {
++    if (!ok) { ++failed; std::fprintf(stderr, "FAIL: %s\n", message); }
++}
++
++// One import table (thbase 35 and 37) at 0x000 of the image. Code: 0x180 is the alarm's handler, it adds one to the word its argument
++// points at and returns 0 (not again); 0x1E0 is the module's start.
++std::vector<std::uint8_t> module() {
++    std::vector<std::uint8_t> elf(0x300);
++    const auto put = [&](std::size_t at, auto value) { std::memcpy(elf.data() + at, &value, sizeof value); };
++    std::memcpy(elf.data(), "\177ELF\1\1\1", 7);
++    put(16, std::uint16_t{0xFF80}); put(18, std::uint16_t{8}); put(20, 1u);
++    put(28, 52u); put(40, std::uint16_t{52}); put(42, std::uint16_t{32}); put(44, std::uint16_t{2});
++    put(52, 0x70000080u); put(56, 0x80u);
++    put(84, 1u); put(88, 0x100u); put(100, 0x200u); put(104, 0x200u);
++    put(0x84, 0x1E0u);
++    put(0x100, 0x41E00000u); put(0x108, 0x101u);
++    std::memcpy(elf.data() + 0x10C, "thbase", 6);
++    put(0x114, 0x03E00008u); put(0x118, 0x24000000u | 35u);
++    put(0x11C, 0x03E00008u); put(0x120, 0x24000000u | 37u);
++    const std::uint32_t handler[] = {0x8C880000u, 0u, 0x25080001u, 0xAC880000u, 0x03E00008u, 0x00001021u};
++    for (std::size_t i = 0; i < 6; ++i) put(0x280 + i * 4, handler[i]);
++    put(0x2E0, 0x03E00008u);
++    return elf;
++}
++
++std::uint32_t g_set = 0, g_cancel = 0, g_clock = 0, g_handler = 0;
++std::uint32_t call(std::uint32_t function, std::uint32_t a0, std::uint32_t a1, std::uint32_t a2 = 0) {
++    iop::Cpu c{};
++    c.r[4] = a0; c.r[5] = a1; c.r[6] = a2;
++    iop::call_hle(c, function);
++    return c.r[2];
++}
++void set_alarm(std::uint32_t cycles, std::uint32_t counter) {
++    iop::set_ram32(g_clock, cycles);
++    iop::set_ram32(g_clock + 4, 0);
++    call(g_set, g_clock, g_handler, counter);
++}
++void cancel_alarm(std::uint32_t counter) { call(g_cancel, g_handler, counter); }
++std::size_t state_size() {
++    ps2::state::Writer saved;
++    kernel::libs_state(saved);  // the part that holds the alarms
++    return saved.out.size();
++}
++}  // namespace
++
++int main() {
++    iop::reset();
++    const int id = iop::load_module_buffer(module(), "alarm-test.irx", "");
++    if (id <= 0) return std::fprintf(stderr, "FAIL: the module does not load\n"), 1;
++    const std::uint32_t base = kernel::modules().at(id).base;
++    g_set = iop::ram32(base + 0x14) & 0x03FFFFFFu;
++    g_cancel = iop::ram32(base + 0x1C) & 0x03FFFFFFu;
++    g_handler = base + 0x180;
++    iop::run(65536);
++    g_clock = kernel::alloc(0x100);
++    const std::uint32_t one = g_clock + 0x10, two = g_clock + 0x20, three = g_clock + 0x30;
++    for (std::uint32_t at : {one, two, three}) iop::set_ram32(at, 0);
++
++    // One of three alarms with the same handler is cancelled: the others still ring, once.
++    set_alarm(1000, one); set_alarm(1000, two); set_alarm(2000, three);
++    cancel_alarm(two);
++    for (int i = 0; i < 8; ++i) iop::run(65536);
++    check(iop::ram32(one) == 1 && iop::ram32(three) == 1, "the alarms that were not cancelled ring once");
++    check(iop::ram32(two) == 0, "a cancelled alarm does not ring");
++    cancel_alarm(one);  // it has rung: nothing to cancel
++    set_alarm(1000, two);
++    for (int i = 0; i < 8; ++i) iop::run(65536);
++    check(iop::ram32(two) == 1, "an alarm set again after a cancel rings");
++
++    // A driver that sets and cancels an alarm all the time leaves nothing behind.
++    const auto pairs = [&](int n) {
++        const auto began = std::chrono::steady_clock::now();
++        for (int i = 0; i < n; ++i) { set_alarm(1000, one); cancel_alarm(one); if (i % 100 == 99) iop::run(65536); }
++        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
++    };
++    pairs(100);
++    for (int i = 0; i < 8; ++i) iop::run(65536);
++    const std::size_t before = state_size();
++    const double first = pairs(1000);
++    pairs(8000);
++    const double last = pairs(1000);
++    for (int i = 0; i < 8; ++i) iop::run(65536);
++    const std::size_t after = state_size();
++    std::printf("1,000 pairs: %.2f ms at first, %.2f ms after 9,000 more; saved state %zu and %zu bytes\n", first, last, before, after);
++    check(after == before, "10,000 cancelled alarms leave nothing in the saved state");
++    std::printf("alarms: %d failed\n", failed);
++    return failed != 0;
++}

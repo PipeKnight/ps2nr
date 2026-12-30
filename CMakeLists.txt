@@ -20,7 +20,10 @@ set(PS2_RUNTIME_LIB "" CACHE FILEPATH "libps2runtime.a built earlier from this s
 # keeps SDL2.dll beside the program.
 option(PS2_WIN_STATIC "Link ps2run.exe fully static, for the single-file pack" OFF)
 option(PS2_REQUIRE_SDL2 "Require SDL2 for a playable native runner" OFF)
-option(PS2_GS_PCSX2 "Build PCSX2's graphics part (pcsx2-gs, MIT) and link it into ps2run; PS2_GS=pcsx2 draws with it" OFF)
+if(PS2_GS_PCSX2)
+    message(FATAL_ERROR "This SDK does not include PCSX2's renderer. Configure with -DPS2_GS_PCSX2=OFF.")
+endif()
+set(PS2_GS_PCSX2 OFF)
 option(PS2_PRESENT_CAPTURE "Windows, tests: let ps2run save the pictures it presents (tests/present_capture.hpp)" OFF)
 
 if(PS2_REQUIRE_SDL2 AND NOT EMSCRIPTEN)

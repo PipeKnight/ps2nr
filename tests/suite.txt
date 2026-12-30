@@ -198,7 +198,6 @@ push  tests/pack_split.py
 push  tests/build_fallback.py
 push  tests/port_stale.py
 push  tests/switch_early.py
-push  @seconds=600 CXX={cxx} tests/spu2_diff.py
 push  @unix tests/setup.py
 push  @unix tests/sdl2_configure.py
 push  tests/pcsx2_setup.py
@@ -248,15 +247,15 @@ card  @seconds=900 tests/self_read_tri.py --runtime {runtime}
 card  @seconds=900 tests/zmerge_alias.py --runtime {runtime}
 
 # --- in a step or job of its own
-own   ps2pcsx2losslogtest              # the renderer job
-own   ps2pcsx2wiretest                 # the renderer job's library and an adapter
-own   ps2pcsx2losstest                 # the same
-own   ps2pcsx2cuttest                  # the same
-own   ps2pcsx2menutest                 # the same
-own   tests/pcsx2_gs_isa.py            # the renderer job
-own   tests/pcsx2_list.py              # the renderer job
-own   tests/linux_names.py             # reads the renderer's library
-own   tests/gs_auto.py                 # needs a Windows game build with the renderer
+own   ps2pcsx2losslogtest              # needs PCSX2's renderer, which is not in this repository
+own   ps2pcsx2wiretest                 # needs PCSX2's renderer, which is not in this repository
+own   ps2pcsx2losstest                 # needs PCSX2's renderer, which is not in this repository
+own   ps2pcsx2cuttest                  # needs PCSX2's renderer, which is not in this repository
+own   ps2pcsx2menutest                 # needs PCSX2's renderer, which is not in this repository
+own   tests/pcsx2_gs_isa.py            # needs PCSX2's renderer, which is not in this repository
+own   tests/pcsx2_list.py              # needs PCSX2's renderer, which is not in this repository
+push  @unix CXX={cxx} tests/linux_names.py
+own   tests/gs_auto.py                 # the same, on Windows
 own   tests/ee_tier1_suite.py          # after scripts/autotests.py
 own   tests/vu_efu.py                  # after scripts/autotests.py vu/lower/efu
 own   tests/disc_layer1_cases.py       # after scripts/autotests.py cpu/ee/alu
