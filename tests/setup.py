@@ -397,7 +397,7 @@ if [ "${3:-}" = --reinstall ]; then touch "$ROOT/sdl-ready"; fi
             self.script(tools / name, 'exit 0\n')
         (self.bin / 'sdl2-config').unlink()
         (self.root / 'disc.iso').touch()
-        result = subprocess.run(['/bin/bash', str(self.root / 'scripts/port.sh'), 'game',
+        result = subprocess.run([BASH, str(self.root / 'scripts/port.sh'), 'game',
                                  str(self.root / 'disc.iso'), '--native-only'],
                                 env=self.env, text=True, capture_output=True)
         self.assertEqual(result.returncode, 77, result.stderr)
