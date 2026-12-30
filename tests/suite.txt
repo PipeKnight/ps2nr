@@ -139,7 +139,9 @@ push  @seconds=900 ps2tilelisttest
 push  @seconds=900 ps2striplisttest
 push  ps2displaylinestest
 push  ps2timewaittest
-push  @alone @seconds=600 ps2queuestresstest
+push  @seconds=600 ps2queuestresstest
+push  @macos @seconds=600 PS2_QUEUE_SLEEP=1 ps2queuestresstest   # the way of macOS before 14.4
+nightly @seconds=1200 PS2_STRESS_ROUNDS=3 ps2queuestresstest
 push  ps2idctexacttest 1000000
 nightly @seconds=900 ps2idctexacttest
 push  ps2ipuoutendtest

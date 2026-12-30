@@ -30,6 +30,11 @@
 #else
 #include <chrono>
 #include <thread>
+#if defined(__APPLE__) && __has_include(<os/os_sync_wait_on_address.h>)
+#include <os/clock.h>
+#include <os/os_sync_wait_on_address.h>
+#define PS2_APPLE_WAKE 1
+#endif
 #endif
 
 namespace ps2::gs::queue {
@@ -102,6 +107,29 @@ void futex_wait(std::atomic<std::uint32_t> &word, std::uint32_t seen, int timeou
 }
 
 void futex_wake(std::atomic<std::uint32_t> &word) { WakeByAddressAll(&word); }
+#elif defined(PS2_APPLE_WAKE)
+// macOS has the same kind of wait since 14.4. Before that version, and with PS2_QUEUE_SLEEP=1 to compare, a thread without work sleeps for a
+// millisecond and looks again. Both sides ask here, so they always use the same way.
+bool apple_wake() {
+    static const bool on = [] {
+        if (std::getenv("PS2_QUEUE_SLEEP")) return false;
+        if (__builtin_available(macOS 14.4, *)) return true;
+        return false;
+    }();
+    return on;
+}
+
+void futex_wait(std::atomic<std::uint32_t> &word, std::uint32_t seen, int timeout_ms) {
+    if (__builtin_available(macOS 14.4, *)) {
+        if (timeout_ms < 0) os_sync_wait_on_address(&word, seen, sizeof seen, OS_SYNC_WAIT_ON_ADDRESS_NONE);
+        else if (timeout_ms > 0)  // the call refuses a limit of 0
+            os_sync_wait_on_address_with_timeout(&word, seen, sizeof seen, OS_SYNC_WAIT_ON_ADDRESS_NONE, OS_CLOCK_MACH_ABSOLUTE_TIME, static_cast<std::uint64_t>(timeout_ms) * 1000000u);
+    }
+}
+
+void futex_wake(std::atomic<std::uint32_t> &word) {
+    if (__builtin_available(macOS 14.4, *)) os_sync_wake_by_address_all(&word, sizeof word, OS_SYNC_WAKE_BY_ADDRESS_NONE);
+}
 #endif
 
 }
@@ -125,7 +153,11 @@ void wait(std::atomic<std::uint32_t> &value, std::uint32_t seen, Wait why) {
 #elif defined(__linux__) || defined(_WIN32)
     futex_wait(value, seen, -1);
 #else
-    value.wait(seen);
+#ifdef PS2_APPLE_WAKE
+    if (apple_wake()) futex_wait(value, seen, -1);
+    else
+#endif
+        value.wait(seen);
 #endif
     if (t0) note_wait(why, now_ns() - t0);
 }
@@ -136,7 +168,11 @@ void notify(std::atomic<std::uint32_t> &value) {
 #elif defined(__linux__) || defined(_WIN32)
     futex_wake(value);
 #else
-    value.notify_all();
+#ifdef PS2_APPLE_WAKE
+    if (apple_wake()) futex_wake(value);
+    else
+#endif
+        value.notify_all();
 #endif
 }
 
@@ -353,7 +389,11 @@ void Ring::wait_for_space(std::uint64_t until_tail) {
         futex_wait(freed_, seen, 1);
 #else
         (void)seen;
-        std::this_thread::sleep_for(std::chrono::microseconds(100));
+#ifdef PS2_APPLE_WAKE
+        if (apple_wake()) futex_wait(freed_, seen, 1);
+        else
+#endif
+            std::this_thread::sleep_for(std::chrono::microseconds(100));
 #endif
     }
     producer_waiting_.store(0, std::memory_order_relaxed);
@@ -492,7 +532,11 @@ void Ring::wait_for_work(int timeout_ms) {
     }
 #else
     (void)seen;
-    std::this_thread::sleep_for(std::chrono::milliseconds(std::min(timeout_ms, 1)));
+#ifdef PS2_APPLE_WAKE
+    if (apple_wake()) futex_wait(posted_, seen, timeout_ms);
+    else
+#endif
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::min(timeout_ms, 1)));
 #endif
     consumer_waiting_.store(0, std::memory_order_relaxed);   // awake (woken, timed out or never asleep): no wake needed until the next sleep
 }
