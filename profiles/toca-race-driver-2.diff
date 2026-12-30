@@ -978,7 +978,7 @@
 -            g_file = nullptr;
 -        }
 -        return true;
-+    if (path == kBundleSentinel && open_bundle(path)) return true;
++    if ((path == kBundleSentinel && open_bundle(path)) || open_folder(path)) return true;
 +#ifdef PS2_DVD_CHD
 +    if (upper(os::utf8(os::path(path).extension())) == ".CHD") {
 +        auto image = std::make_shared<DvdChd>();
