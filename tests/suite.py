@@ -61,6 +61,7 @@ class Test:
             raise ValueError(f'tests/suite.txt:{number}: cannot read this line')
         self.words = words
         self.text = ' '.join(words)
+        self.name = ' '.join([*(f'{k}={v}' for k, v in self.env.items()), self.text])  # as it is shown: the list may run a program in several ways
         self.script = words[0] if words[0].endswith(('.py', '.ps1')) else None
 
     def programs(self):
@@ -171,11 +172,11 @@ def main():
         return 1 if absent or gone else 0
 
     groups = args.group or ['push']
-    tests = [t for t in read_list() if t.group in groups and t.here and args.only in t.text]
+    tests = [t for t in read_list() if t.group in groups and t.here and args.only in t.name]
     if args.unlisted:
         tests += [Test(f'push {name}', 0) for name in missing()[0] if name.startswith('ps2') and name not in HELPERS]
     if args.list:
-        print('\n'.join(f'{t.group:8} {t.text}' for t in tests))
+        print('\n'.join(f'{t.group:8} {t.name}' for t in tests))
         return 0
     if not tests:
         sys.exit('no test matches')
@@ -192,7 +193,7 @@ def main():
     skipped = [t for t in tests if t.needs and not (ROOT / t.needs).exists()]
     tests = [t for t in tests if t not in skipped]
     for test in skipped:
-        print(f'skip          {test.text}: {test.needs} is not here')
+        print(f'skip          {test.name}: {test.needs} is not here')
 
     code = 0
     if not args.no_build and any(t.programs() or '{' in t.text for t in tests):
@@ -204,7 +205,7 @@ def main():
         ninja = cached(build, 'CMAKE_MAKE_PROGRAM') or 'ninja'
         known = set(re.findall(r'(?m)^([^\s:]+): phony', subprocess.run([ninja, '-C', str(build), '-t', 'targets', 'all'], capture_output=True, text=True).stdout))
         for test in [t for t in tests if (t.profile or not t.number) and not set(t.programs()) <= known]:
-            print(f'skip          {test.text}: this build has no such program')
+            print(f'skip          {test.name}: this build has no such program')
             skipped.append(test)
             tests.remove(test)
         programs = sorted(programs & known)
@@ -217,8 +218,8 @@ def main():
 
     def report(result):
         test, why, seconds, log = result
-        times.append((seconds, test.text))
-        print(f'{"FAIL" if why else "ok  "} {seconds:7.1f} s  {test.text}' + (f': {why}' if why else ''), flush=True)
+        times.append((seconds, test.name))
+        print(f'{"FAIL" if why else "ok  "} {seconds:7.1f} s  {test.name}' + (f': {why}' if why else ''), flush=True)
         if why:
             failed.append((test, why))
             text = log.read_text(encoding='utf-8', errors='replace').splitlines()
@@ -235,7 +236,7 @@ def main():
 
     print('longest: ' + ', '.join(f'{text} {seconds:.0f} s' for seconds, text in sorted(times, reverse=True)[:8]))
     for test, why in failed:
-        print(f'FAILED  {test.text}: {why}')
+        print(f'FAILED  {test.name}: {why}')
     print(f'suite: {len(tests)} tests, {len(failed)} failed, {len(skipped)} skipped' + ('' if code == 0 else '; the build had errors'))
     return 1 if failed or code else 0
 

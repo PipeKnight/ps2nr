@@ -29,6 +29,8 @@ class SuiteTests(unittest.TestCase):
         test = suite.read_list('# note\n\nnightly A=1 @alone @seconds=9 ps2x --y {bin}/ps2z  # why\n')[0]
         self.assertEqual((test.group, test.env, test.alone, test.seconds), ('nightly', {'A': '1'}, True, 9))
         self.assertEqual((test.text, test.programs()), ('ps2x --y {bin}/ps2z', ['ps2x', 'ps2z']))
+        self.assertEqual(suite.read_list('push @alone PS2_A=1 ps2x')[0].name, 'PS2_A=1 ps2x')
+        self.assertEqual(suite.read_list('push @alone ps2x')[0].name, 'ps2x')
         self.assertTrue(suite.read_list('card @profile @needs=no/such/file ps2x')[0].profile)
         for bad in ('push', 'sometimes ps2x', 'push @never ps2x'):
             with self.assertRaises(ValueError):
