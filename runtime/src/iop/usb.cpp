@@ -736,9 +736,10 @@ void state(ps2::state::Stream &s) {
         s.pod(dev);
         regs[0x00] = regs[0x17] = 0;
     }
-    if (!on) std::memcpy(g_stub, regs, sizeof g_stub);  // the converter of such a state is unplugged: the game hears nothing more from it
-    if (s.loading() && !on && wheel_usb::enabled()) wheel_bus.restore();
-    else if (with_device) {
+    if (!on) {
+        std::memcpy(g_stub, regs, sizeof g_stub);  // the converter of such a state is unplugged: the game hears nothing more from it
+        if (wheel_usb::enabled()) wheel_bus.restore();
+    } else if (with_device) {
         g_hc = hc;
         g_dev = dev;
         check_loaded();
