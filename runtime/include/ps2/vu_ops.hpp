@@ -1552,6 +1552,25 @@ struct FlagPipeV : FlagPipe {
     }
 };
 
+// Compiled VU0 programs with no flag readers or FSSET can postpone MAC
+// packing until exit. Every site contributes sticky bits, including the
+// maximum magnitude that exact VU0 arithmetic can produce.
+struct FlagPipeExact : FlagPipeV {
+    v4u overflow{};
+    template <unsigned D>
+    PS2_VU_INLINE void record(v4u v) {
+        v = written<D>(v);
+        fv[0] = v;
+        fn = 1;
+        add_sticky(v);
+        overflow |= (v4u)((v & 0x7FFFFFFFu) == 0x7FFFFFFFu);
+    }
+    PS2_VU_INLINE void finish(Vu0Regs &r) const {
+        FlagPipeV::finish(r);
+        if (__builtin_reduce_or(overflow)) r.status |= 0x200u;
+    }
+};
+
 template <std::uint32_t Mask = vu::kVu1Qwords - 1>
 PS2_VU_INLINE std::uint8_t *qword(std::uint8_t *mem, std::uint32_t index) { return mem + (index & Mask) * 16u; }
 PS2_VU_INLINE void set_vi(Vu0Regs &r, unsigned i, std::uint32_t v) {

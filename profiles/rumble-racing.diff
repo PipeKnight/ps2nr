@@ -1569,7 +1569,7 @@
          if (fs::is_directory(out_dir, ec)) {
 --- a/recomp/vurecomp_gen.cpp
 +++ b/recomp/vurecomp_gen.cpp
-@@ -646,8 +646,8 @@
+@@ -647,8 +647,8 @@
  // key of the subroutine at its entry in the code memory as it is (vu::vu0_key, cached until the code changes) before it goes there.
  // A return goes back into the program (its code is the program's own, checked by the key at the start). Any other target (a subroutine
  // this build does not know, changed code) puts registers and data memory back as they were at the start and runs the whole program
@@ -1580,7 +1580,7 @@
  struct Calls {
      std::vector<std::uint8_t> code;                              // the program's recording with the subroutines' code put in
      std::vector<std::uint32_t> pcs;                              // the pairs of the program and of every subroutine
-@@ -690,11 +690,56 @@
+@@ -691,11 +691,56 @@
              if (std::find(own.begin(), own.end(), back) == own.end()) return false;
              c.returns.push_back(back);
          }
@@ -1639,7 +1639,7 @@
      }
      for (std::uint32_t pc : own) if (!plain(p.code, pc)) return false;
      c.code = p.code;
-@@ -912,6 +957,75 @@
+@@ -913,6 +958,75 @@
      }
      const ps2::vu::StallPlan plan = ps2::vu::stall_plan(p.code.data(), kMask, pcs, p.entry, dyn ? &calls.targets : nullptr, e_handoff);
      if (!plan.ok) return {};
@@ -1715,7 +1715,7 @@
      for (std::uint32_t pc : pcs) live_in[pc] = false;
      for (bool changed = true; changed;) {
          changed = false;
-@@ -1173,8 +1287,22 @@
+@@ -1176,8 +1290,22 @@
      };
      bool any_back = false;
      for (std::uint32_t pc : pcs) any_back = any_back || back(pc) || wrap_back(pc);
@@ -1740,7 +1740,7 @@
      if (!delay.empty()) o += "    std::uint16_t bk = 0, next_bk = 0;\n    unsigned bi = 0;\n    (void)bk;\n    (void)next_bk;\n    (void)bi;\n";
      // An instruction whose stall depends on the path that led to it reads the pipeline state index `st` the edges set.
      const auto list = [](const auto &v) {
-@@ -1406,7 +1534,10 @@
+@@ -1409,7 +1537,10 @@
              if (!(hi & 0x80000000u) && l.supported) body += l.after_upper;
          }
          std::string stop;
@@ -1749,10 +1749,10 @@
 +            if (pc == (p.entry & kMask)) stop = "if (vu::stopped()) return; ";
 +            if (!looped.empty()) stop += "++steps; ";
 +        } else if (p.unit == 0) {
-             stop = std::format("if (steps >= 1000000u) {{ std::fprintf(stderr, \"[vu0] program at 0x{:04X} did not end\\n\"); return; }} ", p.entry);
-             stop += "if (!(steps & 255u) && vu::stopped()) return; ++steps; ";
-         }
-@@ -1530,7 +1661,7 @@
+             const char *finish = exact_end ? "fl.finish(r); " : "";
+             stop = std::format("if (steps >= 1000000u) {{ {}std::fprintf(stderr, \"[vu0] program at 0x{:04X} did not end\\n\"); return; }} ", finish, p.entry);
+             stop += exact_end ? "if (!(steps & 255u) && vu::stopped()) { fl.finish(r); return; } ++steps; "
+@@ -1535,7 +1666,7 @@
          else if (next < pc) o += std::format("    {}{}goto {};\n", wrap_count, edge(next), label(next));
          else if (const std::string e = edge(next); !e.empty()) o += "    " + e + "\n";
      }
@@ -1761,12 +1761,12 @@
      if (any_back) {
          o += "give_up:\n";
          if (moved) o += "    vu::abort_kick(packet);\n";
-@@ -1623,7 +1754,7 @@
+@@ -1628,7 +1759,7 @@
  // 32: VU1 programs read their float constants (pairs with the I bit) from the code memory; their key does not hold them (#310).
  // 33: the EFU uses integer arithmetic and can run under the body's rounding mode.
  // 34: the processor rounds toward zero and flushes tiny results, so no result is cleaned any more; Q stays in a vector register.
--const char *const kGeneratorVersion = "vurecomp 34";
-+const char *const kGeneratorVersion = "vurecomp 34 fixed-jr calls-1";
+-const char *const kGeneratorVersion = "vurecomp 35";
++const char *const kGeneratorVersion = "vurecomp 35 fixed-jr calls-1";
  
  // The key a program is built and found under, worked out from its code: VU0 keeps program_key (the address counts), VU1 has program_key_moved
  // (the same code at any address is one program). A recording of the old kind (VU1, its name holds a key that counted the address) is a
@@ -3146,7 +3146,7 @@
  void install_live() {
 --- a/scripts/test_vu0_codegen.py
 +++ b/scripts/test_vu0_codegen.py
-@@ -125,12 +125,40 @@
+@@ -126,12 +126,40 @@
  }
  }
  '''
@@ -3187,7 +3187,7 @@
  int main(int argc, char **argv) {
      std::vector<ps2::vurecomp::Input> inputs;
      const auto add = [&](const std::vector<tc::Pair> &pairs, unsigned entry = 0, int unit = 0) {
-@@ -154,6 +182,16 @@
+@@ -155,6 +183,16 @@
          if (text.empty()) { std::fprintf(stderr, "call program %u was not compiled\n", i); return 8; }
          if (text.find("vu::vu0_key(") == std::string::npos || text.find("goto bail;") == std::string::npos) { std::fprintf(stderr, "call program %u has no checked call\n", i); return 8; }
      }
@@ -3204,7 +3204,7 @@
      // Code wrap and 4 KiB data wrap, plus final flags with no microcode reader.
      add({{tc::sq(15, 1, 0, 256), tc::add(3, 1, 2) | tc::kEnd}, {tc::lq(15, 4, 0, 256), tc::kUnop}}, 4088);
      add({{tc::kLnop, tc::fmac(0x28, 0, 3, 1, 2) | tc::kEnd}, tc::kNop});
-@@ -248,6 +286,7 @@
+@@ -249,6 +287,7 @@
  #endif
  #include "tops.h"
  #include "calls.h"
@@ -3212,7 +3212,7 @@
  namespace ps2::vu { extern std::uint64_t g_vu0_restarts, g_vu0_compiled; }
  void register_generated_vu();
  static unsigned padding_calls = 0;
-@@ -260,6 +299,7 @@
+@@ -261,6 +300,7 @@
  static unsigned calls = 0, equivalent_calls = 0;
  static void equivalent(Vu0Regs &, std::uint8_t *) { ++equivalent_calls; ps2::vu::interpret(0, 0); }
  static void wrong(Vu0Regs &r, std::uint8_t *) { ++calls; r.vi[7] = 0xBAD; }
@@ -3220,7 +3220,7 @@
  static void compare(const std::vector<tc::Pair> &pairs, unsigned seed, unsigned entry = 0,
                      int unit = 0, bool replace_code = true, void (*init)(Vu0Regs &, std::uint8_t *) = nullptr) {
      const unsigned size = unit ? 16384u : 4096u;
-@@ -273,6 +313,7 @@
+@@ -274,6 +314,7 @@
      auto &r = vu::regs(unit);
      std::memset(data, 0, size);
      if (init) { std::memset(&r, 0, sizeof r); init(r, data); } else tc::random_init(r, data, seed);
@@ -3228,7 +3228,7 @@
      const auto before = r;
      const std::vector<std::uint8_t> memory(data, data + size);
      vu::run(unit, entry);
-@@ -398,11 +439,31 @@
+@@ -399,11 +440,31 @@
      std::puts("Live VU0 library build and differential check passed");
      return 0;
  }
@@ -3260,7 +3260,7 @@
      check_tops();
      for (unsigned i = 0; i < 150; ++i) compare(tc::random_program(i), i);
      unsigned i = 0;
-@@ -477,9 +538,11 @@
+@@ -487,9 +548,11 @@
      (tmp / 'cases.h').write_text(fixtures['CASES_H'])
      (tmp / 'tops.h').write_text(TOP_CASES)
      (tmp / 'calls.h').write_text(CALLS_H)
@@ -3272,8 +3272,8 @@
 +            '-DSTUB_PROGRAMS=%du' % STUB_PROGRAMS]
      run(base + [str(tmp / 'generator.cpp'), '-o', str(tmp / 'generator')])
      run([str(tmp / 'generator'), str(tmp)])
-     run(base + [str(tmp / 'driver.cpp'), 'runtime/src/vu_micro.cpp', 'runtime/src/vu_jit_web.cpp']
-@@ -498,6 +561,7 @@
+     build([], [tmp / 'driver.cpp', 'runtime/src/vu_micro.cpp', 'runtime/src/vu_jit_web.cpp', *sorted(tmp.glob('vu1_*.cpp'))], tmp / 'check')
+@@ -507,6 +570,7 @@
      call_record = tmp / 'recorded-calls'
      called = run([str(tmp / 'check'), 'calls'], env={**environment, 'PS2_VU0_RECORD': str(call_record)})
      print(called.stdout, end='')

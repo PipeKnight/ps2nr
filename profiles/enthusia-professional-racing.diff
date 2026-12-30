@@ -1581,7 +1581,7 @@
  // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/recomp/vurecomp_gen.cpp
 +++ b/recomp/vurecomp_gen.cpp
-@@ -229,6 +229,12 @@
+@@ -230,6 +230,12 @@
          const auto vf0_operand = [&](bool second) { return second ? ((src == Vec || src == Bc) && !ft) : !fs; };
          // (vf00 as one of the two registers makes every lane constant, so the lanes written do not matter here.)
          const bool constant_lanes = vf0_operand(false) || vf0_operand(true);
@@ -1594,12 +1594,12 @@
          if (constant_lanes && kind != Add && kind != Madd) {
              std::string &constant = vf0_operand(true) ? nb : ns;
              constant = std::format("vopaque({})", constant);
-@@ -1623,7 +1629,7 @@
+@@ -1628,7 +1634,7 @@
  // 32: VU1 programs read their float constants (pairs with the I bit) from the code memory; their key does not hold them (#310).
  // 33: the EFU uses integer arithmetic and can run under the body's rounding mode.
  // 34: the processor rounds toward zero and flushes tiny results, so no result is cleaned any more; Q stays in a vector register.
--const char *const kGeneratorVersion = "vurecomp 34";
-+const char *const kGeneratorVersion = "vurecomp 34 guard";
+-const char *const kGeneratorVersion = "vurecomp 35";
++const char *const kGeneratorVersion = "vurecomp 35 guard";
  
  // The key a program is built and found under, worked out from its code: VU0 keeps program_key (the address counts), VU1 has program_key_moved
  // (the same code at any address is one program). A recording of the old kind (VU1, its name holds a key that counted the address) is a
@@ -1626,7 +1626,7 @@
  inline float mul_cut(float a, float b) {
 --- a/runtime/include/ps2/vu_ops.hpp
 +++ b/runtime/include/ps2/vu_ops.hpp
-@@ -1860,6 +1860,19 @@
+@@ -1879,6 +1879,19 @@
  #define PS2_VU_DAZ 0
  #endif
  

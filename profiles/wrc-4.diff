@@ -1750,7 +1750,7 @@
              unsigned entry = 0;
 --- a/recomp/vurecomp_gen.cpp
 +++ b/recomp/vurecomp_gen.cpp
-@@ -229,6 +229,12 @@
+@@ -230,6 +230,12 @@
          const auto vf0_operand = [&](bool second) { return second ? ((src == Vec || src == Bc) && !ft) : !fs; };
          // (vf00 as one of the two registers makes every lane constant, so the lanes written do not matter here.)
          const bool constant_lanes = vf0_operand(false) || vf0_operand(true);
@@ -1763,7 +1763,7 @@
          if (constant_lanes && kind != Add && kind != Madd) {
              std::string &constant = vf0_operand(true) ? nb : ns;
              constant = std::format("vopaque({})", constant);
-@@ -238,8 +244,8 @@
+@@ -239,8 +245,8 @@
          case Sub: u.pre += std::format("const v4u uv = vsubd({}, {}); ", ns, nb); break;
          case Mul:
          case Opmula: u.pre += std::format("const v4u uv = vmuld({}, {}); ", ns, nb); break;
@@ -1774,12 +1774,12 @@
          }
      }
      // The exact form (VU0) of ADD, SUB, MUL, MADD, MSUB, OPMULA and OPMSUB: all four lanes at once with the four-lane helpers of
-@@ -1623,7 +1629,7 @@
+@@ -1628,7 +1634,7 @@
  // 32: VU1 programs read their float constants (pairs with the I bit) from the code memory; their key does not hold them (#310).
  // 33: the EFU uses integer arithmetic and can run under the body's rounding mode.
  // 34: the processor rounds toward zero and flushes tiny results, so no result is cleaned any more; Q stays in a vector register.
--const char *const kGeneratorVersion = "vurecomp 34";
-+const char *const kGeneratorVersion = "vurecomp 34 guard madd";
+-const char *const kGeneratorVersion = "vurecomp 35";
++const char *const kGeneratorVersion = "vurecomp 35 guard madd";
  
  // The key a program is built and found under, worked out from its code: VU0 keeps program_key (the address counts), VU1 has program_key_moved
  // (the same code at any address is one program). A recording of the old kind (VU1, its name holds a key that counted the address) is a
@@ -1822,7 +1822,7 @@
      const float p = static_cast<float>(d);
 --- a/runtime/include/ps2/vu_ops.hpp
 +++ b/runtime/include/ps2/vu_ops.hpp
-@@ -1860,6 +1860,19 @@
+@@ -1879,6 +1879,19 @@
  #define PS2_VU_DAZ 0
  #endif
  
@@ -1842,7 +1842,7 @@
  inline constexpr std::uint32_t kNoHop = 0xFFFFFFFFu;
  // The operands of a program that cleans every result at once (vurecomp_gen.cpp, `worth`), with or without SSE4.1.
  PS2_VU_INLINE v4u vshadow_eager(const Reg128 &r) { return vfix(vload(r)); }
-@@ -1888,8 +1901,23 @@
+@@ -1907,8 +1920,23 @@
  PS2_VU_INLINE v4u vaddd(v4u a, v4u b) { return vopaque((v4u)((v4f)a + (v4f)b)); }
  PS2_VU_INLINE v4u vsubd(v4u a, v4u b) { return vopaque((v4u)((v4f)a - (v4f)b)); }
  PS2_VU_INLINE v4u vmuld(v4u a, v4u b) { return vopaque((v4u)((v4f)a * (v4f)b)); }
@@ -1868,7 +1868,7 @@
  // DIV in a body, at a pair where MXCSR is the body's for certain (the generator's `daz_in`): the processor's own single-precision
  // divide, a few instructions in line instead of the call to vu::div (the biggest single piece of the vector-unit thread in the
  // God of War fights: about 12 %). With the rounding toward zero, the quotient of two normal numbers comes out cut to 24 bits, as
-@@ -1989,8 +2017,20 @@
+@@ -2008,8 +2036,20 @@
  PS2_VU_INLINE v4u vaddd(v4u a, v4u b) { return vaddn(a, b); }
  PS2_VU_INLINE v4u vsubd(v4u a, v4u b) { return vsubn(a, b); }
  PS2_VU_INLINE v4u vmuld(v4u a, v4u b) { return vmuln(a, b); }
