@@ -3,6 +3,9 @@
 A made-up game that never reads the controllers runs twice, once with buttons held while the quick save is made and once without. After the
 quick load nothing is held in either run, so both machines must be the same. Recording is off: a new recording hands over all controllers
 by itself and would hide the fault.
+
+The same program then gets quick saves and state files of other versions: each must be refused with a message that says what is wrong, and
+the game goes on.
 """
 import os
 from pathlib import Path
@@ -32,6 +35,39 @@ def states(runner, program, folder, *press):
     return found
 
 
+def other_versions(runner, program, folder):
+    folder.mkdir()
+    file = folder / 'machine.state'
+    env = dict(os.environ, PS2_GS='cpu', PS2_EE_LIVE='0', SDL_AUDIODRIVER='dummy')
+
+    def play(frames, *more, keys=''):
+        return subprocess.run([runner, program, '--no-record', '--frames', str(frames), '--quick-dir', folder, *more], capture_output=True, text=True,
+                              errors='replace', timeout=120, env=dict(env, PS2_TEST_KEYS=keys) if keys else env)
+
+    play(6, '--save-state', f'4:{file}', keys='3:save')
+    quick, = folder.rglob('quick_*.state')
+    good, state = quick.read_bytes(), file.read_bytes()
+    at = 8  # behind the magic word
+    now = int.from_bytes(good[at:at + 4], 'little')
+    if not 4 < now < 1000 or state[:12] != good[:12]:
+        raise RuntimeError(f'no version number where it was expected: {good[:16]!r}')
+
+    def version(data, number):
+        return data[:at] + number.to_bytes(4, 'little') + data[at + 4:]
+
+    for data, words in ((version(good, now + 1), 'The newest quick save needs a newer version of the program: '), (version(good, 3), 'The newest quick save cannot be used: '),
+                        (good[:len(good) // 2], 'The newest quick save cannot be used: '), (good, 'Loaded (F8)')):
+        quick.write_bytes(data)
+        run = play(8, keys='3:load')
+        if run.returncode or f'[keys] {words}' not in run.stderr or 'stopped after 8 frames' not in run.stderr and data is not good:
+            raise RuntimeError(f'expected "{words}":\n{run.stderr[-3000:]}')
+    for number, words in ((now + 1, 'a newer build'), (3, 'too old a build')):
+        file.write_bytes(version(state, number))
+        run = play(8, '--load-state', file)
+        if not run.returncode or f'this state was saved by {words} of the program (state version {number}; this build reads 4 to {now})' not in run.stderr:
+            raise RuntimeError(f'expected "{words}":\n{run.stderr[-3000:]}')
+
+
 def main():
     name = 'quick-load-pads-test'
     work = ROOT / 'build' / name
@@ -49,6 +85,9 @@ def main():
     if after != expected:
         raise RuntimeError('a button that was held at the quick save is still down after the quick load')
     print('After a quick load the game has the live controllers.')
+    with tempfile.TemporaryDirectory(prefix='quick-load-versions-') as temp:
+        other_versions(runner, program, Path(temp) / 'states')
+    print('Saves of other versions are refused with the reason.')
 
 
 if __name__ == '__main__':

@@ -2201,17 +2201,7 @@
      } else {
 --- a/runtime/src/quick_keys.inc
 +++ b/runtime/src/quick_keys.inc
-@@ -380,6 +380,9 @@
- void replay_end(int status, const std::string &why) {
-     g_rep.status = status;
-     g_rep.finished = true;
-+    // frame_check runs before on_vblank and even before the frame limit.
-+    // Do not cancel the last VU batch while the renderer is catching up.
-+    if (status == 0) drain_vu_thread();
-     halt(why);
- }
- 
-@@ -633,19 +636,23 @@
+@@ -636,13 +636,13 @@
      });
  }
  
@@ -2228,19 +2218,16 @@
      }
      const fs::path file = all.back();
      std::vector<std::uint8_t> data;
-     if (!read_whole(file, data) || !looks_like_state(data)) {
--        notice(4, "The newest quick save cannot be used: " + os::utf8(file.filename()));
+@@ -652,7 +652,7 @@
+             std::memcpy(&version, data.data() + sizeof kStateMagic, sizeof version);
+         notice(4, std::string(version > kStateVersion ? "The newest quick save needs a newer version of the program: " : "The newest quick save cannot be used: ") +
+                       os::utf8(file.filename()));
 -        return;
-+        std::uint32_t version = 0;
-+        if (data.size() >= sizeof kStateMagic + sizeof version && std::memcmp(data.data(), kStateMagic, sizeof kStateMagic) == 0)
-+            std::memcpy(&version, data.data() + sizeof kStateMagic, sizeof version);
-+        notice(4, std::string(version > kStateVersion ? "The newest quick save needs a newer version of the program: " : "The newest quick save cannot be used: ") +
-+                      os::utf8(file.filename()));
 +        return false;
      }
      // What the machine is now, so a load that fails half way (a bug, not a damaged file: that was checked above) can be undone.
      state::Writer before;
-@@ -665,7 +672,7 @@
+@@ -672,7 +672,7 @@
              halt("a quick load failed and could not be undone");
              notice(4, "The quick load failed and the game cannot go on");
          }
@@ -2249,7 +2236,7 @@
      }
      // As load_state() does: the state's memory may come from a build with other patches (a cave's data words, a switch table), and
      // the emulation goes on from this point at once, not at the next frame boundary where the patches would be put back.
-@@ -677,6 +684,7 @@
+@@ -689,6 +689,7 @@
      std::fprintf(stderr, "[state] quick load %s (frame %llu)\n", os::utf8(file).c_str(), static_cast<unsigned long long>(g_frames));
      const std::string note = card_note(file);
      notice(2, note.empty() ? "Loaded (F8)" : "Loaded (F8) - " + note);
@@ -2257,7 +2244,7 @@
  }
  
  // ---- the picture of a report ----
-@@ -1029,6 +1037,8 @@
+@@ -1041,6 +1042,8 @@
      else notice(4, "Renderer not changed: " + why);
  }
  
@@ -2266,7 +2253,7 @@
  // on the emulation thread, at the safe point
  void service() {
      const bool lost = gs::backend_is_lost();
-@@ -1040,8 +1050,11 @@
+@@ -1052,8 +1055,11 @@
          want &= ~kRenderer;  // a player who pressed it as well wanted to leave, too
      }
      if (want & kReport) report(false);
@@ -2279,7 +2266,7 @@
      if (want & kRenderer) change_renderer();
      std::fprintf(stderr, "[keys] the game stood still for %.0f ms\n", std::chrono::duration<double, std::milli>(Clock::now() - start).count());
  }
-@@ -1055,6 +1068,7 @@
+@@ -1067,6 +1073,7 @@
  
  }  // namespace quick
  
@@ -2341,52 +2328,6 @@
  }
  
  std::mutex g_pad_lock;
-@@ -524,7 +562,12 @@
-     if (!g_options.frames_dir.empty() && frame_capture_requested(g_frames)) dump_frame();
-     g_preview.ready = false;
-     start_vblank_interrupts();
--    if (g_options.max_frames && g_frames >= g_options.max_frames) halt("frame limit reached");
-+    if (g_options.max_frames && g_frames >= g_options.max_frames) {
-+        // halt() cancels even the first instruction of a queued VU program.
-+        // Finish the last pictures before signalling cancellation.
-+        drain_vu_thread();
-+        halt("frame limit reached");
-+    }
-     if (g_options.save_state_frame && g_frames == g_options.save_state_frame) g_state_request = g_file_state_request = true;
-     if (quick::vblank_tick()) g_state_request = true;  // F5, F8 or F9 was pressed: served at the same safe point
-     schedule(hw::kEventVblank, now() + frame_cycles(g_frames), vblank);
-@@ -727,7 +770,9 @@
-     // 11 preserves a VU0 program waiting for a VI write from the EE.
-     // 12 adds the four host pads and the selected slot of the multitap (sio2.cpp); an older state has two pads and no slot.
-     // 13 adds the HLE RPC calls that wait for their server's IOP thread (sif.cpp, g_hle_waiting); an older state has none.
--    if (version != kStateVersion && !(s.loading() && (version >= 4 && version < kStateVersion))) throw std::runtime_error("state file from another version");
-+    if (version < 4 || version > kStateVersion)
-+        throw std::runtime_error(std::string("this state was saved by ") + (version < 4 ? "too old a" : "a newer") + " build of the program (state version " +
-+                                 std::to_string(version) + "; this build reads 4 to " + std::to_string(kStateVersion) + ")");
-     s.set_version(version);
-     s.tag("ee");
-     s.pod(g_cpu);
-@@ -1434,6 +1479,10 @@
-         step(c);
-     }
-     snapshot::discard();
-+    // post_present allows two outstanding pictures. Send the idle fence
-+    // through the VU and render queues before reading their counters and
-+    // before run_window stops pumping the renderer.
-+    if (gs::queue::active()) gs::flush_and_wait();
-     quick::finish();  // a quick save or a report that is still being written to the disk
-     kernel::dump();
-     iop::dump();
-@@ -1464,6 +1513,9 @@
-     dmac::stats();
-     gif::stats();
-     vif::stats();
-+    if (std::getenv("PS2_FRAME_LOG"))
-+        std::fprintf(stderr, "[vu1] %llu interpreted calls at exit\n",
-+                     static_cast<unsigned long long>(vu1_interpreted_calls()));
-     if (const std::uint64_t skipped = hw::spin_skipped_cycles())
-         std::fprintf(stderr, "[spin] %llu cycles of waiting loops skipped (%.1f %% of the time since this run started)\n", static_cast<unsigned long long>(skipped),
-                      100.0 * static_cast<double>(skipped) / static_cast<double>(std::max<std::uint64_t>(now() - started_at, 1)));
 --- a/runtime/src/vu_micro.cpp
 +++ b/runtime/src/vu_micro.cpp
 @@ -1206,6 +1206,26 @@

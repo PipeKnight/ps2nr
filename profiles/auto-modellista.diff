@@ -3908,7 +3908,7 @@
      for (std::uint32_t i = 0; i < len / 4; ++i) {
          const std::uint32_t v = ld32(base + i * 4);
          if (v != last[i] || g_frames == 0) {
-@@ -650,7 +732,8 @@
+@@ -660,7 +742,8 @@
  namespace {
  
  constexpr char kStateMagic[8] = {'P', 'S', '2', 'S', 'T', 'A', 'T', 'E'};

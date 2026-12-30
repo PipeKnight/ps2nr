@@ -380,6 +380,9 @@ Replay g_rep;
 void replay_end(int status, const std::string &why) {
     g_rep.status = status;
     g_rep.finished = true;
+    // frame_check runs before on_vblank and even before the frame limit.
+    // Do not cancel the last VU batch while the renderer is catching up.
+    if (status == 0) drain_vu_thread();
     halt(why);
 }
 
@@ -644,7 +647,11 @@ void load() {
     const fs::path file = all.back();
     std::vector<std::uint8_t> data;
     if (!read_whole(file, data) || !looks_like_state(data)) {
-        notice(4, "The newest quick save cannot be used: " + os::utf8(file.filename()));
+        std::uint32_t version = 0;
+        if (data.size() >= sizeof kStateMagic + sizeof version && std::memcmp(data.data(), kStateMagic, sizeof kStateMagic) == 0)
+            std::memcpy(&version, data.data() + sizeof kStateMagic, sizeof version);
+        notice(4, std::string(version > kStateVersion ? "The newest quick save needs a newer version of the program: " : "The newest quick save cannot be used: ") +
+                      os::utf8(file.filename()));
         return;
     }
     // What the machine is now, so a load that fails half way (a bug, not a damaged file: that was checked above) can be undone.

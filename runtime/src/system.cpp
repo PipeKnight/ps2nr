@@ -524,7 +524,12 @@ void vblank() {
     if (!g_options.frames_dir.empty() && frame_capture_requested(g_frames)) dump_frame();
     g_preview.ready = false;
     start_vblank_interrupts();
-    if (g_options.max_frames && g_frames >= g_options.max_frames) halt("frame limit reached");
+    if (g_options.max_frames && g_frames >= g_options.max_frames) {
+        // halt() cancels even the first instruction of a queued VU program.
+        // Finish the last pictures before signalling cancellation.
+        drain_vu_thread();
+        halt("frame limit reached");
+    }
     if (g_options.save_state_frame && g_frames == g_options.save_state_frame) g_state_request = g_file_state_request = true;
     if (quick::vblank_tick()) g_state_request = true;  // F5, F8 or F9 was pressed: served at the same safe point
     schedule(hw::kEventVblank, now() + frame_cycles(g_frames), vblank);
@@ -732,7 +737,9 @@ void machine_state(state::Stream &s) {
     // 11 preserves a VU0 program waiting for a VI write from the EE.
     // 12 adds the four host pads and the selected slot of the multitap (sio2.cpp); an older state has two pads and no slot.
     // 13 adds the HLE RPC calls that wait for their server's IOP thread (sif.cpp, g_hle_waiting); an older state has none.
-    if (version != kStateVersion && !(s.loading() && (version >= 4 && version < kStateVersion))) throw std::runtime_error("state file from another version");
+    if (version < 4 || version > kStateVersion)
+        throw std::runtime_error(std::string("this state was saved by ") + (version < 4 ? "too old a" : "a newer") + " build of the program (state version " +
+                                 std::to_string(version) + "; this build reads 4 to " + std::to_string(kStateVersion) + ")");
     s.set_version(version);
     s.tag("ee");
     s.pod(g_cpu);
@@ -1439,6 +1446,10 @@ int run() {
         step(c);
     }
     snapshot::discard();
+    // post_present allows two outstanding pictures. Send the idle fence
+    // through the VU and render queues before reading their counters and
+    // before run_window stops pumping the renderer.
+    if (gs::queue::active()) gs::flush_and_wait();
     quick::finish();  // a quick save or a report that is still being written to the disk
     kernel::dump();
     iop::dump();
@@ -1469,6 +1480,9 @@ int run() {
     dmac::stats();
     gif::stats();
     vif::stats();
+    if (std::getenv("PS2_FRAME_LOG"))
+        std::fprintf(stderr, "[vu1] %llu interpreted calls at exit\n",
+                     static_cast<unsigned long long>(vu1_interpreted_calls()));
     if (const std::uint64_t skipped = hw::spin_skipped_cycles())
         std::fprintf(stderr, "[spin] %llu cycles of waiting loops skipped (%.1f %% of the time since this run started)\n", static_cast<unsigned long long>(skipped),
                      100.0 * static_cast<double>(skipped) / static_cast<double>(std::max<std::uint64_t>(now() - started_at, 1)));
