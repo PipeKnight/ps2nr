@@ -383,13 +383,17 @@ def compute_ee_live_stamp(
     """
     source = os.path.join(repo_root, "runtime", "src", "ee_live.cpp")
     with open(source, "rb") as sf:
-        version = re.search(
-            rb'^constexpr const char \*kGeneratorVersion\s*=\s*"([^"\r\n]+)";', sf.read(), re.MULTILINE,
-        )
+        text = sf.read()
+        version = re.search(rb'^constexpr const char \*kGeneratorVersion\s*=\s*"([^"\r\n]+)";', text, re.MULTILINE)
     if not version:
         raise ValueError(f"Could not read the EE live generator version from {source}")
+    # the headers in the order in which the runtime puts them into the stamp; a game's profile may add one
+    listed = re.search(rb"for \(const char \*text : \{([^}]+)\}\)", text)
+    if not listed:
+        raise ValueError(f"Could not read the list of headers from {source}")
+    symbols = re.findall(r"kLiveHdr(\w+)", listed[1].decode())
     h = _fnv1a64(0xCBF29CE484222325, version[1])
-    for hdr_name in ("cpu", "fpu", "vu", "memory", "mmi", "generated", "ee_live_abi"):
+    for hdr_name in (re.sub(r"(?<!^)(?=[A-Z])", "_", symbol).lower() for symbol in symbols):
         hdr_path = os.path.join(repo_root, "runtime", "include", "ps2", f"{hdr_name}.hpp")
         with open(hdr_path, "rb") as hf:
             # CMake's embedded raw string has LF even when Git checks out CRLF.
