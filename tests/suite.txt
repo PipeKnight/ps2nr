@@ -202,7 +202,8 @@ push  tests/switch_early.py
 push  @unix tests/setup.py
 push  @unix tests/sdl2_configure.py
 push  tests/pcsx2_setup.py
-push  @linux @seconds=600 tests/run_ahead.py {bin}/ps2snapshottest
+# Run-ahead needs runtime/src/snapshot_pages.cpp, which has no way yet to follow changed pages on a Mac (docs/qa-plan.md).
+push  @linux @x86 @seconds=600 tests/run_ahead.py {bin}/ps2snapshottest
 push  CXX={cxx} tests/gs_zero_line.py --runtime {runtime}
 push  @windows @needs=tools/portable/busybox/busybox.exe tests/odd_path.py
 

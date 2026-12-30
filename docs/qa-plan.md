@@ -30,6 +30,8 @@ GitHub's machines run everything that needs no game. That is free for a public r
 - **A flaky test** is repaired. Repeating it until it is green hides the fault.
 - Actions are pinned by commit and run with the least permissions. No disc, game data or generated game code goes there.
 
+**Known gaps.** Run-ahead works on Windows and x86-64 Linux only. On a Mac `runtime/src/snapshot_pages.cpp` cannot follow changed memory pages, so saving the checkpoint fails and `tests/run_ahead.py` and `tests/run_ahead_elf.py` do not run there. The first machine-code tier for the EE is limited to the same two systems. BusyBox's site refuses GitHub's machines, so the Windows jobs skip the tests that need it, by name.
+
 ## 1. Milestone 0 — Comparable runs
 
 ### Offline checks available now
