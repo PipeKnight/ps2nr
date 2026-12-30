@@ -1828,44 +1828,7 @@
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
          if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
-@@ -4179,8 +4180,34 @@
-             for (std::size_t k = i; k < j; ++k) clut ? hw::live_reader(g_pre[k].range.lo, g_pre[k].range.hi) : hw::live_writer(g_pre[k].range.lo, g_pre[k].range.hi);
-         }
-         const std::size_t before = g_commands.size();
--        if (clut) g_commands.push_back({kLoadClut, (count + 15) / 16, 1, push_params({offset, count})});  // one workgroup per 16 palette loads (CLUT_CHUNK in gs.wgsl)
--        else dispatch_linear(kUpload, total, push_params({offset, count, total}));
-+        if (clut) {
-+            // Mirror CLUT_CHUNK in gs.wgsl. One scan over these immutable records supplies the last writer
-+            // for each 16-entry bank at the start of each workgroup's chunk.
-+            constexpr std::uint32_t loads_per_group = 16, banks = kClutEntries / 16;
-+            const std::uint32_t groups = (count + loads_per_group - 1) / loads_per_group;
-+            std::uint32_t prefix_offset = 0;
-+            if (groups > 1) {
-+                std::uint32_t *prefix = g_arena.grow((groups - 1) * banks);
-+                prefix_offset = static_cast<std::uint32_t>(prefix - g_arena.data());
-+                std::array<std::uint32_t, banks> last;
-+                last.fill(~0u);
-+                const std::uint32_t prefix_end = (groups - 1) * loads_per_group;
-+                for (std::uint32_t n = 0; n < prefix_end; ++n) {
-+                    const std::uint32_t entries = g_pre[i + n].rec[10];
-+                    const std::uint32_t start = (entries & 0xFFFFu) / 16;
-+                    const std::uint32_t written = (entries >> 16) / 16;
-+                    for (std::uint32_t bank = 0; bank < written; ++bank)
-+                        last[(start + bank) % banks] = n;
-+                    if ((n + 1) % loads_per_group == 0) {
-+                        std::copy(last.begin(), last.end(), prefix);
-+                        prefix += banks;
-+                    }
-+                }
-+            }
-+            g_commands.push_back({kLoadClut, groups, 1, push_params({offset, count, prefix_offset})});
-+        } else {
-+            dispatch_linear(kUpload, total, push_params({offset, count, total}));
-+        }
-         if (g_bench.capturing && hw::enabled() && g_commands.size() > before) {
-             Range both;
-             for (std::size_t k = i; k < j; ++k) both.add(g_pre[k].range.lo, g_pre[k].range.hi);
-@@ -5158,7 +5185,16 @@
+@@ -5184,7 +5185,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
  
@@ -1882,7 +1845,7 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -6126,9 +6162,19 @@
+@@ -6152,9 +6162,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
  
@@ -1904,7 +1867,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -6186,6 +6232,7 @@
+@@ -6212,6 +6232,7 @@
      g_vendor_id = 0;
  #ifdef _WIN32
      g_prime_startup_uploads = false;
@@ -1912,7 +1875,7 @@
  #endif
      WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
      if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
-@@ -6194,6 +6241,7 @@
+@@ -6220,6 +6241,7 @@
          g_prime_startup_uploads = (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12) &&
                                    info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
                                    os::env("PS2_GPU_PRIME_UPLOAD") != "0";
@@ -1920,7 +1883,7 @@
  #endif
          g_gl = info.backendType == WGPUBackendType_OpenGL || info.backendType == WGPUBackendType_OpenGLES;
          g_vendor_id = info.vendorID;
-@@ -6205,12 +6253,15 @@
+@@ -6231,12 +6253,15 @@
                                                                               : "other";
          const bool software = info.adapterType == WGPUAdapterType_CPU;
  #ifdef _WIN32
@@ -1938,7 +1901,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6558,10 +6609,11 @@
+@@ -6584,10 +6609,11 @@
  #endif
      }
  #endif
@@ -1952,7 +1915,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6569,7 +6621,7 @@
+@@ -6595,7 +6621,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -1961,7 +1924,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -7794,6 +7846,7 @@
+@@ -7820,6 +7846,7 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -1969,7 +1932,7 @@
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      wt::Scope s(wt::kWait);
-@@ -7970,6 +8023,15 @@
+@@ -7996,6 +8023,15 @@
      if (clut.size() >= kClutEntries) wgpuQueueWriteBuffer(g_queue, g_clut, static_cast<std::uint64_t>(g_clut_slot) * kClutEntries * 4, clut.data(), kClutEntries * 4);
      if (g_live) hw::pal_state(from == to && to == 1 && vram.size() == words ? vram.data() : nullptr, vram.size());
      if (g_live) hw::live_state_loaded();  // memory is the truth: the card's pictures are dropped, nothing is written back
@@ -1985,7 +1948,7 @@
      wait_idle();
  }
  
-@@ -8756,15 +8818,6 @@
+@@ -8782,15 +8818,6 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
@@ -2001,7 +1964,7 @@
  #ifdef __EMSCRIPTEN__
      wgpuInstanceProcessEvents(g_instance);
  #else
-@@ -8791,13 +8844,26 @@
+@@ -8817,13 +8844,26 @@
              }
              if (c.busy && (!oldest || c.order < oldest->order)) oldest = &c;
          }
@@ -2032,72 +1995,7 @@
      const auto draw_picture = [&]() {
 --- a/runtime/src/gs/gpu/gs.wgsl
 +++ b/runtime/src/gs/gpu/gs.wgsl
-@@ -454,8 +454,8 @@
- // no slot twice. One after another in one workgroup with a barrier between them, a command of a few hundred loads kept one part of the chip
- // busy for most of a millisecond. Now every thread keeps two of the 512 entries in hand and writes them into each load's slot itself, so no
- // load waits for the slot before it to land in memory, and the loads are cut into chunks of CLUT_CHUNK, one chunk per workgroup: a chunk's
--// entries start from what the last earlier load that writes each entry read (looked for four loads at a time), else from the slot before the
--// first load, which is what they held one by one. Graphics memory does not change during the command, so every read gives what it gave then.
-+// entries come from the last earlier load that wrote each 16-entry bank, or from the slot before the first load. The CPU records these
-+// indices in a prefix table at prm(2). Graphics memory does not change during the command, so every read gives what it gave then.
- @compute @workgroup_size(256)
- fn load_clut(@builtin(local_invocation_index) k: u32, @builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-     let first = prm(0u);
-@@ -466,45 +466,22 @@
-     for (var c = wid.x * CLUT_CHUNK; c < count; c = c + groups.x * CLUT_CHUNK) {
-         var m0 = CLUT_NONE;
-         var m1 = CLUT_NONE;
--        var e0 = 0u;
--        var e1 = 0u;
--        var m = c;
--        while (m > 0u && (m0 == CLUT_NONE || m1 == CLUT_NONE)) {
--            var d = vec4<u32>(0u);  // 0: writes no entry
--            d.x = data[first + (m - 1u) * 12u + 10u];
--            if (m > 1u) {
--                d.y = data[first + (m - 2u) * 12u + 10u];
--            }
--            if (m > 2u) {
--                d.z = data[first + (m - 3u) * 12u + 10u];
--            }
--            if (m > 3u) {
--                d.w = data[first + (m - 4u) * 12u + 10u];
--            }
--            for (var i = 0u; i < 4u; i = i + 1u) {
--                let di = d[i];
--                let a = clut_entry(di, j0);
--                let b = clut_entry(di, j1);
--                if (m0 == CLUT_NONE && a < (di >> 16u)) {
--                    m0 = m - 1u - i;
--                    e0 = a;
--                }
--                if (m1 == CLUT_NONE && b < (di >> 16u)) {
--                    m1 = m - 1u - i;
--                    e1 = b;
--                }
--            }
--            m = m - min(m, 4u);
-+        if (c != 0u) {
-+            let prefix = prm(2u) + (c / CLUT_CHUNK - 1u) * 32u;
-+            m0 = data[prefix + j0 / 16u];
-+            m1 = data[prefix + j1 / 16u];
-         }
-         var v0 = 0u;
-         var v1 = 0u;
-         if (m0 != CLUT_NONE) {
--            v0 = clut_read(first + m0 * 12u, e0);
-+            let r = first + m0 * 12u;
-+            v0 = clut_read(r, clut_entry(data[r + 10u], j0));
-         } else {
-             v0 = clut[before + j0];
-         }
-         if (m1 != CLUT_NONE) {
--            v1 = clut_read(first + m1 * 12u, e1);
-+            let r = first + m1 * 12u;
-+            v1 = clut_read(r, clut_entry(data[r + 10u], j1));
-         } else {
-             v1 = clut[before + j1];
-         }
-@@ -1519,6 +1496,16 @@
+@@ -1496,6 +1496,16 @@
      return select(w, -w, swap);
  }
  
@@ -2114,7 +2012,7 @@
  fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
      rt_copy = false;
      // word 1: the kind of shape in the low byte, bit 8 when the texture is an upscaled picture the GS drew (gpu.cpp, kUpscaledSource),
-@@ -1738,7 +1725,7 @@
+@@ -1715,7 +1725,7 @@
                  if (steps != 0) {
                      t = f32(k) / f32(steps);
                  }

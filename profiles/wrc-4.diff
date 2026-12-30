@@ -2854,44 +2854,7 @@
      g_shape_params.push_back(param);
      if (job) {  // the helper has the records; the slots wait for its numbers
          job->param = param;
-@@ -4179,8 +4344,34 @@
-             for (std::size_t k = i; k < j; ++k) clut ? hw::live_reader(g_pre[k].range.lo, g_pre[k].range.hi) : hw::live_writer(g_pre[k].range.lo, g_pre[k].range.hi);
-         }
-         const std::size_t before = g_commands.size();
--        if (clut) g_commands.push_back({kLoadClut, (count + 15) / 16, 1, push_params({offset, count})});  // one workgroup per 16 palette loads (CLUT_CHUNK in gs.wgsl)
--        else dispatch_linear(kUpload, total, push_params({offset, count, total}));
-+        if (clut) {
-+            // Mirror CLUT_CHUNK in gs.wgsl. One scan over these immutable records supplies the last writer
-+            // for each 16-entry bank at the start of each workgroup's chunk.
-+            constexpr std::uint32_t loads_per_group = 16, banks = kClutEntries / 16;
-+            const std::uint32_t groups = (count + loads_per_group - 1) / loads_per_group;
-+            std::uint32_t prefix_offset = 0;
-+            if (groups > 1) {
-+                std::uint32_t *prefix = g_arena.grow((groups - 1) * banks);
-+                prefix_offset = static_cast<std::uint32_t>(prefix - g_arena.data());
-+                std::array<std::uint32_t, banks> last;
-+                last.fill(~0u);
-+                const std::uint32_t prefix_end = (groups - 1) * loads_per_group;
-+                for (std::uint32_t n = 0; n < prefix_end; ++n) {
-+                    const std::uint32_t entries = g_pre[i + n].rec[10];
-+                    const std::uint32_t start = (entries & 0xFFFFu) / 16;
-+                    const std::uint32_t written = (entries >> 16) / 16;
-+                    for (std::uint32_t bank = 0; bank < written; ++bank)
-+                        last[(start + bank) % banks] = n;
-+                    if ((n + 1) % loads_per_group == 0) {
-+                        std::copy(last.begin(), last.end(), prefix);
-+                        prefix += banks;
-+                    }
-+                }
-+            }
-+            g_commands.push_back({kLoadClut, groups, 1, push_params({offset, count, prefix_offset})});
-+        } else {
-+            dispatch_linear(kUpload, total, push_params({offset, count, total}));
-+        }
-         if (g_bench.capturing && hw::enabled() && g_commands.size() > before) {
-             Range both;
-             for (std::size_t k = i; k < j; ++k) both.add(g_pre[k].range.lo, g_pre[k].range.hi);
-@@ -4334,7 +4525,9 @@
+@@ -4360,7 +4525,9 @@
      emit_all();
  }
  
@@ -2901,7 +2864,7 @@
      std::fprintf(stderr, "[gpu] error %d: %.*s\n", static_cast<int>(type), static_cast<int>(message.length == WGPU_STRLEN ? std::strlen(message.data) : message.length), message.data);
  }
  
-@@ -4735,7 +4928,7 @@
+@@ -4761,7 +4928,7 @@
      rd.timestampWrites = timestamps;
      WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
      const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
@@ -2910,7 +2873,7 @@
      const float vw = std::min(w, h * aspect), vh = vw / aspect;
      wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
      // Log the viewport actually submitted, including changes after resizing.
-@@ -5018,7 +5211,7 @@
+@@ -5044,7 +5211,7 @@
          pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
      }
      Pipeline current = kPipelines;
@@ -2919,7 +2882,7 @@
      ++g_submits;
      ++g_total_passes;
      static const unsigned skip = [] {  // PS2_GPU_SKIP=raster,snapshot: leave these kinds of work out (the picture is wrong; only to see what they cost)
-@@ -5042,12 +5235,14 @@
+@@ -5068,12 +5235,14 @@
              pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
              current = kPipelines;
          }
@@ -2935,7 +2898,7 @@
          }
          const std::uint32_t offset = c.param * kParamStride;
          {
-@@ -5158,7 +5353,16 @@
+@@ -5184,7 +5353,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
  
@@ -2952,7 +2915,7 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -5238,17 +5442,19 @@
+@@ -5264,17 +5442,19 @@
          for (std::size_t i = 0; i < g_bench.subs.size(); ++i) {
              WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, nullptr);
              Pipeline current = kPipelines;
@@ -2974,7 +2937,7 @@
                  }
                  const std::uint32_t offset = c.param * kParamStride;
                  wgpuComputePassEncoderSetBindGroup(pass, 0, bufs[i].group, 1, &offset);
-@@ -5767,6 +5973,7 @@
+@@ -5793,6 +5973,7 @@
  bool texel_rect(const std::uint32_t *setup, const Vertex *v, int count, std::uint32_t prim, bool fst, int rect[4]) {
      const int tw = 1 << (setup[15] & 0xFFu), th = 1 << (setup[15] >> 8);
      float u0, v0, u1, v1;
@@ -2982,7 +2945,7 @@
      if (!texel_extent(setup, v, count, prim, fst, u0, v0, u1, v1)) return false;
      const auto axis = [](std::uint32_t mode, float lo, float hi, int size, std::uint32_t clamp, int &a, int &b) {
          if (!(lo >= -1e8f && hi <= 1e8f)) return false;
-@@ -6126,9 +6333,19 @@
+@@ -6152,9 +6333,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
  
@@ -3004,7 +2967,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -6184,8 +6401,10 @@
+@@ -6210,8 +6401,10 @@
      }
      bool selected_dx12 = false;
      g_vendor_id = 0;
@@ -3015,7 +2978,7 @@
  #endif
      WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
      if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
-@@ -6194,9 +6413,12 @@
+@@ -6220,9 +6413,12 @@
          g_prime_startup_uploads = (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12) &&
                                    info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
                                    os::env("PS2_GPU_PRIME_UPLOAD") != "0";
@@ -3028,7 +2991,7 @@
          const char *api = info.backendType == WGPUBackendType_Vulkan        ? "Vulkan"
                            : info.backendType == WGPUBackendType_D3D12       ? "Direct3D 12"
                            : info.backendType == WGPUBackendType_OpenGL      ? "OpenGL"
-@@ -6205,12 +6427,15 @@
+@@ -6231,12 +6427,15 @@
                                                                               : "other";
          const bool software = info.adapterType == WGPUAdapterType_CPU;
  #ifdef _WIN32
@@ -3046,7 +3009,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6315,6 +6540,7 @@
+@@ -6341,6 +6540,7 @@
      WGPUBuffer vram{}, scratch{}, readback{};
      WGPUBindGroup group{}, blit{};
      WGPUComputePipeline programs[kPipelines]{}, mip{}, strips{}, strips_mip{};
@@ -3054,7 +3017,7 @@
  
      ScaleSet() = default;
      ScaleSet(const ScaleSet &) = delete;
-@@ -6323,6 +6549,8 @@
+@@ -6349,6 +6549,8 @@
          if (group) wgpuBindGroupRelease(group);
          if (blit) wgpuBindGroupRelease(blit);
          for (auto p : programs) if (p) wgpuComputePipelineRelease(p);
@@ -3063,7 +3026,7 @@
          for (auto p : {mip, strips, strips_mip}) if (p) wgpuComputePipelineRelease(p);
          for (auto b : {vram, scratch, readback}) if (b) wgpuBufferRelease(b);
      }
-@@ -6335,6 +6563,8 @@
+@@ -6361,6 +6563,8 @@
          std::swap(g_blit_group, blit);
          std::swap(g_pipelines, programs);
          std::swap(g_raster_mip, mip);
@@ -3072,7 +3035,7 @@
          std::swap(g_raster_strips, strips);
          std::swap(g_raster_strips_mip, strips_mip);
          g_scale = scale;
-@@ -6344,7 +6574,7 @@
+@@ -6370,7 +6574,7 @@
      }
  };
  
@@ -3081,7 +3044,7 @@
  
  static unsigned painter_scale(unsigned value) {
      if (value == 6 || value == 8) return value;
-@@ -6371,6 +6601,8 @@
+@@ -6397,6 +6601,8 @@
  static void exchange_programs(ScaleSet &a, ScaleSet &b) {
      std::swap(a.programs, b.programs);
      std::swap(a.mip, b.mip);
@@ -3090,7 +3053,7 @@
      std::swap(a.strips, b.strips);
      std::swap(a.strips_mip, b.strips_mip);
  }
-@@ -6386,6 +6618,45 @@
+@@ -6412,6 +6618,45 @@
      return ok;
  }
  
@@ -3136,7 +3099,7 @@
  static void prewarm_scales() {
  #ifndef __EMSCRIPTEN__
      if (hw::enabled() || hwcache::g_on || g_bench.configured || !os::env("PS2_GS_SHADER").empty() ||
-@@ -6398,8 +6669,13 @@
+@@ -6424,8 +6669,13 @@
      const bool regular = !automatic && g_scale <= 4 && os::env("PS2_NO_VU_THREAD") != "1" &&
                           standard == "1" && ultra != "0";
      const bool high = !automatic && (ultra == "1" || (ultra.empty() && g_scale >= 6));
@@ -3152,7 +3115,7 @@
      for (unsigned scale : {1u, 2u, 3u, 4u, 6u, 8u}) {
          if (!(scale == 1 && native) && !(scale <= 4 ? regular : high)) continue;
          if (scale == g_scale || scale_invalid[scale] || !scale_fits(scale)) continue;
-@@ -6421,6 +6697,11 @@
+@@ -6447,6 +6697,11 @@
          std::fprintf(stderr, "[scale] %ux exceeds the device or renderer limits\n", scale);
          return false;
      }
@@ -3164,7 +3127,7 @@
      ScaleSet set;
      const auto fail = os::env("PS2_TEST_SCALE_FAIL");
      const std::string prefix = boot ? (scale == 1 ? "native:" : "boot:") : "live:";
-@@ -6526,8 +6807,10 @@
+@@ -6552,8 +6807,10 @@
      struct Try {
          std::uint32_t backends;  // WGPUInstanceBackend flags (the web build has none)
          const char *name;
@@ -3175,7 +3138,7 @@
      bool forced = false;
  #ifdef __EMSCRIPTEN__
      order.push_back({0, "WebGPU"});
-@@ -6549,30 +6832,37 @@
+@@ -6575,30 +6832,37 @@
              order.push_back({WGPUInstanceBackend_Vulkan, "Vulkan"});
              order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12"});
          } else
@@ -3222,7 +3185,7 @@
                  opened = open_backend(t.backends, t.name, software_ok, std::string());
              }
              if (opened) {
-@@ -6584,6 +6874,8 @@
+@@ -6610,6 +6874,8 @@
      }
      if (!chosen) return false;
      if (forced) std::fprintf(stderr, "[gpu] graphics API: %s (asked for by PS2_GPU_BACKEND)\n", chosen->name);
@@ -3231,7 +3194,7 @@
      else if (chosen == &order[0] && order.size() > 1) std::fprintf(stderr, "[gpu] graphics API: %s (the default on Windows%s; PS2_GPU_BACKEND=vulkan, dx12 or gl picks)\n", chosen->name,
                   hw::enabled() ? " with PS2_GPU_HW=1" :
                   "");
-@@ -6627,11 +6919,21 @@
+@@ -6653,11 +6919,21 @@
      if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 2u);
      g_scale_edges = os::env("PS2_SCALE_EDGES") != "0";
      if (const int tile = std::atoi(os::env("PS2_TILE").c_str()); tile == 4 || tile == 8 || tile == 16) g_tile = tile;
@@ -3254,7 +3217,7 @@
      g_strips = tiles::strips() != 0;  // not with 16-pixel tiles
      if (g_strips) std::fprintf(stderr, "[gpu] tile lists per strip of two rows (PS2_GPU_STRIPS=1)\n");
      // Split tiles: forced by PS2_GPU_STRIPS=2, off with 0 or 1, and on by default on Intel graphics (measured faster there, not slower elsewhere in the tests)
-@@ -6720,7 +7022,7 @@
+@@ -6746,7 +7022,7 @@
      return true;
  }
  
@@ -3263,7 +3226,7 @@
      // PS2_GS_SHADER=<file>: use this WGSL text instead of the built-in one (shader experiments without a rebuild)
      std::string shader_text;
      if (const std::string path = os::env("PS2_GS_SHADER"); !path.empty()) {
-@@ -6770,36 +7072,52 @@
+@@ -6796,36 +7072,52 @@
      // a shader loaded with PS2_GS_SHADER may lack the later constants; TILE, EXPLICIT_FMA, SHARP, EDGE_CLAMP and HAS_MIP are listed only when it declares them
      const bool has_tile = shader_text.empty() || shader_text.find("override TILE") != std::string::npos;
      const bool has_fma = shader_text.empty() || shader_text.find("override EXPLICIT_FMA") != std::string::npos;
@@ -3330,7 +3293,7 @@
          std::size_t count = 0;
          const auto set = [&](bool declared, const char *key, double value) {
              if (!declared) return;
-@@ -6814,11 +7132,16 @@
+@@ -6840,11 +7132,16 @@
          set(has_sharp, "SHARP", static_cast<double>(sharp));
          set(has_edges, "EDGE_CLAMP", edges ? 1.0 : 0.0);
          set(has_mip, "HAS_MIP", mip ? 1.0 : 0.0);
@@ -3347,7 +3310,7 @@
          return wgpuDeviceCreateComputePipeline(g_device, &cd);
      };
      // Keep creation on this thread so the error scopes include the mip
-@@ -6833,11 +7156,42 @@
+@@ -6859,11 +7156,42 @@
          if (strips && !(set.strips = make_pipeline(kRaster, false, true))) return false;
          if (has_mip && !(set.mip = make_pipeline(kRaster, true))) return false;
          if (has_mip && strips && !(set.strips_mip = make_pipeline(kRaster, true, true))) return false;
@@ -3392,7 +3355,7 @@
      return good;
  }
  
-@@ -6865,6 +7219,17 @@
+@@ -6891,6 +7219,17 @@
      return {may_write_z, z_possible && (pass_fb_no_z || fail_fb_no_z)};
  }
  
@@ -3410,7 +3373,7 @@
  void draw(const State &st, const Vertex *v, int count) {
      if (g_image.active && !g_image.pending.empty()) flush_image();
      std::uint64_t attr = st.prim;
-@@ -6924,6 +7289,23 @@
+@@ -6950,6 +7289,23 @@
          miny = box[1];
          maxx = box[2];
          maxy = box[3];
@@ -3434,7 +3397,7 @@
          if (minx > maxx || miny > maxy) return;
          break;
      }
-@@ -7204,6 +7586,7 @@
+@@ -7230,6 +7586,7 @@
      if (b.prims.empty()) {
          b.texflushes = g_texflushes;
          b.shape_count = 0;
@@ -3442,7 +3405,7 @@
          b.key = key;
          b.fbp = setup[1];
          b.fbw = setup[2];
-@@ -7241,6 +7624,8 @@
+@@ -7267,6 +7624,8 @@
              setup_index = static_cast<std::uint32_t>(setups);
              new_setup = true;
              b.setups.insert(b.setups.end(), setup, setup + kSetupWords);
@@ -3451,7 +3414,7 @@
              b.mips.insert(b.mips.end(), cache.mip, cache.mip + kMipWords);
              if (cache.mip[0]) {
                  b.any_mip = true;
-@@ -7322,6 +7707,7 @@
+@@ -7348,6 +7707,7 @@
      rec[2] = static_cast<std::uint32_t>(minx) | (static_cast<std::uint32_t>(miny) << 16);
      rec[3] = static_cast<std::uint32_t>(maxx) | (static_cast<std::uint32_t>(maxy) << 16);
      const bool fresh_batch = b.prims.empty();
@@ -3459,7 +3422,7 @@
      b.prims.append(rec, kPrimWords);
      const std::uint32_t shapes = ++b.shape_count;
      // Stream big painter batches in kStreamStep chunks so their lists are mostly built at flush. A card batch only needs lists if it falls back there.
-@@ -7332,6 +7718,7 @@
+@@ -7358,6 +7718,7 @@
      }
      if (g_exact.pending_valid || g_exact.state == 1) [[unlikely]] exact_follow(rec, setup);  // it does nothing else (most shapes: a call saved)
      if (g_live && b.route == 1) [[unlikely]] hw::live_shape(cache.look, setup, rec, fresh_batch);  // the card's checks start now
@@ -3467,7 +3430,7 @@
      b.minx = std::min(b.minx, minx);
      b.miny = std::min(b.miny, miny);
      b.maxx = std::max(b.maxx, maxx);
-@@ -7346,7 +7733,13 @@
+@@ -7372,7 +7733,13 @@
  // out of the per-triangle loop and writes triangle records directly into g_batch.prims. Falls back to
  // per-triangle draw() whenever mipmaps, the centred 1:1 copies of an upscaled picture, a smooth texture above 1x that may lie on pages
  // the GS drew (kUpscaledSource; asked once per strip, for all its pages), fb/z texture overlap, a shared fb/z page, or live/trace modes are active so output is bit-for-bit identical (tests/draw_strip.cpp).
@@ -3482,7 +3445,7 @@
      if (verts < 3 || !draw_mask) return;
      const auto fallback = [&](int start) {
          for (int i = start; i <= verts - 3; ++i)
-@@ -7382,7 +7775,8 @@
+@@ -7408,7 +7775,8 @@
      }
      const std::uint32_t *setup = cache.setup;
      const std::uint32_t flags = cache.flags;
@@ -3492,7 +3455,7 @@
          fallback(i);
          return;
      }
-@@ -7457,15 +7851,28 @@
+@@ -7483,15 +7851,28 @@
      std::uint32_t zpage_w, zpage_h, zcells = ~0u;
      page_size(b.zpsm, zpage_w, zpage_h);
      const int zpage_x = std::countr_zero(zpage_w), zpage_y = std::countr_zero(zpage_h);
@@ -3528,7 +3491,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -7794,6 +8201,7 @@
+@@ -7820,6 +8201,7 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -3536,7 +3499,7 @@
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      wt::Scope s(wt::kWait);
-@@ -7970,6 +8378,15 @@
+@@ -7996,6 +8378,15 @@
      if (clut.size() >= kClutEntries) wgpuQueueWriteBuffer(g_queue, g_clut, static_cast<std::uint64_t>(g_clut_slot) * kClutEntries * 4, clut.data(), kClutEntries * 4);
      if (g_live) hw::pal_state(from == to && to == 1 && vram.size() == words ? vram.data() : nullptr, vram.size());
      if (g_live) hw::live_state_loaded();  // memory is the truth: the card's pictures are dropped, nothing is written back
@@ -3552,7 +3515,7 @@
      wait_idle();
  }
  
-@@ -8402,7 +8819,7 @@
+@@ -8428,7 +8819,7 @@
          const std::uint32_t param = display_params(g_last_src, current);
          push_display(g_last_src, current, param);
          const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3561,7 +3524,7 @@
          const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
          const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
          wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
-@@ -8448,7 +8865,7 @@
+@@ -8474,7 +8865,7 @@
      const DisplayOverlay &o = src.overlay;
      const std::uint32_t words[30] = {src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby,
                                       static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height, g_surface_width, g_surface_height,
@@ -3570,7 +3533,7 @@
                                       static_cast<std::uint32_t>(ps2::deinterlace_mode())};
      std::memcpy(key, words, sizeof words);
  }
-@@ -8504,7 +8921,7 @@
+@@ -8530,7 +8921,7 @@
      const std::uint32_t param = display_params(src, current);
      push_display(src, current, param);
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3579,7 +3542,7 @@
      const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
      const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
      post::drain();  // the last picture is presented before this one's acquire
-@@ -8594,6 +9011,7 @@
+@@ -8620,6 +9011,7 @@
          g_hitch_now = HitchWork{};
      }
      log.picture();
@@ -3587,7 +3550,7 @@
      return true;
  }
  
-@@ -8714,7 +9132,7 @@
+@@ -8740,7 +9132,7 @@
      // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
      // window's size, the picture look and the Deinterlace choice of now
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3596,7 +3559,7 @@
      const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
      const std::uint32_t tail[4] = {blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
      wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
-@@ -8756,15 +9174,6 @@
+@@ -8782,15 +9174,6 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
@@ -3612,7 +3575,7 @@
  #ifdef __EMSCRIPTEN__
      wgpuInstanceProcessEvents(g_instance);
  #else
-@@ -8791,13 +9200,26 @@
+@@ -8817,13 +9200,26 @@
              }
              if (c.busy && (!oldest || c.order < oldest->order)) oldest = &c;
          }
@@ -3641,7 +3604,7 @@
      // A ready buffer guarantees a slot for this picture. Let the GPU start it
      // while the CPU reads the previous picture, without mapping any buffer twice.
      const auto draw_picture = [&]() {
-@@ -8903,6 +9325,8 @@
+@@ -8929,6 +9325,8 @@
  
  void suspend() {
      if (g_mode == Mode::off) return;
@@ -3670,72 +3633,7 @@
  
  // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
  // Microsoft's DXC another, which moved a colour or a texel position by the last bit on a few pixels (docs/speed.md, section DXC).
-@@ -454,8 +458,8 @@
- // no slot twice. One after another in one workgroup with a barrier between them, a command of a few hundred loads kept one part of the chip
- // busy for most of a millisecond. Now every thread keeps two of the 512 entries in hand and writes them into each load's slot itself, so no
- // load waits for the slot before it to land in memory, and the loads are cut into chunks of CLUT_CHUNK, one chunk per workgroup: a chunk's
--// entries start from what the last earlier load that writes each entry read (looked for four loads at a time), else from the slot before the
--// first load, which is what they held one by one. Graphics memory does not change during the command, so every read gives what it gave then.
-+// entries come from the last earlier load that wrote each 16-entry bank, or from the slot before the first load. The CPU records these
-+// indices in a prefix table at prm(2). Graphics memory does not change during the command, so every read gives what it gave then.
- @compute @workgroup_size(256)
- fn load_clut(@builtin(local_invocation_index) k: u32, @builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-     let first = prm(0u);
-@@ -466,45 +470,22 @@
-     for (var c = wid.x * CLUT_CHUNK; c < count; c = c + groups.x * CLUT_CHUNK) {
-         var m0 = CLUT_NONE;
-         var m1 = CLUT_NONE;
--        var e0 = 0u;
--        var e1 = 0u;
--        var m = c;
--        while (m > 0u && (m0 == CLUT_NONE || m1 == CLUT_NONE)) {
--            var d = vec4<u32>(0u);  // 0: writes no entry
--            d.x = data[first + (m - 1u) * 12u + 10u];
--            if (m > 1u) {
--                d.y = data[first + (m - 2u) * 12u + 10u];
--            }
--            if (m > 2u) {
--                d.z = data[first + (m - 3u) * 12u + 10u];
--            }
--            if (m > 3u) {
--                d.w = data[first + (m - 4u) * 12u + 10u];
--            }
--            for (var i = 0u; i < 4u; i = i + 1u) {
--                let di = d[i];
--                let a = clut_entry(di, j0);
--                let b = clut_entry(di, j1);
--                if (m0 == CLUT_NONE && a < (di >> 16u)) {
--                    m0 = m - 1u - i;
--                    e0 = a;
--                }
--                if (m1 == CLUT_NONE && b < (di >> 16u)) {
--                    m1 = m - 1u - i;
--                    e1 = b;
--                }
--            }
--            m = m - min(m, 4u);
-+        if (c != 0u) {
-+            let prefix = prm(2u) + (c / CLUT_CHUNK - 1u) * 32u;
-+            m0 = data[prefix + j0 / 16u];
-+            m1 = data[prefix + j1 / 16u];
-         }
-         var v0 = 0u;
-         var v1 = 0u;
-         if (m0 != CLUT_NONE) {
--            v0 = clut_read(first + m0 * 12u, e0);
-+            let r = first + m0 * 12u;
-+            v0 = clut_read(r, clut_entry(data[r + 10u], j0));
-         } else {
-             v0 = clut[before + j0];
-         }
-         if (m1 != CLUT_NONE) {
--            v1 = clut_read(first + m1 * 12u, e1);
-+            let r = first + m1 * 12u;
-+            v1 = clut_read(r, clut_entry(data[r + 10u], j1));
-         } else {
-             v1 = clut[before + j1];
-         }
-@@ -607,6 +588,7 @@
+@@ -584,6 +588,7 @@
      // setup's table entry starts (word 0 is `mip`, words 1 to 6 the base pointer and buffer width of levels 1 to 6).
      mip: u32,
      mip_at: u32,
@@ -3743,7 +3641,7 @@
  }
  
  const F_IIP: u32 = 1u;
-@@ -631,10 +613,10 @@
+@@ -608,10 +613,10 @@
      s.flags = data[at];
      s.fbp = data[at + 1u];
      s.fbw = data[at + 2u];
@@ -3756,7 +3654,7 @@
      s.modes = data[at + 7u];
      s.aref = data[at + 8u];
      s.fix = data[at + 9u];
-@@ -657,7 +639,7 @@
+@@ -634,7 +639,7 @@
      s.ta1 = (data[at + 20u] >> 8u) & 0xFFu;
      s.fogcol = data[at + 21u];
      s.clut = data[at + 22u];
@@ -3765,7 +3663,7 @@
      s.dec = data[at + 24u];
      s.tf = fmt_at(at + 25u);
      s.ff = fmt_at(at + 30u);
-@@ -928,7 +910,14 @@
+@@ -905,7 +910,14 @@
      return blend4(tap_upscaled(s, x0, y0), tap_upscaled(s, x0 + 1, y0), tap_upscaled(s, x0, y0 + 1), tap_upscaled(s, x0 + 1, y0 + 1), u - f32(x0), v - f32(y0));
  }
  
@@ -3781,7 +3679,7 @@
      if (self_tex) {
          return convert(s, load_at(pix_fl, k));
      }
-@@ -958,7 +947,7 @@
+@@ -935,7 +947,7 @@
      if (!has(s, F_BILINEAR)) {
          return fetch(s, i32(floor(uin)), i32(floor(vin)), k);
      }
@@ -3790,7 +3688,7 @@
          return sample_upscaled(s, uin, vin);
      }
      let u = uin - 0.5;
-@@ -1065,10 +1054,11 @@
+@@ -1042,10 +1054,11 @@
      let linear = select(0u, 1u, mmin >= 4u);
      let mxl = (s.mip >> 1u) & 7u;
      let capped = min(u32(lod), 16u * mxl);
@@ -3804,7 +3702,7 @@
  }
  
  fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
-@@ -1197,7 +1187,7 @@
+@@ -1174,7 +1187,7 @@
      if (x < s.scax0 || x > s.scax1 || y < s.scay0 || y > s.scay1) {
          return false;
      }
@@ -3813,7 +3711,7 @@
      if (scanmsk == 2u && (y & 1) == 0) {
          return false;
      }
-@@ -1213,14 +1203,184 @@
+@@ -1190,14 +1203,184 @@
              let z = min(zin, s.zmax);
              let old = depth_at(k) & s.zmax;
              if ((ztst == 2u && z < old) || (ztst == 3u && z <= old)) {
@@ -4000,7 +3898,7 @@
      let ux = u32(x);
      let uy = u32(y);
      let z = min(at.z, s.zmax);
-@@ -1276,6 +1436,12 @@
+@@ -1253,6 +1436,12 @@
                  base.flags = base.flags & ~F_BILINEAR;
              }
          }
@@ -4013,7 +3911,7 @@
          let levels = select(1u, 2u, p.frac != 0u);
          var t = 0u;
          for (var i = 0u; i < levels; i = i + 1u) {
-@@ -1284,7 +1450,15 @@
+@@ -1261,7 +1450,15 @@
              var lu = u;
              var lv = v;
              if (n != 0u) {
@@ -4030,7 +3928,7 @@
                  if (has(s, F_FST)) {
                      lu = u / f32(1u << n);
                      lv = v / f32(1u << n);
-@@ -1293,7 +1467,101 @@
+@@ -1270,7 +1467,101 @@
                      lv = nv * f32(1u << l.th);
                  }
              }
@@ -4133,7 +4031,7 @@
              if (i == 0u) {
                  t = c;
              } else {
-@@ -1438,7 +1706,22 @@
+@@ -1415,7 +1706,22 @@
              } else if (bd == 1u) {
                  dv = cd;
              }
@@ -4157,7 +4055,7 @@
              if (colclamp) {
                  o = clamp(o, vec3<i32>(0), vec3<i32>(255));
              } else {
-@@ -1519,13 +1802,37 @@
+@@ -1496,13 +1802,37 @@
      return select(w, -w, swap);
  }
  
@@ -4197,7 +4095,7 @@
      var at: Attr;
      sharp_sprite = false;
      switch kind {
-@@ -1555,7 +1862,7 @@
+@@ -1532,7 +1862,7 @@
              let flat = y0 == y1 || y1 == y2 || y2 == y0;
              let upright = x0 == x1 || x1 == x2 || x2 == x0;
              let level = fat(p + 25u) == 0.0 && fat(p + 26u) == 0.0;
@@ -4206,7 +4104,7 @@
              let a0 = rect && (x1 == x2 || y1 == y2);
              let a1 = rect && (x2 == x0 || y2 == y0);
              let a2 = rect && (x0 == x1 || y0 == y1);
-@@ -1589,12 +1896,19 @@
+@@ -1566,12 +1896,19 @@
              let in0 = a0 || edge_in(select(ce0, s0, at_s), inclusive & 1u);
              let in1 = a1 || edge_in(select(ce1, s1, at_s), inclusive & 2u);
              let in2 = a2 || edge_in(select(ce2, c2, at_s), inclusive & 4u);
@@ -4229,7 +4127,7 @@
              // The finer samples of the last native pixel row and column lie past its corner (x + 1/SCALE ...), where a 2D piece's
              // texture coordinates run on beyond the texels the console reads: the neighbour on the texture sheet (another letter,
              // another icon, the sheet's border) shows as a thin line along the piece's right and bottom edges, filtered or not (lines
-@@ -1632,6 +1946,7 @@
+@@ -1609,6 +1946,7 @@
                  t.y = floor(t.y * 256.0 + 0.5) / 256.0;
              }
              t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
@@ -4237,7 +4135,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
          }
          case 1u {
-@@ -1672,7 +1987,14 @@
+@@ -1649,7 +1987,14 @@
              let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
              let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
              // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
@@ -4253,7 +4151,7 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
-@@ -1703,6 +2025,14 @@
+@@ -1680,6 +2025,14 @@
                  ux = clamp(ux, ax, max(ax, ceil(max(x0, x0 + dx)) - 1.0));
                  uy = clamp(uy, ay, max(ay, ceil(max(y0, y0 + dy)) - 1.0));
              }
@@ -4268,7 +4166,7 @@
              var tx = 0.0;
              var ty = 0.0;
              if (dx != 0.0) {
-@@ -1773,16 +2103,77 @@
+@@ -1750,16 +2103,77 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
          }
      }
@@ -4347,7 +4245,7 @@
      let x = i & ((1u << s.tw) - 1u);
      // prm(3u) is the starting texel row (0 for full/cached decodes; >= 0 for partial-row picture decodes).
      let y = prm(3u) + (i >> s.tw);
-@@ -1885,6 +2276,7 @@
+@@ -1862,6 +2276,7 @@
          // more than the reads (draw program 5 to 6 % faster in the God of War fights).
          let si = data[p];
          var s = load_setup(setups + si * SETUP_WORDS);

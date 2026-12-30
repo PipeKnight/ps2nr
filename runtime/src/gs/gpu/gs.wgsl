@@ -454,8 +454,8 @@ const CLUT_NONE: u32 = 0xFFFFFFFFu;
 // no slot twice. One after another in one workgroup with a barrier between them, a command of a few hundred loads kept one part of the chip
 // busy for most of a millisecond. Now every thread keeps two of the 512 entries in hand and writes them into each load's slot itself, so no
 // load waits for the slot before it to land in memory, and the loads are cut into chunks of CLUT_CHUNK, one chunk per workgroup: a chunk's
-// entries start from what the last earlier load that writes each entry read (looked for four loads at a time), else from the slot before the
-// first load, which is what they held one by one. Graphics memory does not change during the command, so every read gives what it gave then.
+// entries come from the last earlier load that wrote each 16-entry bank, or from the slot before the first load. The CPU records these
+// indices in a prefix table at prm(2). Graphics memory does not change during the command, so every read gives what it gave then.
 @compute @workgroup_size(256)
 fn load_clut(@builtin(local_invocation_index) k: u32, @builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     let first = prm(0u);
@@ -466,45 +466,22 @@ fn load_clut(@builtin(local_invocation_index) k: u32, @builtin(workgroup_id) wid
     for (var c = wid.x * CLUT_CHUNK; c < count; c = c + groups.x * CLUT_CHUNK) {
         var m0 = CLUT_NONE;
         var m1 = CLUT_NONE;
-        var e0 = 0u;
-        var e1 = 0u;
-        var m = c;
-        while (m > 0u && (m0 == CLUT_NONE || m1 == CLUT_NONE)) {
-            var d = vec4<u32>(0u);  // 0: writes no entry
-            d.x = data[first + (m - 1u) * 12u + 10u];
-            if (m > 1u) {
-                d.y = data[first + (m - 2u) * 12u + 10u];
-            }
-            if (m > 2u) {
-                d.z = data[first + (m - 3u) * 12u + 10u];
-            }
-            if (m > 3u) {
-                d.w = data[first + (m - 4u) * 12u + 10u];
-            }
-            for (var i = 0u; i < 4u; i = i + 1u) {
-                let di = d[i];
-                let a = clut_entry(di, j0);
-                let b = clut_entry(di, j1);
-                if (m0 == CLUT_NONE && a < (di >> 16u)) {
-                    m0 = m - 1u - i;
-                    e0 = a;
-                }
-                if (m1 == CLUT_NONE && b < (di >> 16u)) {
-                    m1 = m - 1u - i;
-                    e1 = b;
-                }
-            }
-            m = m - min(m, 4u);
+        if (c != 0u) {
+            let prefix = prm(2u) + (c / CLUT_CHUNK - 1u) * 32u;
+            m0 = data[prefix + j0 / 16u];
+            m1 = data[prefix + j1 / 16u];
         }
         var v0 = 0u;
         var v1 = 0u;
         if (m0 != CLUT_NONE) {
-            v0 = clut_read(first + m0 * 12u, e0);
+            let r = first + m0 * 12u;
+            v0 = clut_read(r, clut_entry(data[r + 10u], j0));
         } else {
             v0 = clut[before + j0];
         }
         if (m1 != CLUT_NONE) {
-            v1 = clut_read(first + m1 * 12u, e1);
+            let r = first + m1 * 12u;
+            v1 = clut_read(r, clut_entry(data[r + 10u], j1));
         } else {
             v1 = clut[before + j1];
         }

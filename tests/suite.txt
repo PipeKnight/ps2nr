@@ -257,6 +257,7 @@ card  ps2blitlookstest {root}/runtime/src/gs/gpu/blit.wgsl
 card  @seconds=900 tests/depth_trip.py --runtime {runtime}
 card  @seconds=900 tests/scale_cover.py --runtime {runtime}
 card  tests/texture_share.py --runtime {runtime}
+card  tests/clut_loads.py --runtime {runtime}
 card  @seconds=900 tests/scale_edges.py --runtime {runtime}
 card  @seconds=900 tests/scale_nearest_rt.py --runtime {runtime}
 card  @seconds=900 tests/scale_shrunk_sprite.py --runtime {runtime}

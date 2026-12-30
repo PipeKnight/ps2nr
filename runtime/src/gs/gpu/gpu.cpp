@@ -4179,8 +4179,34 @@ void emit_pre() {
             for (std::size_t k = i; k < j; ++k) clut ? hw::live_reader(g_pre[k].range.lo, g_pre[k].range.hi) : hw::live_writer(g_pre[k].range.lo, g_pre[k].range.hi);
         }
         const std::size_t before = g_commands.size();
-        if (clut) g_commands.push_back({kLoadClut, (count + 15) / 16, 1, push_params({offset, count})});  // one workgroup per 16 palette loads (CLUT_CHUNK in gs.wgsl)
-        else dispatch_linear(kUpload, total, push_params({offset, count, total}));
+        if (clut) {
+            // Mirror CLUT_CHUNK in gs.wgsl. One scan over these immutable records supplies the last writer
+            // for each 16-entry bank at the start of each workgroup's chunk.
+            constexpr std::uint32_t loads_per_group = 16, banks = kClutEntries / 16;
+            const std::uint32_t groups = (count + loads_per_group - 1) / loads_per_group;
+            std::uint32_t prefix_offset = 0;
+            if (groups > 1) {
+                std::uint32_t *prefix = g_arena.grow((groups - 1) * banks);
+                prefix_offset = static_cast<std::uint32_t>(prefix - g_arena.data());
+                std::array<std::uint32_t, banks> last;
+                last.fill(~0u);
+                const std::uint32_t prefix_end = (groups - 1) * loads_per_group;
+                for (std::uint32_t n = 0; n < prefix_end; ++n) {
+                    const std::uint32_t entries = g_pre[i + n].rec[10];
+                    const std::uint32_t start = (entries & 0xFFFFu) / 16;
+                    const std::uint32_t written = (entries >> 16) / 16;
+                    for (std::uint32_t bank = 0; bank < written; ++bank)
+                        last[(start + bank) % banks] = n;
+                    if ((n + 1) % loads_per_group == 0) {
+                        std::copy(last.begin(), last.end(), prefix);
+                        prefix += banks;
+                    }
+                }
+            }
+            g_commands.push_back({kLoadClut, groups, 1, push_params({offset, count, prefix_offset})});
+        } else {
+            dispatch_linear(kUpload, total, push_params({offset, count, total}));
+        }
         if (g_bench.capturing && hw::enabled() && g_commands.size() > before) {
             Range both;
             for (std::size_t k = i; k < j; ++k) both.add(g_pre[k].range.lo, g_pre[k].range.hi);
