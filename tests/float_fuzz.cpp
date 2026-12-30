@@ -8,7 +8,7 @@
 //
 // Every implementation has a profile: the console, except for a list of known deviations. A result that is not exactly the profile's
 // (value, accumulator, flags, everything else untouched) is an unexplained mismatch and fails the test. The console's own result always passes:
-// some game profiles compute closer to the console than the list says. The table counts those.
+// some game profiles compute closer to the console than the list says, or have only its adder. The table counts those.
 #include "float_ops.hpp"
 
 #include "ps2/fpu.hpp"
@@ -477,16 +477,20 @@ void fuzz_vu(const std::vector<Vu> &list, const VuOp &o, unsigned op, std::uint6
             t[k].value += !values(console);
             t[k].flags += !flags(console);
             if (values(wanted) && flags(wanted)) continue;
+            // some profiles have the console's adder and keep the other deviations of the list
+            Profile with_adder = v.rules;
+            with_adder.fmac.guard = true;
+            const Vu0Regs adder = vu_expect(o, in, with_adder);
             // lane by lane, because one lane can be exact by luck and the next one not
-            const auto lanes = [&](const auto &have, const auto &want, const auto &real) {
+            const auto lanes = [](const auto &have, const auto &want, const auto &real, const auto &sum) {
                 for (int i = 0; i < 4; ++i)
-                    if (have.w[i] != want.w[i] && have.w[i] != real.w[i]) return false;
+                    if (have.w[i] != want.w[i] && have.w[i] != real.w[i] && have.w[i] != sum.w[i]) return false;
                 return true;
             };
             Vu0Regs rest = got;
             rest.vf[3] = wanted.vf[3], rest.acc = wanted.acc, rest.q = wanted.q;
             const bool untouched = rest.clip == wanted.clip && same(rest.vf[1], in.vf[1]) && same(rest.vf[2], in.vf[2]) && same(rest.vf[0], in.vf[0]) && rest.i == in.i;
-            if (untouched && lanes(got.vf[3], wanted.vf[3], console.vf[3]) && lanes(got.acc, wanted.acc, console.acc) && (got.q == wanted.q || got.q == console.q) && (flags(wanted) || flags(console))) {
+            if (untouched && lanes(got.vf[3], wanted.vf[3], console.vf[3], adder.vf[3]) && lanes(got.acc, wanted.acc, console.acc, adder.acc) && (got.q == wanted.q || got.q == console.q) && (flags(wanted) || flags(console) || flags(adder))) {
                 ++t[k].closer;
                 continue;
             }
@@ -590,7 +594,7 @@ int main(int argc, char **argv) {
             count += t.cases != 0, sum.cases += t.cases, sum.unexplained += t.unexplained, sum.known += t.known, sum.closer += t.closer, sum.value += t.value, sum.flags += t.flags;
         }
         std::printf("%-30s %6u %14llu %12llu   %llu, %llu\n", name.c_str(), count, static_cast<unsigned long long>(sum.cases), static_cast<unsigned long long>(sum.unexplained), static_cast<unsigned long long>(sum.value), static_cast<unsigned long long>(sum.flags));
-        if (sum.closer) std::printf("    and %llu results that are the console's where the list expects a deviation\n", static_cast<unsigned long long>(sum.closer));
+        if (sum.closer) std::printf("    and %llu results that are the console's, or its adder's, where the list expects a deviation\n", static_cast<unsigned long long>(sum.closer));
         if (sum.known) std::printf("    and %llu RSQRT results on the other side of a float than the profile, too close to it for a double\n", static_cast<unsigned long long>(sum.known));
         int shown = 0;
         for (std::size_t i = 0; i < total.size(); ++i) {
