@@ -10,7 +10,7 @@
      add_executable(ps2displaylinestest EXCLUDE_FROM_ALL tests/display_lines.cpp)
      target_include_directories(ps2displaylinestest PRIVATE runtime/src)
      target_link_libraries(ps2displaylinestest PRIVATE ps2runtime)
-@@ -1301,7 +1304,10 @@
+@@ -1305,7 +1308,10 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -1681,7 +1681,7 @@
  #include "tiles.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/hitch.hpp"
-@@ -3544,10 +3544,10 @@
+@@ -3549,10 +3549,10 @@
      const bool big = prims > kDecodePrims, cache = g_dec_on && !hw::enabled();
      if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
      ++g_dec_batch;
@@ -1693,7 +1693,7 @@
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
          if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
-@@ -5207,7 +5207,16 @@
+@@ -5223,7 +5223,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
  
@@ -1710,7 +1710,7 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -6175,9 +6184,19 @@
+@@ -6223,9 +6232,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
  
@@ -1732,7 +1732,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -6264,7 +6283,7 @@
+@@ -6312,7 +6331,7 @@
                             os::env("PS2_GPU_LIMIT_READBACK") != "0";
  #endif
          if (software && !software_ok)
@@ -1741,7 +1741,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6612,10 +6631,11 @@
+@@ -6660,10 +6679,11 @@
  #endif
      }
  #endif
@@ -1755,7 +1755,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6623,7 +6643,7 @@
+@@ -6671,7 +6691,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -1764,7 +1764,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -7850,6 +7870,7 @@
+@@ -7901,6 +7921,7 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -1772,7 +1772,7 @@
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      wt::Scope s(wt::kWait);
-@@ -8869,6 +8890,7 @@
+@@ -8924,6 +8945,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t size = 0, order = 0;
      std::uint32_t width = 0, height = 0;
@@ -1780,7 +1780,7 @@
      bool busy = false, ready = false, full = false;
  #ifdef _WIN32
      WGPUSubmissionIndex submitted = 0;
-@@ -8877,7 +8899,8 @@
+@@ -8932,7 +8954,8 @@
  Copy g_copies[3];
  std::uint64_t g_copy_order = 0;
  
@@ -1790,7 +1790,7 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
-@@ -8947,6 +8970,7 @@
+@@ -9002,6 +9025,7 @@
              width = newest->width;
              height = newest->height;
              if (full) *full = newest->full;
@@ -1798,7 +1798,7 @@
          }
          // Device polling on the submit thread can complete another mapping.
          // Join it before inspecting the ring. This does not wait for GPU idle.
-@@ -8989,6 +9013,7 @@
+@@ -9044,6 +9068,7 @@
          slot->width = src.width * g_scale;
          slot->height = src.height * g_scale;
          slot->full = whole >= 0;

@@ -658,8 +658,13 @@ struct Batch {
     int pm_x0 = 0, pm_y0 = 0, pm_x1 = -2, pm_y1 = -2;
     Range fb_range, z_range;
     PageMask zpages;
+    PageMask z_marks;         // the pages mark_rendered would have been told of, had every shape been a batch of its own (look_at_depth)
+    std::size_t z_seen = 0;   // how many of its shapes z_marks holds
+    bool z_apart = false;     // a shape joined because its texture and the batch's depth lie in different pages
     PageMask fb_box_pages, z_box_pages;  // batch bounding-box pages (batch_page_masks)
 } g_batch;
+int g_depth_pages = -1;                // PS2_DEPTH_PAGES (set_depth_pages); -1: not read yet
+unsigned long long g_batch_count = 0;  // batches drawn (batches())
 
 struct SetupCache {
     std::uint32_t generation = ~0u, clut = ~0u, serial = 0;
@@ -3887,6 +3892,8 @@ void drop_stream() {
     g_stream = nullptr;
 }
 
+void look_at_depth(Batch &b);
+
 void reset_batch() {
     drop_stream();
     Batch &b = g_batch;
@@ -3903,7 +3910,9 @@ void reset_batch() {
     b.key = ~0ull;
     b.minx = b.miny = 1 << 30;
     b.maxx = b.maxy = -1;
-    b.zpages = {};
+    b.zpages = b.z_marks = {};
+    b.z_seen = 0;
+    b.z_apart = false;
 }
 
 // Workgroups of the raster program for a batch's lists: one per tile, or one per strip (PS2_GPU_STRIPS, STRIPS in gs.wgsl).
@@ -4059,7 +4068,13 @@ void flush_batch() {
     }
     if (alias_serial && b.zwrite) dispatch_linear(kZMerge, alias_w * alias_h, push_params({setup_offset, alias_list, alias_serial, alias_x, alias_y, alias_w, alias_w * alias_h}));
     mark_rendered(pages(b.fbp, b.fbw, b.fpsm, b.minx, b.miny, b.maxx, b.maxy));
-    if (b.zwrite) mark_rendered(pages(b.zbp, b.fbw, b.zpsm, b.minx, b.miny, b.maxx, b.maxy));
+    if (b.z_apart) {
+        look_at_depth(b);
+        for (std::uint32_t page = 0; page < 512; ++page)
+            if (b.z_marks.bits[page >> 6] >> (page & 63u) & 1u) g_rendered[page] = true;
+    } else if (b.zwrite) {
+        mark_rendered(pages(b.zbp, b.fbw, b.zpsm, b.minx, b.miny, b.maxx, b.maxy));
+    }
     if (track_ids()) {  // the decode cache / pack memo: this batch's decodes saw memory as it was, its draws are writers
         stamp_pages(pages(b.fbp, b.fbw, b.fpsm, b.minx, b.miny, b.maxx, b.maxy), true);
         if (b.zwrite) stamp_pages(pages(b.zbp, b.fbw, b.zpsm, b.minx, b.miny, b.maxx, b.maxy), true);
@@ -4077,6 +4092,7 @@ void flush_batch() {
             rec[3] = 0;
         }
     b.prims.commit();
+    ++g_batch_count;
     reset_batch();
 }
 
@@ -5958,6 +5974,38 @@ bool shares_frame(const std::uint32_t *setup, const Batch &b) {
     return setup[12] == b.fbp && setup[13] == b.fbw && (setup[14] == b.fpsm || (wide(setup[14]) && wide(b.fpsm)));
 }
 
+void look_at_depth(Batch &b) {
+    const std::size_t shapes = b.prims.size() / kPrimWords;
+    for (; b.z_seen < shapes; ++b.z_seen) {
+        const std::uint32_t lo = b.prims.data()[b.z_seen * kPrimWords + 2], hi = b.prims.data()[b.z_seen * kPrimWords + 3];
+        const Range r = pages(b.zbp, b.fbw, b.zpsm, static_cast<int>(lo & 0xFFFFu), static_cast<int>(lo >> 16), static_cast<int>(hi & 0xFFFFu), static_cast<int>(hi >> 16));
+        if (r.hi > r.lo) set_page_run(b.z_marks, static_cast<std::uint32_t>(r.lo >> 13), static_cast<std::uint32_t>((r.hi - r.lo + 8191) >> 13));
+    }
+}
+
+// Whether a texture holds upscaled samples (rendered) must not depend on how the shapes were cut into batches: what this batch will mark counts already.
+bool marked_here(Batch &b, const Range &r) {
+    look_at_depth(b);
+    PageMask m;
+    if (r.hi > r.lo) set_page_run(m, static_cast<std::uint32_t>(r.lo >> 13), static_cast<std::uint32_t>((r.hi - r.lo + 8191) >> 13));
+    return overlaps_pages(m, b.z_marks);
+}
+
+// Can a texture's rectangle hold a word of depth that a shape of the batch wrote? The caller has found that the ranges from the first to the last
+// address overlap, but a picture in a corner of the depth buffer and shapes elsewhere on the screen do not touch each other: Racing Battle: C1
+// Grand Prix shrinks the picture into its depth buffer and draws it back as a mesh of a thousand triangles, each of which ended a batch and copied
+// memory. The pages say it (zpages). PS2_DEPTH_PAGES=0 goes by the ranges alone, =2 never cuts here (wrong, a control for tests/depth_pages.cpp).
+bool depth_pages_hit(Batch &b, const std::uint32_t *setup, const int rect[4]) {
+    if (g_depth_pages < 0) {
+        const std::string v = os::env("PS2_DEPTH_PAGES");
+        g_depth_pages = v == "0" ? 0 : v == "2" ? 2 : 1;
+    }
+    if (g_depth_pages != 1 || g_live || hw::enabled()) return g_depth_pages != 2;
+    const bool hit = overlaps_pages(page_mask(setup[12], setup[13], setup[14], rect[0], rect[1], rect[2], rect[3]), b.zpages);
+    b.z_apart = b.z_apart || !hit;
+    return hit;
+}
+
 bool drawn_under(const Batch &b, const int rect[4]) {
     const auto hits = [&](int x0, int y0, int x1, int y1) { return rect[0] <= x1 && x0 <= rect[2] && rect[1] <= y1 && y0 <= rect[3]; };
     const std::size_t prims = b.prims.size() / kPrimWords;
@@ -7234,7 +7282,7 @@ void draw(const State &st, const Vertex *v, int count) {
                             batch_page_masks();
                             zhit = overlaps_pages(page_mask(setup[12], setup[13], setup[14], rect[0], rect[1], rect[2], rect[3]), b.z_box_pages);
                         } else {
-                            zhit = used.overlaps(b.z_range.lo, b.z_range.hi);
+                            zhit = used.overlaps(b.z_range.lo, b.z_range.hi) && depth_pages_hit(b, setup, rect);
                         }
                     }
                     if ((frame || zhit) && !(exact_ok && exact_join())) {
@@ -7268,7 +7316,9 @@ void draw(const State &st, const Vertex *v, int count) {
         b.zpsm = setup[6];
         b.zte = false;
         b.zwrite = false;
-        b.zpages = {};
+        b.zpages = b.z_marks = {};
+        b.z_seen = 0;
+        b.z_apart = false;
         b.fb_writes_upper = false;
         b.has_self_tex = false;
         b.has_self_read = false;
@@ -7330,7 +7380,8 @@ void draw(const State &st, const Vertex *v, int count) {
         if (texel_rect(setup, v, count, prim, fst, rect)) {
             const Range used = region(setup[12], setup[13], setup[14], rect[0], rect[1], rect[2], rect[3]);
             if (rendered(pages(setup[12], setup[13], setup[14], rect[0], rect[1], rect[2], rect[3])) ||
-                (!b.prims.empty() && used.overlaps(b.fb_range.lo, b.fb_range.hi)))
+                (!b.prims.empty() && used.overlaps(b.fb_range.lo, b.fb_range.hi)) ||
+                (b.z_apart && marked_here(b, pages(setup[12], setup[13], setup[14], rect[0], rect[1], rect[2], rect[3]))))
                 rec[1] |= kUpscaledSource;
         }
     }
@@ -7467,7 +7518,7 @@ void draw_strip(const State &st, const Vertex *v, int verts, std::uint64_t draw_
         // add within the scissor box). Most 3D geometry uses CPU-uploaded textures where neither holds,
         // so checking the full texture once lets the entire strip stay batched at 2x/3x/4x.
         if (g_scale > 1 && (flags & 16384u) &&
-            (rendered(cache.tex_pages) || cache.tex_pages.overlaps(b.fb_range.lo, b.fb_range.hi) ||
+            (rendered(cache.tex_pages) || b.z_apart || cache.tex_pages.overlaps(b.fb_range.lo, b.fb_range.hi) ||
              cache.tex_pages.overlaps(fb_max.lo, fb_max.hi))) {
             fallback(i);
             return;
@@ -8482,6 +8533,10 @@ void cover_full(int slot, const DisplaySource &field) {
     push_display(field, full_field_base(slot), display_params(field, full_field_base(slot)));
     g_full[slot].over = true;
 }
+
+void set_depth_pages(int mode) { g_depth_pages = mode; }
+
+unsigned long long batches() { return g_batch_count; }
 
 std::uint32_t scale() { return g_installed_scale.load(); }
 
