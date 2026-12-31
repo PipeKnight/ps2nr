@@ -14,6 +14,7 @@ struct DisplaySource {
     std::uint32_t fbp, fbw, psm, dbx, dby, width, height;
     bool halved;
     DisplayOverlay overlay;
+    std::uint32_t gain = 0;  // full_picture.hpp: 0x80 in each of three bytes leaves the colours alone, 0 as well
 };
 
 struct SurfaceTarget {
@@ -62,7 +63,7 @@ void trip_read(std::uint32_t slot, std::uint32_t bytes, std::uint8_t *out);
 void read_state(std::vector<std::uint32_t> &vram, std::uint32_t &scale, std::vector<std::uint32_t> &clut);
 void write_state(const std::vector<std::uint32_t> &vram, std::uint32_t scale, const std::vector<std::uint32_t> &clut);
 bool display(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height);
-bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height);
+bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height, bool *full = nullptr);  // full: hold_full's picture was shown
 bool attach_surface(const SurfaceTarget &target);
 void resize_surface(std::uint32_t width, std::uint32_t height);
 bool has_surface();
@@ -75,6 +76,14 @@ void suspend();
 bool suspended();
 bool resume(std::uint32_t scale);
 bool present(const DisplaySource &src);
+// PS2_FULL_PICTURE (full_picture.hpp). hold_full keeps `whole`, the finished picture the game has just shrunk into the field buffer `target`; it shows in place of
+// that field until drop_full(). `shown_height`: the lines the display asks for, which can be more. cover_full: something is about to be drawn over the field.
+void hold_full(int slot, const DisplaySource &whole, std::uint32_t target, std::uint32_t shown_height);
+void cover_full(int slot, const DisplaySource &field);
+void drop_full(int slot);
+// The game has looked up every colour of the field in a curve since cover_full(): the kept picture gets the same curve.
+void curve_full(int slot, const DisplaySource &field);
+void drop_full();
 std::uint32_t scale();
 bool scale_fits(std::uint32_t scale);  // has this device room for the memory of that scale?
 void set_scale(std::uint32_t s);

@@ -504,6 +504,80 @@ fn load_clut(@builtin(local_invocation_index) k: u32, @builtin(workgroup_id) wid
     }
 }
 
+// PS2_FULL_PICTURE (full_picture.hpp, FullPicture::curve does the same): the curve per colour that turns the field `before` (prm 1) into the field `after`
+// (prm 2), for the whole picture (prm 3). The table (prm 4): 768 sums, 768 counts, 768 values, how many pixels do not follow. One step per command (prm 0).
+// The curve is taken from the samples the console has, because the game may have read no others.
+@group(0) @binding(5) var<storage, read_write> counted: array<atomic<u32>>;  // `scratch` once more
+fn curve_value(at: u32) -> i32 {
+    let n = atomicLoad(&counted[prm(4u) + 768u + at]);
+    return i32((atomicLoad(&counted[prm(4u) + at]) + n / 2u) / max(n, 1u));
+}
+fn curve_seen(at: u32) -> bool {
+    return atomicLoad(&counted[prm(4u) + 768u + at]) != 0u;
+}
+fn curve_off(a: u32, b: u32) -> bool {
+    for (var ch = 0u; ch < 3u; ch = ch + 1u) {
+        if (abs(i32(atomicLoad(&counted[prm(4u) + 1536u + ch * 256u + ((a >> (8u * ch)) & 255u)])) - i32((b >> (8u * ch)) & 255u)) > 4) { return true; }
+    }
+    return false;
+}
+@compute @workgroup_size(8, 8)
+fn curve(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= prm(7u) || gid.y >= prm(8u)) { return; }
+    let step = prm(0u);
+    let tab = prm(4u);
+    let wide = prm(5u) * SCALE;
+    let i = gid.y * prm(7u) + gid.x;
+    let console = gid.y * SCALE * wide + gid.x * SCALE;  // steps 1 and 3
+    if (step == 0u) {
+        if (i < 2305u) { atomicStore(&counted[tab + i], 0u); }
+    } else if (step == 1u) {
+        let a = atomicLoad(&counted[prm(1u) + console]);
+        let b = atomicLoad(&counted[prm(2u) + console]);
+        for (var ch = 0u; ch < 3u; ch = ch + 1u) {
+            let at = ch * 256u + ((a >> (8u * ch)) & 255u);
+            atomicAdd(&counted[tab + at], (b >> (8u * ch)) & 255u);
+            atomicAdd(&counted[tab + 768u + at], 1u);
+        }
+    } else if (step == 2u) {
+        let first = i & ~255u;
+        var lo = i;
+        var hi = i;
+        while (lo > first && !curve_seen(lo)) { lo = lo - 1u; }
+        while (hi < first + 255u && !curve_seen(hi)) { hi = hi + 1u; }
+        var v = i32(i - first);
+        if (curve_seen(i)) {
+            v = curve_value(i);
+        } else if (curve_seen(lo) && curve_seen(hi)) {
+            v = (curve_value(lo) * i32(hi - i) + curve_value(hi) * i32(i - lo)) / i32(hi - lo);
+        } else if (curve_seen(lo) && lo > first) {
+            v = curve_value(lo) * v / i32(lo - first);
+        } else if (curve_seen(hi)) {
+            v = curve_value(hi) * v / i32(hi - first);
+        }
+        atomicStore(&counted[tab + 1536u + i], u32(clamp(v, 0, 255)));
+    } else if (step == 3u) {
+        if (curve_off(atomicLoad(&counted[prm(1u) + console]), atomicLoad(&counted[prm(2u) + console]))) { atomicAdd(&counted[tab + 2304u], 1u); }
+    } else {
+        if (atomicLoad(&counted[tab + 2304u]) * 4u > prm(5u) * prm(6u)) { return; }  // no curve: all of it stays drawn over
+        if (step == 4u) {
+            let c = atomicLoad(&counted[prm(3u) + i]);
+            atomicStore(&counted[prm(3u) + i], 0xFF000000u | atomicLoad(&counted[tab + 1536u + (c & 255u)]) | (atomicLoad(&counted[tab + 1792u + ((c >> 8u) & 255u)]) << 8u) |
+                                                   (atomicLoad(&counted[tab + 2048u + ((c >> 16u) & 255u)]) << 16u));
+        } else if (step == 5u) {  // a pixel of the console that does not follow: none of its samples can equal 0
+            let own = (gid.y - gid.y % SCALE) * wide + gid.x - gid.x % SCALE;
+            if (gid.x % SCALE + gid.y % SCALE != 0u) { return; }
+            if (curve_off(atomicLoad(&counted[prm(1u) + own]), atomicLoad(&counted[prm(2u) + own]))) {
+                for (var y = 0u; y < SCALE; y = y + 1u) {
+                    for (var x = 0u; x < SCALE; x = x + 1u) { atomicStore(&counted[prm(2u) + own + y * wide + x], 0u); }
+                }
+            }
+        } else {
+            atomicStore(&counted[prm(1u) + i], atomicLoad(&counted[prm(2u) + i]));
+        }
+    }
+}
+
 @compute @workgroup_size(8, 8)
 fn display(@builtin(global_invocation_id) gid: vec3<u32>) {
     let w = prm(5u) * SCALE;
@@ -520,7 +594,32 @@ fn display(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (psm == PSMCT16 || psm == PSMCT16S) {
         c = ((c & 0x1Fu) << 3u) | ((c & 0x3E0u) << 6u) | ((c & 0x7C00u) << 9u);
     }
+    if (prm(19u) != 0u) {  // DisplaySource::gain
+        let g = prm(19u);
+        c = min(((c & 255u) * (g & 255u)) >> 7u, 255u) | (min((((c >> 8u) & 255u) * ((g >> 8u) & 255u)) >> 7u, 255u) << 8u) | (min((((c >> 16u) & 255u) * ((g >> 16u) & 255u)) >> 7u, 255u) << 16u);
+    }
     c = c | 0xFF000000u;
+    // PS2_FULL_PICTURE: the whole picture (prm 20, prm 21 lines) where the field is still what it was when the picture was shrunk into it (prm 22, 0: all of it is)
+    let whole = prm(20u) != 0u && (prm(22u) == 0u || scratch[prm(22u) + sy * w + gid.x] == c);
+    if (whole) {
+        let fh = prm(21u) * SCALE;
+        if (fh == h) {
+            c = scratch[prm(20u) + gid.y * w + gid.x];
+        } else {  // 448 lines for the 512 of a 50 Hz display: between two lines, in 256ths
+            let y = max((2u * gid.y + 1u) * fh * 128u / h, 128u) - 128u;
+            let y0 = min(y >> 8u, fh - 1u);
+            let a = scratch[prm(20u) + y0 * w + gid.x];
+            let b = scratch[prm(20u) + min(y0 + 1u, fh - 1u) * w + gid.x];
+            let f = y & 255u;
+            c = 0xFF000000u | ((((a & 0xFF00FFu) * (256u - f) + (b & 0xFF00FFu) * f) >> 8u) & 0xFF00FFu) | ((((a & 0xFF00u) * (256u - f) + (b & 0xFF00u) * f) >> 8u) & 0xFF00u);
+        }
+        // blit.wgsl mixes this picture with the one before (prm 23). That keeps a dashboard still, which goes on coming from fields; here there is nothing to mix.
+        if (prm(23u) != 0u && prm(23u) != 0xFFFFFFFFu) {
+            scratch[prm(23u) + gid.y * w + gid.x] = c;
+        }
+    } else if (prm(20u) != 0u && prm(23u) == 0xFFFFFFFFu) {
+        c = c & 0xFEFFFFFFu;  // for copy_frame, which mixes on the processor: a pixel of the field
+    }
     // The second read circuit (prm 9..18): its rectangle goes over the picture of the main one (PMODE ALP is 0xFF, all of it shows).
     if (prm(9u) != 0u) {
         let lx = i32(gid.x) - bitcast<i32>(prm(15u)) * i32(SCALE);

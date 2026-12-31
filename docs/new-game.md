@@ -61,6 +61,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | Higher internal resolution | Working: with a graphics card | `tests/scale_cover.py` |
 | Picture look: crisp, soft or sharp | Working: with a graphics card | `ps2blitlookstest` |
 | Deinterlacing and texture filter | Working | `ps2videofiltertest` |
+| The whole picture where a game shrinks it to half the lines (PS2_FULL_PICTURE) | Working | `ps2fullpicturetest` |
 | Sharp 2D pictures, hidden picture border | Working | no test: only tried by hand |
 | Window size in F1 | Working | `ps2displaysettingstest` |
 | VSync in F1, changed while the game runs | Working | `ps2displaysettingstest` |

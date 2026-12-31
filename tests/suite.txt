@@ -139,6 +139,7 @@ push  PS2_GS=cpu ps2gscopytest
 push  PS2_GS=cpu ps2clutcpsmtest
 push  ps2bilinearcuttest --cpu
 push  ps2mipmaptest --cpu
+push  ps2fullpicturetest --cpu
 push  ps2mipspantest 200
 nightly @seconds=900 ps2mipspantest
 push  ps2trustedtest
@@ -257,6 +258,7 @@ host  tests/audio_menu.py {bin}/ps2audiomenutest
 
 # --- pictures
 card  ps2mipmaptest
+card  ps2fullpicturetest
 card  ps2bytereadstest
 card  ps2bilinearcuttest
 card  ps2linetest

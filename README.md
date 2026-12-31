@@ -860,6 +860,8 @@ See [LICENSE](LICENSE). The VLC
 tables of the MPEG decoder are adapted from Jean-Philip Desjardins's
 [Play! Framework](https://github.com/jpd002/Play--Framework/tree/587f278917acc0026bf5fc34b39f995fc26bd015/src/mpeg2).
 The game SDK includes the [BSD 2-clause notice](runtime/src/ipu/NOTICE) for these tables.
+The idea of showing the whole picture instead of the field (`PS2_FULL_PICTURE`) and the way to recognise it come from the MIT
+[Enthusia](https://github.com/PipeKnight/enthusia-professional-racing) port, commit 2987c60.
 The rule for the mipmap addresses that the console works out itself comes from
 [measurements on a console](https://github.com/PCSX2/pcsx2/discussions/5604) by TellowKrinkle, F0bes and
 refractionpcsx2 (findings only, no code).
@@ -883,6 +885,18 @@ PS2_WINDOW_TITLE="My Game" ./ps2run game.elf --window
 The name stays first in the window title, followed by any temporary key/save notice and the runtime's speed statistics.
 Leaving the variable unset or empty keeps the default title. The RAM statistic is the process's current resident memory;
 on macOS it is read through Mach rather than Linux's `/proc`.
+
+### The whole picture instead of fields
+
+Some games draw a whole picture and then shrink it to half the lines, because a TV of 2001 showed only half of them at a
+time. On a screen that shows every line this loses half of the height, at every resolution. With `PS2_FULL_PICTURE=1` the
+window shows the picture from before the shrinking. What the game draws over it afterwards, a dashboard or a map, stays
+visible. It is off by default; a game's port can switch it on in `switches.txt`.
+
+The engine recognises the step by itself and says so once: `[gs] full picture: the game shrinks ...`. A game that does
+not do this looks the same with the setting on. Seen in saved moments of 22 games: Battle Gear 3, Enthusia, Sega Rally 2006,
+Tourist Trophy, WRC (2001) and WRC II Extreme shrink their picture this way in play. It needs more graphics memory: 7 MB at 1x,
+28 MB at 2x.
 
 ### GPU readback diagnostics
 
