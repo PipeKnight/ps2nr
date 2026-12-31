@@ -1144,7 +1144,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -8224,6 +8349,7 @@
+@@ -8226,6 +8351,7 @@
      if (target.kind != SurfaceTarget::Win32) return false;
      hwnd.hinstance = target.display;
      hwnd.hwnd = target.surface;

@@ -7905,7 +7905,9 @@ struct LateCopy {
     WGPUBuffer buffer = nullptr;
     std::uint32_t pages[kLatePages] = {}, count = 0;
     std::atomic<bool> ready{false}, failed{false};
+#ifndef __EMSCRIPTEN__
     WGPUSubmissionIndex submitted = 0;
+#endif
 } g_late_copy[kLateSlots];
 
 void late_copy(std::uint32_t slot, const std::uint32_t *pages, std::uint32_t count) {

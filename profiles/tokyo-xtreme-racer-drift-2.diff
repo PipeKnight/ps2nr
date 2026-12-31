@@ -270,7 +270,7 @@
          set(has_strips, "STRIPS", strips && !g_split ? 1.0 : 0.0);  // (the plain programs get false and TILE rows)
          set(has_split, "SPLIT", strips && g_split ? 1.0 : 0.0);       // the strip programs of split tiles (PS2_GPU_STRIPS=2)
          set(has_strips, "ROWS", strips ? 2.0 : static_cast<double>(tile));
-@@ -8211,6 +8235,44 @@
+@@ -8213,6 +8237,44 @@
      }
  }
  
@@ -315,7 +315,7 @@
  bool attach_surface(const SurfaceTarget &target) {
      if (g_mode != Mode::primary || !g_device) return false;
      post::drain();
-@@ -8382,6 +8444,7 @@
+@@ -8384,6 +8446,7 @@
      g_blit_group = wgpuDeviceCreateBindGroup(g_device, &bd);
  #ifdef _WIN32
      if (g_blit && g_blit_group) prime_startup_uploads();

@@ -1361,7 +1361,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -8816,6 +8923,7 @@
+@@ -8818,6 +8925,7 @@
          g_hitch_now = HitchWork{};
      }
      log.picture();
@@ -1369,7 +1369,7 @@
      return true;
  }
  
-@@ -9033,6 +9141,12 @@
+@@ -9035,6 +9143,12 @@
          push_display(src, 0, param);
          submit();
      };
@@ -1382,7 +1382,7 @@
      const bool overlap = newest && g_scale >= 3 && post::enabled();
      if (overlap) draw_picture();
      if (newest) {
-@@ -9132,6 +9246,8 @@
+@@ -9134,6 +9248,8 @@
  
  void suspend() {
      if (g_mode == Mode::off) return;
