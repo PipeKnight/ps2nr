@@ -107,13 +107,13 @@ constexpr const char *kFont[95] = {
     "..... ..... .#... #.#.# ...#. ..... ..... .....",  // ~
 };
 
-constexpr int kEntries = 18;
+constexpr int kEntries = 19;
 constexpr Command kCommands[kEntries] = {Command::resume,      Command::save,     Command::load,       Command::look,       Command::renderer,
                                          Command::scale,       Command::tex_pack, Command::sharp_2d, Command::deinterlace, Command::bilinear,   Command::overscan,
-                                         Command::widescreen,  Command::display_page, Command::sound,   Command::keys,       Command::change_keys,
+                                         Command::widescreen,  Command::display_page, Command::sound,   Command::keys,       Command::feel_page, Command::change_keys,
                                          Command::wheel,       Command::quit};
 // the program's key for the same thing, shown dim at the right end of the entry
-constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", "F6", ""};
+constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", "", "F6", ""};
 constexpr int kTableRows = 10, kTableRowsMin = 6;  // lines of the binding table shown at once (fewer in a low window); the table scrolls
 constexpr int kMainPageChars = 48, kKeysPageChars = 64;
 constexpr int kRoomForRows = 19;  // the main page's letters are chosen as if it had this many rows, so they stay the same with 14 or 19
@@ -250,6 +250,7 @@ std::string entry_text(int i, const Values &v, bool quit_armed, bool usable) {
     case Command::keys: return "Show keys";
     case Command::change_keys: return "Change keys";
     case Command::wheel: return "Steering wheel";
+    case Command::feel_page: return "Sticks and triggers";
     case Command::quit: return quit_armed ? "Really quit?  Enter / Cross again" : "Quit the game";
     default: return "";
     }
@@ -384,6 +385,15 @@ void Menu::fit() {
 // --- the page "Display settings": one line per setting, "Back", and below them what the highlighted one does ---
 constexpr Command kDisplayRows[] = {Command::fullscreen, Command::window_size, Command::vsync, Command::less_lag, Command::show_speed};
 constexpr int kDisplayRowCount = 5;
+// ... and "Sticks and triggers", which works in the same way. The first three lines are there only when the game's own dead zone is known.
+constexpr Command kFeelRows[] = {Command::stick_preset, Command::stick_dead, Command::stick_response, Command::trigger_start, Command::trigger_end, Command::feel_defaults};
+constexpr int kFeelRowCount = 6, kStickRows = 3;
+
+int Menu::list_rows() const { return !feel_page_ ? kDisplayRowCount : stick_line_ ? kFeelRowCount : kFeelRowCount - kStickRows; }
+Command Menu::list_row(int i) const {
+    if (i < 0 || i >= list_rows()) return Command::none;
+    return !feel_page_ ? kDisplayRows[i] : kFeelRows[stick_line_ ? i : i + kStickRows];
+}
 
 bool Menu::back() {
     if (display_page_) {
@@ -416,7 +426,8 @@ void Menu::open() {
 
 void Menu::move(int delta) {
     if (display_page_) {
-        display_row_ = (display_row_ + delta % (kDisplayRowCount + 1) + kDisplayRowCount + 1) % (kDisplayRowCount + 1);
+        const int n = list_rows() + 1;
+        display_row_ = (display_row_ + delta % n + n) % n;
         return;
     }
     if (defaults_popup_) {
@@ -433,7 +444,7 @@ void Menu::move(int delta) {
 
 Command Menu::choose() {
     if (display_page_) {
-        if (display_row_ < kDisplayRowCount) return kDisplayRows[display_row_];
+        if (display_row_ < list_rows()) return list_row(display_row_);
         back();
         return Command::none;
     }
@@ -467,9 +478,10 @@ Command Menu::choose() {
         return Command::none;
     }
     const Command c = kCommands[selected_];
-    if (c == Command::display_page) {
+    if (c == Command::display_page || c == Command::feel_page) {
         quit_armed_ = false;
         display_page_ = true;
+        feel_page_ = c == Command::feel_page;
         display_row_ = 0;
         return c;
     }
@@ -489,7 +501,7 @@ Command Menu::choose() {
 }
 
 Command Menu::side(int delta) {
-    if (display_page_) return display_row_ < kDisplayRowCount ? kDisplayRows[display_row_] : Command::none;
+    if (display_page_) return list_row(display_row_) == Command::feel_defaults ? Command::none : list_row(display_row_);
     if (page_ == Page::keys) {
         if (defaults_popup_) {
             if (delta != 0) defaults_popup_choice_ = (defaults_popup_choice_ + 1) % 2;
@@ -515,7 +527,7 @@ Command Menu::side(int delta) {
 
 bool Menu::select_at(int x, int y) {
     if (display_page_) {
-        if (entry_h_ <= 0 || x < entry_x_ || x >= entry_x_ + entry_w_ || y < entry_y_ || y >= entry_y_ + (kDisplayRowCount + 1) * entry_h_) return false;
+        if (entry_h_ <= 0 || x < entry_x_ || x >= entry_x_ + entry_w_ || y < entry_y_ || y >= entry_y_ + (list_rows() + 1) * entry_h_) return false;
         display_row_ = (y - entry_y_) / entry_h_;
         return true;
     }
@@ -902,11 +914,24 @@ void Menu::draw_wheel(int window_width, int window_height, const Values &values,
 
 void Menu::draw_display(int window_width, int window_height, const Values &values, Picture &out) {
     const display_settings::Shown &d = values.display;
-    const std::string rows[kDisplayRowCount + 1] = {std::string("Full screen:  < ") + (values.fullscreen ? "on" : "off") + " >", display_settings::window_line(d), display_settings::vsync_line(d),
-                                                    display_settings::lag_line(d), display_settings::speed_line(d), "Back"};
-    const char *const helps[kDisplayRowCount + 1] = {"The key F11 does the same.", display_settings::window_help(d), display_settings::vsync_help(d), display_settings::lag_help(d),
-                                                     display_settings::speed_help(), ""};
-    const int pad = 8, bar_pad = 5, bar_h = 14, count = kDisplayRowCount + 1;
+    const std::string display_rows[kDisplayRowCount + 1] = {std::string("Full screen:  < ") + (values.fullscreen ? "on" : "off") + " >", display_settings::window_line(d), display_settings::vsync_line(d),
+                                                            display_settings::lag_line(d), display_settings::speed_line(d), "Back"};
+    const char *const display_helps[kDisplayRowCount + 1] = {"The key F11 does the same.", display_settings::window_help(d), display_settings::vsync_help(d), display_settings::lag_help(d),
+                                                              display_settings::speed_help(), ""};
+    // a line of either page: its text, how far its bar is filled (-1: no bar), and what it does
+    const auto shown = [&](int i) -> analog_feel::Text {
+        if (!feel_page_) return {display_rows[i]};
+        const Command c = list_row(i);
+        if (c == Command::none) return {"Back"};
+        if (c == Command::feel_defaults) return {"Put back the defaults"};
+        return analog_feel::text(values.feel, static_cast<analog_feel::Line>(static_cast<int>(c) - static_cast<int>(Command::stick_preset)), analog_feel::game());
+    };
+    const auto help = [&](int i) -> const char * {
+        if (!feel_page_) return display_helps[i];
+        const Command c = list_row(i);
+        return c == Command::none ? "" : c == Command::feel_defaults ? "Everything on this page as it was." : analog_feel::help(static_cast<analog_feel::Line>(static_cast<int>(c) - static_cast<int>(Command::stick_preset)));
+    };
+    const int pad = 8, bar_pad = 5, bar_h = 14, count = list_rows() + 1, scale_w = 60;  // scale_w: a bar's width
     const int units_w = 2 * pad + 2 * bar_pad + display_settings::kPageChars * 6, units_h = pad + 14 + 6 + count * bar_h + 5 + 6 + 11 + 8 + pad;
     int s = std::clamp(std::min(window_height * 4 / 5 / units_h, window_width * 23 / 25 / units_w), 1, 6);
     if (s == 1 && 2 * units_w <= window_width && 2 * units_h <= window_height) s = 2;  // 1x is hard to read: rather a full window
@@ -922,7 +947,7 @@ void Menu::draw_display(int window_width, int window_height, const Values &value
     c.fill(0, 0, frame, out.height, kFrame);
     c.fill(out.width - frame, 0, frame, out.height, kFrame);
     int y = pad * s;
-    c.text(text_x, y, s, "Display settings - the game waits", kTitle);
+    c.text(text_x, y, s, feel_page_ ? "Sticks and triggers - the game waits" : "Display settings - the game waits", kTitle);
     y += 14 * s;
     c.fill(left, y, inside, frame, kFrame);
     y += 6 * s;
@@ -933,12 +958,17 @@ void Menu::draw_display(int window_width, int window_height, const Values &value
     for (int i = 0; i < count; ++i, y += bar_h * s) {
         const bool lit = i == display_row_;
         if (lit) c.fill(left, y, inside, bar_h * s, kBar);
-        c.text(text_x, y + 3 * s, s, rows[i], lit ? kBarText : kText);
+        const analog_feel::Text line = shown(i);
+        c.text(text_x, y + 3 * s, s, line.text, lit ? kBarText : kText);
+        if (line.bar < 0) continue;
+        const int x = out.width - (pad + bar_pad + scale_w) * s;
+        c.fill(x, y + 5 * s, scale_w * s, 4 * s, lit ? kBarDim : kFrame);
+        c.fill(x, y + 5 * s, scale_w * s * std::clamp(line.bar, 0, 100) / 100, 4 * s, lit ? kBarText : kTitle);
     }
     y += 5 * s;
     c.fill(left, y, inside, frame, kFrame);
     y += 6 * s;
-    c.text(text_x, y, s, helps[display_row_], kTitle);
+    c.text(text_x, y, s, help(display_row_), kTitle);
     c.text(text_x, y + 11 * s, s, "Left / right: change     Esc / Circle: back", kDim);
 }
 

@@ -252,6 +252,7 @@ host  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy PS2_PAD_PROFILE=wheel PS2_WHEE
 host  ps2keymaptest
 host  ps2keymapwidescreentest
 host  ps2displaysettingstest
+host  ps2feeltest
 host  ps2videofiltertest
 host  ps2logfoldtest
 host  ps2slowhinttest

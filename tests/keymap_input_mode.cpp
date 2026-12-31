@@ -227,6 +227,35 @@ int main() {
         check(keymap::with_old_pad_buttons(plain, c) == plain, "one button for two is no order of eight");
     }
 
+    // 11. picture_format, the released word for widescreen in two games
+    {
+        const auto wide = [](const std::string &text, std::size_t want) {
+            keymap::Config c = keymap::defaults();
+            std::vector<std::string> problems;
+            keymap::parse(text, c, problems);
+            check(problems.size() == want, "picture_format: the number of complaints");
+            return c.widescreen;
+        };
+        check(wide("picture_format = 16:9\n", 0) == 1 && wide("picture_format = 4:3\n", 0) == 0 && wide("picture_format = 21:9\n", 1) == -1, "picture_format is read");
+        check(wide("widescreen = off\npicture_format = 16:9\n", 0) == 0 && wide("picture_format = 16:9\nwidescreen = off\n", 0) == 0, "a line widescreen wins wherever it stands");
+        check(keymap::with_widescreen("picture_format = 4:3\n", true) == "picture_format = 16:9\nwidescreen = on\n", "both follow the menu");
+        check(count_lines(keymap::with_widescreen("# picture_format = 4:3\n", true), "picture_format = 16:9") == 0, "without such a line none is added");
+    }
+    // 12. sticks and triggers
+    {
+        keymap::Config c = keymap::defaults();
+        std::vector<std::string> problems;
+        keymap::parse(keymap::default_file_text(), c, problems);
+        check(problems.empty() && c.analog.settings() == analog_feel::Settings{}, "a fresh file leaves stick and triggers alone");
+        const analog_feel::Settings want{12, 40, 10, 85};
+        std::string text = keymap::with_analog("left_stick = direct\n", {}, want);
+        keymap::parse(text, c, problems);
+        check(problems.empty() && c.analog.settings() == want && count_lines(text, "left_stick = direct") == 1, "written and read");
+        text = keymap::with_analog(text, want, analog_feel::with_preset(want, analog_feel::small_zone));
+        check(count_lines(text, "left_stick = small") == 1 && count_lines(text, "trigger_end = 85") == 1, "the line of Enthusia 1.0.1 follows a choice that it knows");
+        check(keymap::with_analog("", {}, analog_feel::Settings{analog_feel::kOwn, 0, 5, 100}) == "trigger_start = 5\ntrigger_end = 100\n", "triggers alone touch nothing else");
+    }
+
     std::printf("keymap input_mode: %d failed\n", failed);
     return failed ? 1 : 0;
 }

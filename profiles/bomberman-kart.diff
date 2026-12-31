@@ -32,15 +32,15 @@
  
  std::string squash(const std::string &text) {
      std::string out;
-@@ -170,6 +171,7 @@
+@@ -181,6 +182,7 @@
      return kWords[sharp >= 0 && sharp <= 2 ? sharp : 1];
  }
  
 +std::string with_multitap(const std::string &file_text, bool on) { return with_line(file_text, "multitap", on ? "multitap = on" : "multitap = off"); }
  std::string with_sharp_2d(const std::string &file_text, int sharp) { return with_line(file_text, "sharp2d", std::string("sharp_2d = ") + sharp_2d_word(sharp)); }
  
- std::string with_widescreen(const std::string &file_text, bool on) { return with_line(file_text, "widescreen", std::string("widescreen = ") + (on ? "on" : "off")); }
-@@ -424,7 +426,8 @@
+ std::string with_widescreen(const std::string &file_text, bool on) {
+@@ -447,7 +449,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
  
@@ -50,7 +50,7 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -432,8 +435,8 @@
+@@ -455,8 +458,8 @@
      set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
      set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
      set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
@@ -61,7 +61,7 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
-@@ -471,6 +474,29 @@
+@@ -494,6 +497,29 @@
      return c;
  }
  
@@ -91,7 +91,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -565,6 +591,13 @@
+@@ -589,6 +615,13 @@
              else bad("renderer is classic or pcsx2, ignored");
              continue;
          }
@@ -105,7 +105,7 @@
          if (name == "sharp2d") {
              const std::string v = squash(value);
              int found = -1;
-@@ -788,6 +821,10 @@
+@@ -829,6 +862,10 @@
          "# before), sharp (the default: each texel keeps its colour, its edges stay smooth) or sharpest. Used when the game starts;\n"
          "# the quick menu (F1) writes it here. PS2_SHARP_2D (0, 1, 2), when it is set, wins over this line.\n"
          "# sharp_2d = sharp\n"
@@ -116,7 +116,7 @@
          "\n# The picture pace, for a game that runs too fast because it moves on once per picture: 30 holds it to one new picture every\n"
          "# second TV refresh, as a real PS2 shows it (20: every third). 60 or off turns it off, also for a game the program paces by\n"
          "# itself. Used when the game starts. PS2_PACE, when it is set, wins over this line. When the log's last [pace] line says the game\n"
-@@ -816,6 +853,7 @@
+@@ -857,6 +894,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -124,7 +124,7 @@
      return t;
  }
  
-@@ -852,9 +890,9 @@
+@@ -893,9 +931,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -137,7 +137,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -894,8 +932,15 @@
+@@ -935,8 +973,15 @@
      }
      // what moves to the other button: the keys this line had (without the one it takes)
      std::vector<int> moved;
@@ -155,7 +155,7 @@
      config.inputs[action] = {input};
      changed.push_back(action);
      std::string swapped;
-@@ -917,6 +962,26 @@
+@@ -958,6 +1003,26 @@
      return true;
  }
  
@@ -1114,7 +1114,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -929,7 +1055,11 @@
+@@ -930,7 +1056,11 @@
  void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
      if (ra::editing()) return;
      static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
@@ -1126,7 +1126,7 @@
      // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
      const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
      const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
-@@ -1015,6 +1145,30 @@
+@@ -1017,6 +1147,30 @@
      }
  }
  
@@ -1157,7 +1157,7 @@
  void poll_port(int port) {
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
-@@ -1023,18 +1177,22 @@
+@@ -1025,18 +1179,22 @@
      static std::uint16_t shifted[4] = {};
      static Uint32 select_since[4] = {}, select_tap_until[4] = {};
      static bool select_combo[4] = {};
@@ -1185,7 +1185,7 @@
      if (!use_pad) {
          shifted[port] = 0;
          select_since[port] = select_tap_until[port] = 0;
-@@ -1090,19 +1248,27 @@
+@@ -1092,21 +1250,29 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -1197,7 +1197,9 @@
 -            r2 = r2_p;
 +            r2 = triggers ? pedal_pressure(false, r2_p) : r2_p;
          }
+         const bool pad_steers = lx == 0x80;  // no key steers
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
+         if (pad_steers && !(port == 0 && wheel::enabled())) lx = analog_feel::steer(lx);
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
 -    if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
@@ -1218,7 +1220,7 @@
          pressed = 0;
          lx = ly = rx = ry = 0x80;
          l2 = r2 = 0xFF;
-@@ -1321,6 +1487,9 @@
+@@ -1326,6 +1492,9 @@
          v.sharp_now = g_sharp_now;
          v.sharp_next = g_sharp_next;
          v.sharp_locked = g_sharp_locked;
@@ -1228,7 +1230,7 @@
          v.tex_pack_loaded = ps2::tex_pack_loaded();
          v.tex_pack_on = ps2::tex_pack_on();
          v.overscan = g_overscan;
-@@ -1749,6 +1918,17 @@
+@@ -1755,6 +1924,17 @@
          set_notice(std::string("Texture pack: ") + (ps2::tex_pack_on() ? "on" : "off") + " (this run)");
          std::fprintf(stderr, "[menu] texture pack switched %s for this run\n", ps2::tex_pack_on() ? "on" : "off");
          break;
@@ -1246,7 +1248,7 @@
      case Command::sharp_2d:
          if (g_sharp_locked) {
              set_notice("Text and menus are set by PS2_SHARP_2D; remove it to choose here");
-@@ -1821,6 +2001,13 @@
+@@ -1827,6 +2007,13 @@
          std::fprintf(stderr, "[menu] input mode: %s\n", keymap::input_mode_name(g_keys.input_mode));
          break;
      }
@@ -1260,7 +1262,7 @@
      case Command::controller_device:
          cycle_controller_port1(step);
          g_key_note = g_controllers.empty() ? "No controllers detected." : ("Controller: " + g_keys.controller_port1_name);
-@@ -2120,6 +2307,12 @@
+@@ -2135,6 +2322,12 @@
  }
  
  void show_notice() {
@@ -1273,7 +1275,7 @@
      ps2::QuickNotice n;
      if (ps2::quick_notice(n)) {
          if (n.kind == 5) {  // the choice stays for the next start
-@@ -2156,6 +2349,42 @@
+@@ -2171,6 +2364,42 @@
          g_note_until = SDL_GetTicks() + 10000;
          menu_paint(false);
      }
@@ -1316,7 +1318,7 @@
  }
  
  // PS2_HITCH_LOG=<ms>: SDL_PollEvent also pumps the system's messages and looks for controllers; say when it, or the handling of
-@@ -2216,6 +2445,8 @@
+@@ -2231,6 +2460,8 @@
              sound_device_event(e.adevice);
              continue;
          }
@@ -1325,7 +1327,7 @@
          if (wheel::event(e)) continue;
          if (menu_event(e)) continue;
          if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
-@@ -2237,6 +2468,8 @@
+@@ -2252,6 +2483,8 @@
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
              menu_paint();  // the panel for the new size
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
@@ -1334,7 +1336,7 @@
              if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                  g_focus_gained_ticks = SDL_GetTicks();
                  reload_keys_if_changed();
-@@ -2261,9 +2494,7 @@
+@@ -2276,9 +2509,7 @@
              match_port1_controller();
              if (g_menu.is_open() && g_menu.on_keys_page()) menu_paint();
          }
@@ -1345,7 +1347,7 @@
      }
      if (g_menu.is_open() && g_menu.capturing()) {
          bool timed_out = false;
-@@ -2307,6 +2538,12 @@
+@@ -2322,6 +2553,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -1358,7 +1360,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2606,8 +2843,24 @@
+@@ -2621,8 +2858,24 @@
                           target_hz, size.c_str(), tenths / 10, tenths % 10);
          }
      }
@@ -1384,7 +1386,7 @@
      char title[192];
      const double queued = queued_ms();
      char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
-@@ -3012,6 +3265,14 @@
+@@ -3027,6 +3280,14 @@
      }
      g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
      load_keys();
@@ -1399,7 +1401,7 @@
      // Widescreen: the 'widescreen' line of keys.ini (the quick menu writes it) wins over --widescreen, so the player's last choice stays.
      if (g_keys.widescreen >= 0 && ps2::g_options.widescreen_built) {
          std::fprintf(stderr, "[video] widescreen = %s in %s is ignored: this game's 16:9 patch is built in\n", g_keys.widescreen ? "on" : "off", g_keys_path.c_str());
-@@ -3173,6 +3434,8 @@
+@@ -3188,6 +3449,8 @@
      for (int i = 0; i < SDL_NumJoysticks(); ++i)
          if (SDL_IsGameController(i)) open_pad(i);
      match_port1_controller();
@@ -2026,7 +2028,7 @@
 +}  // namespace pad_ports
 --- a/host/quickmenu.hpp
 +++ b/host/quickmenu.hpp
-@@ -15,9 +15,10 @@
+@@ -16,9 +16,10 @@
  namespace quickmenu {
  
  enum class Command {
@@ -2038,7 +2040,7 @@
      controller_device,  // controls page: cycle active Port 1 controller
      key_edit,           // controls page: the highlighted cell waits for input (capturing() is true)
      key_defaults,       // controls page: confirmed restore defaults from modal popup
-@@ -47,6 +48,7 @@
+@@ -50,6 +51,7 @@
      int scale_next = 1;     // the one written in keys.ini for the next start
      bool scale_locked = false;  // PS2_SCALE is set: keys.ini does not count
      int sharp_now = 1, sharp_next = 1;  // the 2D art filter (0 soft, 1 sharp, 2 sharpest): this run's, and keys.ini's for the next start
@@ -2046,7 +2048,7 @@
      bool sharp_locked = false;  // PS2_SHARP_2D is set
      bool tex_pack_loaded = false;  // the renderer that draws found replacements in the chosen texture pack (else the row says so and cannot switch)
      bool tex_pack_on = true;       // its replacements are drawn
-@@ -171,7 +173,7 @@
+@@ -181,7 +183,7 @@
      int defaults_popup_choice_ = 1;  // 0 = Yes, 1 = Cancel
      int header_rows() const { return input_mode_ == 1 ? 2 : 1; }
      int table_rows() const { return key_rows_; }
@@ -2061,16 +2063,16 @@
      "..... ..... .#... #.#.# ...#. ..... ..... .....",  // ~
  };
  
--constexpr int kEntries = 18;
-+constexpr int kEntries = 19;
+-constexpr int kEntries = 19;
++constexpr int kEntries = 20;
  constexpr Command kCommands[kEntries] = {Command::resume,      Command::save,     Command::load,       Command::look,       Command::renderer,
                                           Command::scale,       Command::tex_pack, Command::sharp_2d, Command::deinterlace, Command::bilinear,   Command::overscan,
--                                         Command::widescreen,  Command::display_page, Command::sound,   Command::keys,       Command::change_keys,
-+                                         Command::widescreen,  Command::display_page, Command::sound,   Command::multitap, Command::keys,       Command::change_keys,
+-                                         Command::widescreen,  Command::display_page, Command::sound,   Command::keys,       Command::feel_page, Command::change_keys,
++                                         Command::widescreen,  Command::display_page, Command::sound,   Command::multitap, Command::keys,       Command::feel_page, Command::change_keys,
                                           Command::wheel,       Command::quit};
  // the program's key for the same thing, shown dim at the right end of the entry
--constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", "F6", ""};
-+constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", "", "F6", ""};
+-constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", "", "F6", ""};
++constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "F6", ""};
  constexpr int kTableRows = 10, kTableRowsMin = 6;  // lines of the binding table shown at once (fewer in a low window); the table scrolls
  constexpr int kMainPageChars = 48, kKeysPageChars = 64;
  constexpr int kRoomForRows = 19;  // the main page's letters are chosen as if it had this many rows, so they stay the same with 14 or 19
@@ -2084,7 +2086,7 @@
      case Command::keys: return "Show keys";
      case Command::change_keys: return "Change keys";
      case Command::wheel: return "Steering wheel";
-@@ -448,7 +451,8 @@
+@@ -459,7 +462,8 @@
          const int h = header_rows(), t = table_rows();
          if (selected_ >= h && selected_ < h + t) return Command::key_edit;
          const int f_idx = selected_ - (h + t);
@@ -2094,7 +2096,7 @@
              defaults_popup_ = true;
              defaults_popup_choice_ = 1;  // default to Cancel for safety
              return Command::none;
-@@ -507,7 +511,7 @@
+@@ -519,7 +523,7 @@
      if (page_ == Page::wheel) return Command::none;
      const Command c = kCommands[selected_];
      return c == Command::look || c == Command::renderer || c == Command::scale || c == Command::sharp_2d || c == Command::deinterlace ||
@@ -2103,7 +2105,7 @@
                     (c == Command::tex_pack && tex_pack_usable_)
                 ? c
                 : Command::none;
-@@ -697,8 +701,9 @@
+@@ -709,8 +713,9 @@
  
      y += page.space.gap * s;
      footer_y_ = out.y + y;
@@ -2138,7 +2140,7 @@
  // "Microsoft Basic Render Driver") or none. gs.cpp asks this first when another renderer is built in (it may have a real chip on Direct3D 11).
 --- a/host/keymap.hpp
 +++ b/host/keymap.hpp
-@@ -61,6 +61,7 @@
+@@ -62,6 +62,7 @@
      int look = -1;             // the picture look (F2) written in keys.ini, -1 when the file has no 'look' line
      int scale = 0;             // the inner resolution (1 to 8 times the console's; the painter stops at 4) used at the next start, 0 when the file has no 'scale' line
      int renderer = -1;         // who draws at the next start: 0 classic (the painter), 1 pcsx2 (PCSX2's renderer), -1 when the file has no 'renderer' line
@@ -2146,7 +2148,7 @@
      int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
      std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
      int widescreen = -1;       // the quick menu's widescreen switch: 1 on (16:9), 0 off (4:3), -1 when the file has no 'widescreen' line
-@@ -92,6 +93,7 @@
+@@ -94,6 +95,7 @@
  const char *renderer_word(int renderer);  // "classic", "pcsx2"
  // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)
  std::string with_sharp_2d(const std::string &file_text, int sharp);
@@ -2154,7 +2156,7 @@
  const char *sharp_2d_word(int sharp);  // "soft", "sharp", "sharpest"
  // the same for the 'widescreen' line (on / off; the quick menu writes it the moment it switches)
  std::string with_widescreen(const std::string &file_text, bool on);
-@@ -149,6 +151,10 @@
+@@ -152,6 +154,10 @@
  // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
  void restore_default_inputs(Config &config, std::vector<int> &changed);
  Config defaults();

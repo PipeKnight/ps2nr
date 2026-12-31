@@ -741,6 +741,7 @@ void load_keys() {
     }
     for (const std::string &p : problems) std::fprintf(stderr, "[keys] %s, %s\n", g_keys_path.c_str(), p.c_str());
     g_keys = config;
+    analog_feel::now = config.analog.settings();
     ps2::mix::headroom_db.store(g_keys.headroom_db, std::memory_order_relaxed);
     ps2::set_deinterlace_mode(config.deinterlace);
     if (!g_look_forced && config.look >= 0) g_look = config.look;
@@ -999,8 +1000,9 @@ bool pad_bind_pressed(SDL_GameController *pad, const keymap::PadBind &bind, std:
         const auto axis = static_cast<SDL_GameControllerAxis>(bind.code);
         const int v = SDL_GameControllerGetAxis(pad, axis);
         if (axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
-            if (v <= 2000) return false;
-            if (pressure) *pressure = static_cast<std::uint8_t>((v * 255 + 16383) / 32767);
+            const std::uint8_t way = analog_feel::press(v);
+            if (!way) return false;
+            if (pressure) *pressure = way;
             return true;
         }
         return v > 16384;
@@ -1096,7 +1098,9 @@ void poll_port(int port) {
             pressed |= gas;
             r2 = r2_p;
         }
+        const bool pad_steers = lx == 0x80;  // no key steers
         stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
+        if (pad_steers && !(port == 0 && wheel::enabled())) lx = analog_feel::steer(lx);
         stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
     }
     if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
@@ -1313,6 +1317,7 @@ void menu_paint(bool show_again = true) {
         g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
         quickmenu::Values v;
         v.display = display_shown();
+        v.feel = analog_feel::now;
         v.look = keymap::look_name(g_look);
         v.renderer = ps2::gs::backend_on() ? "new (PCSX2)" : "classic";
         v.scale_now = g_scale_now;
@@ -1419,6 +1424,7 @@ void open_menu(const char *why) {
         g_menu.set_tex_pack_row(!pack.empty() && pack != "0");
     }
     g_menu.set_wheel_row(wheel::enabled());
+    g_menu.set_stick_line(analog_feel::game().known);
     g_menu.set_tex_pack_usable(ps2::tex_pack_loaded());
     g_menu.set_key_rows(keymap::kChangeableCount);
     g_menu.set_input_mode(static_cast<int>(g_keys.input_mode));
@@ -1912,7 +1918,16 @@ void menu_command(quickmenu::Command c, int step) {
         save_display("vsync", "vsync", display_settings::word(on));
         break;
     }
-    case Command::display_page: break;  // (the menu has switched to it)
+    case Command::display_page: case Command::feel_page: break;  // (the menu has switched to it)
+    case Command::stick_preset: case Command::stick_dead: case Command::stick_response: case Command::trigger_start: case Command::trigger_end: case Command::feel_defaults: {
+        const analog_feel::Settings was = analog_feel::now;
+        analog_feel::now = c == Command::feel_defaults ? analog_feel::Settings{} : analog_feel::step(was, static_cast<analog_feel::Line>(static_cast<int>(c) - static_cast<int>(Command::stick_preset)), step, analog_feel::game());
+        const analog_feel::Settings &now = analog_feel::now;
+        if (now == was) break;
+        rewrite_keys_file([&](const std::string &text) { return keymap::with_analog(text, was, now); }, "sticks and triggers");
+        std::fprintf(stderr, "[menu] %s, %s, %s, %s\n", analog_feel::dead_line(now).c_str(), analog_feel::response_line(now).c_str(), analog_feel::start_line(now).c_str(), analog_feel::end_line(now).c_str());
+        break;
+    }
     case Command::less_lag:
         if (g_lag_locked) break;
         g_keys.display.less_lag = !g_keys.display.less_lag;

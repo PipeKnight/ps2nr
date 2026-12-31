@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "analog_feel.hpp"
 #include "display_settings.hpp"
 
 namespace keymap {
@@ -67,6 +68,7 @@ struct Config {
     int deinterlace = 0;       // 0 auto (an interlaced picture's two fields blended), 1 off (the field alone), 2 blend (three lines of each picture)
     int bilinear = -1;         // the soft and crisp looks' filter: -1 auto (as the look says), 0 off (nearest), 1 smooth, 2 sharp
     display_settings::Values display;  // VSync, speed display, window size
+    analog_feel::Lines analog;         // how the left stick and the triggers of a controller feel
     // the quick menu's Sound page (host/sound_out.hpp)
     int volume = 100;               // percent; 100 is the game's own loudness
     int headroom_db = 0;            // 0, 3, 6, 9 or 12: how far the mix is turned down before it is cut to 16 bits (ps2/mix_headroom.hpp)
@@ -112,6 +114,7 @@ std::string with_sound_when_slow(const std::string &file_text, bool as_it_comes)
 
 // the same for any line: `name` as it stands in the file, `key` without blanks and underlines
 std::string with_setting(const std::string &file_text, const std::string &key, const std::string &name, const std::string &value);
+std::string with_analog(const std::string &file_text, const analog_feel::Settings &was, const analog_feel::Settings &now);  // the lines of what changed
 const char *input_mode_word(InputMode mode);  // "keyboard_mouse", "controller"
 const char *input_mode_name(InputMode mode);  // "Keyboard + Mouse", "Controller"
 bool parse_input_mode(const std::string &text, InputMode &out);

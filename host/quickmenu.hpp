@@ -6,6 +6,7 @@
 // window lays over the game's picture: the WebGPU present pass (runtime/src/gs/gpu/overlay.hpp) or the SDL renderer. The game itself,
 // its saved pictures and its save states never see it.
 
+#include "analog_feel.hpp"
 #include "display_settings.hpp"
 
 #include <cstdint>
@@ -24,6 +25,8 @@ enum class Command {
     sound,              // the main menu's entry that opens the Sound page (the menu switches page by itself)
     display_page,  // the main menu's entry that opens the page Display settings (display_settings.hpp)
     window_size, vsync, less_lag, show_speed,
+    feel_page,     // the main menu's entry that opens the page Sticks and triggers (analog_feel.hpp), and its rows
+    stick_preset, stick_dead, stick_response, trigger_start, trigger_end, feel_defaults,
     wheel, wheel_line, wheel_all,  // the main menu's entry that opens the page "Steering wheel", one of its lines, all of them (wheel.hpp)
     volume, mute, mute_background, sound_device, sound_slow, headroom  // the Sound page's rows
 };
@@ -71,6 +74,7 @@ struct Values {
     };
     std::vector<WheelRow> wheel_rows;
     std::string wheel_note, wheel_prompt;
+    analog_feel::Settings feel;  // the page "Sticks and triggers"
     // the Sound page
     int volume = 100;              // percent
     int headroom_db = 0;           // 0, 3, 6, 9 or 12
@@ -103,7 +107,9 @@ public:
     Command side(int delta = 1);               // left (-1) and right (+1): entries that cycle values or switch binding columns, else none
     bool quit_armed() const { return quit_armed_; }
     bool select_at(int x, int y);
-    bool on_display_page() const { return display_page_; }
+    bool on_display_page() const { return display_page_ && !feel_page_; }
+    bool on_feel_page() const { return display_page_ && feel_page_; }
+    void set_stick_line(bool on) { stick_line_ = on; }  // the game's own dead zone and curve are known (analog_feel.hpp)
     // --- the controls/keys page (Change keys): input mode, controller selector, 2-column table, 3s capture, defaults popup ---
     bool on_keys_page() const { return page_ == Page::keys; }
     // the renderer that draws does not know the picture look, the 2D filter and the overscan crop (PCSX2's): they are dim and passed over.
@@ -158,8 +164,12 @@ private:
     bool quit_armed_ = false;  // Quit was chosen once; the next Enter ends the game, anything else takes it back
     enum class Page { main, keys, sound, wheel } page_ = Page::main;
     int main_selected_ = 0;    // the main page's highlight while another page is shown
-    bool display_page_ = false;  // the page "Display settings" is shown instead of the main page
+    bool stick_line_ = false;
+    bool display_page_ = false;  // the page "Display settings" is shown instead of the main page, or "Sticks and triggers"
+    bool feel_page_ = false;     // ... then this is set as well
     int display_row_ = 0;
+    int list_rows() const;       // the rows of the page Display settings or Sticks and triggers, without Back
+    Command list_row(int i) const;
     void draw_display(int window_width, int window_height, const Values &values, Picture &out);
     int input_mode_ = 0;       // 0 KeyboardMouse, 1 Controller
     int key_rows_ = 0, top_ = 0;  // controls page: number of binding actions, first action row shown
