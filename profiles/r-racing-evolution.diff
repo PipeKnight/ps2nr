@@ -20,7 +20,7 @@
              string(REPLACE ":" ";" pair "${entry}")
              list(GET pair 0 hdr)
              list(GET pair 1 sym)
-@@ -389,6 +389,16 @@
+@@ -393,6 +393,16 @@
      if(WIN32)
          target_link_libraries(ps2alarmtest PRIVATE synchronization)
      endif()
@@ -37,7 +37,7 @@
      # which graphics chips get the draw program without wgpu's run-time checks by default (no game, no graphics): ninja ps2trustedtest
      add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
      target_include_directories(ps2trustedtest PRIVATE runtime/src)
-@@ -1281,6 +1291,7 @@
+@@ -1285,6 +1295,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -437,7 +437,7 @@
  // line it is about is ignored, the rest still counts.
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -783,6 +783,10 @@
+@@ -785,6 +785,10 @@
          argc = wide_argc;
          argv = utf8_argv.data();
      }

@@ -10,6 +10,7 @@
 #include "ps2/iop_live.hpp"
 #include "ps2/vu_live.hpp"
 #include "switch_file.hpp"
+#include "../runtime/src/live_build.hpp"
 #ifdef PS2_GS_PCSX2
 #include "../runtime/src/gs/backend.hpp"
 #include "../runtime/src/gs/pcsx2/pcsx2_gs.hpp"
@@ -737,6 +738,7 @@ static int run_threads_headless(const std::function<int()> &emulate) {
 #ifdef PS2_GS_PCSX2
     ps2::gs::close_backend();
 #endif
+    ps2::live::stop_all();  // _Exit runs no exit handlers
     std::fflush(nullptr);
     std::_Exit(result);
 }
@@ -869,6 +871,12 @@ int main(int argc, char **argv) {
 #else
     ps2::crash::test_parse(ps2::os::env("PS2_CRASH_TEST").c_str());  // as in the block above, a runner without a window
 #endif
+    // A window run ends with _Exit, which runs no exit handlers. Windows ends the live translation's compilers together with the program;
+    // on Linux and macOS they went on for as long as they had work, after the game was closed.
+    ps2::g_options.on_exit = [log_end = std::move(ps2::g_options.on_exit)] {
+        ps2::live::stop_all();
+        if (log_end) log_end();
+    };
     log_start_lines(argc, argv);  // the first lines of the log: the arguments and the PS2_* switches
     // the switches the runtime tests as plain flags, now that switches.txt is in the environment (a global filled when the program loads
     // would miss the file's switches); after the log's first lines, so the [interp] line lands in the log copy too

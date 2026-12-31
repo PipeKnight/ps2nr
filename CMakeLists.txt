@@ -375,6 +375,10 @@ if(NOT EMSCRIPTEN)
     add_executable(ps2exitbackgroundtest EXCLUDE_FROM_ALL tests/exit_background.cpp)
     target_include_directories(ps2exitbackgroundtest PRIVATE runtime/include)
     target_link_libraries(ps2exitbackgroundtest PRIVATE pthread)
+    # the live translation's compilers end with a window run, no game needed: ninja ps2exitcompilerstest
+    add_executable(ps2exitcompilerstest EXCLUDE_FROM_ALL tests/exit_compilers.cpp)
+    target_include_directories(ps2exitcompilerstest PRIVATE runtime/src)
+    target_link_libraries(ps2exitcompilerstest PRIVATE ps2runtime)
     # the memory card file and save state writes, no game needed: ninja ps2savetest
     add_executable(ps2savetest EXCLUDE_FROM_ALL tests/save_files.cpp)
     target_include_directories(ps2savetest PRIVATE runtime/src)

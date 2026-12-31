@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -484,6 +484,9 @@
+@@ -488,6 +488,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -10,7 +10,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1281,6 +1284,7 @@
+@@ -1285,6 +1288,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -2829,7 +2829,7 @@
 +}  // namespace start_hint
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -1073,7 +1073,10 @@
+@@ -1081,7 +1081,10 @@
              std::string cache = setting == "1" || setting == "on" ? std::string() : setting;
              if (cache.empty() && use_self_bundle) cache = ps2::disc::ensure_bundle_live_cache("vu1-live");  // libraries packed with the game
              if (cache.empty()) cache = ps2::os::utf8(data_dir / "vu1-live");
