@@ -1312,6 +1312,9 @@ if(PS2_GENERATED)
         target_link_libraries(ps2audiomenutest PRIVATE ps2runtime SDL2::SDL2)
         # VSync, the speed display and the window size: values, order, lines of the quick menu, no window needed: ninja ps2displaysettingstest
         add_executable(ps2displaysettingstest EXCLUDE_FROM_ALL tests/display_settings.cpp)
+        # how the left stick and the triggers feel: the sums, keys.ini and the menu's lines, no window needed: ninja ps2feeltest
+        add_executable(ps2feeltest EXCLUDE_FROM_ALL tests/analog_feel.cpp)
+        target_include_directories(ps2feeltest PRIVATE runtime/include)
         # the folding of repeated log lines, no game and no window needed: ninja ps2logfoldtest
         add_executable(ps2logfoldtest EXCLUDE_FROM_ALL tests/log_fold_test.cpp)
         target_include_directories(ps2logfoldtest PRIVATE runtime/src)
@@ -1322,6 +1325,7 @@ if(PS2_GENERATED)
         # the line "The classic renderer is slow at 4x" (host/slow_hint.hpp), made-up runs, no game and no window needed: ninja ps2slowhinttest
         add_executable(ps2slowhinttest EXCLUDE_FROM_ALL tests/slow_hint_test.cpp host/quickmenu.cpp)
         target_include_directories(ps2slowhinttest PRIVATE host)
+        target_link_libraries(ps2slowhinttest PRIVATE ps2runtime)
         # the quick menu controls page, 3s countdown capture, defaults popup, and K+M vs controller isolation
         add_executable(ps2quickmenuinputtest EXCLUDE_FROM_ALL tests/quickmenu_input_test.cpp host/quickmenu.cpp host/keymap.cpp)
         target_include_directories(ps2quickmenuinputtest PRIVATE runtime/src host)

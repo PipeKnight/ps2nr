@@ -155,6 +155,17 @@ std::string with_line(const std::string &file_text, const std::string &name, con
     return out;
 }
 
+// whether the file says something in this line (a comment does not count)
+bool has_line(const std::string &file_text, const std::string &name) {
+    for (std::size_t from = 0; from < file_text.size();) {
+        const std::size_t end = std::min(file_text.find('\n', from), file_text.size());
+        const std::string row = trim(file_text.substr(from, end - from));
+        if (!row.empty() && row[0] != '#' && row[0] != ';' && row.find('=') != std::string::npos && squash(row.substr(0, row.find('='))) == name) return true;
+        from = end + 1;
+    }
+    return false;
+}
+
 }  // namespace
 
 std::string with_look(const std::string &file_text, int look) { return with_line(file_text, "look", std::string("look = ") + look_word(look)); }
@@ -172,7 +183,11 @@ const char *sharp_2d_word(int sharp) {
 
 std::string with_sharp_2d(const std::string &file_text, int sharp) { return with_line(file_text, "sharp2d", std::string("sharp_2d = ") + sharp_2d_word(sharp)); }
 
-std::string with_widescreen(const std::string &file_text, bool on) { return with_line(file_text, "widescreen", std::string("widescreen = ") + (on ? "on" : "off")); }
+std::string with_widescreen(const std::string &file_text, bool on) {
+    const std::string out = with_line(file_text, "widescreen", std::string("widescreen = ") + (on ? "on" : "off"));
+    // the word of Bomberman Kart and Enthusia: kept in step for a player who goes back
+    return has_line(out, "pictureformat") ? with_line(out, "pictureformat", on ? "picture_format = 16:9" : "picture_format = 4:3") : out;
+}
 
 const char *deinterlace_word(int mode) {
     static const char *const kNames[] = {"auto", "off", "blend"};
@@ -201,6 +216,21 @@ std::string with_sound_when_slow(const std::string &file_text, bool as_it_comes)
 
 std::string with_setting(const std::string &file_text, const std::string &key, const std::string &name, const std::string &value) {
     return with_line(file_text, key, name + " = " + value);
+}
+
+std::string with_analog(const std::string &file_text, const analog_feel::Settings &was, const analog_feel::Settings &now) {
+    std::string out = file_text;
+    if (was.dead != now.dead || was.response != now.response) {
+        out = with_line(out, "stickdeadzone", analog_feel::dead_line(now));
+        out = with_line(out, "stickresponse", analog_feel::response_line(now));
+        // Enthusia Professional Racing 1.0.1 knows this line only; here it counts where the two above are missing
+        if (const int preset = analog_feel::preset_of(now); preset < analog_feel::kPresets) out = with_line(out, "leftstick", std::string("left_stick = ") + analog_feel::preset_word(preset));
+    }
+    if (was.start != now.start || was.end != now.end) {
+        out = with_line(out, "triggerstart", analog_feel::start_line(now));
+        out = with_line(out, "triggerend", analog_feel::end_line(now));
+    }
+    return out;
 }
 
 const char *input_mode_word(InputMode mode) {
@@ -400,14 +430,7 @@ std::string with_old_pad_buttons(const std::string &file_text, const Config &con
         usual = usual && at == slot;
         line += std::string(slot ? ", " : "pad_buttons = ") + kNames[at];
     }
-    bool there = false;
-    for (std::size_t from = 0; from < file_text.size() && !there;) {
-        const std::size_t end = std::min(file_text.find('\n', from), file_text.size());
-        const std::string row = trim(file_text.substr(from, end - from));
-        there = !row.empty() && row[0] != '#' && row[0] != ';' && squash(row.substr(0, row.find('='))) == "padbuttons";
-        from = end + 1;
-    }
-    return usual && !there ? file_text : with_line(file_text, "padbuttons", line);
+    return usual && !has_line(file_text, "padbuttons") ? file_text : with_line(file_text, "padbuttons", line);
 }
 
 void restore_default_pad_inputs(Config &config, std::vector<int> &changed) {
@@ -499,6 +522,7 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
     // a few spellings people will try
     actions["jump"] = Cross, actions["x"] = Cross, actions["pause"] = Start, actions["keycard"] = Help;
     int number = 0;
+    bool own_wide = false;  // a line 'widescreen' counts before 'picture_format', wherever it stands
     std::size_t pos = 0;
     while (pos <= text.size()) {
         std::size_t end = text.find('\n', pos);
@@ -576,9 +600,14 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
         }
         if (name == "widescreen") {
             const std::string v = squash(value);
-            if (v == "on" || v == "1" || v == "169") config.widescreen = 1;
-            else if (v == "off" || v == "0" || v == "43") config.widescreen = 0;
+            if (v == "on" || v == "1" || v == "169") config.widescreen = 1, own_wide = true;
+            else if (v == "off" || v == "0" || v == "43") config.widescreen = 0, own_wide = true;
             else bad("widescreen is on or off, ignored");
+            continue;
+        }
+        if (name == "pictureformat") {
+            if (value != "4:3" && value != "16:9") bad("picture_format is 4:3 or 16:9, ignored");
+            else if (!own_wide) config.widescreen = value == "16:9";
             continue;
         }
         if (name == "deinterlace") {
@@ -666,6 +695,10 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
         if (name == "pace") {
             if (ps2::pace::parse(value)) config.pace = value;
             else bad("pace is 30, 20, 15, 60 or off (30 copy, 60 copy for a game with one shown buffer), ignored");
+            continue;
+        }
+        if (std::string problem; analog_feel::read(name, squash(value), config.analog, problem)) {
+            if (!problem.empty()) bad(problem);
             continue;
         }
         if (std::string problem; display_settings::read(name, squash(value), config.display, problem)) {
@@ -784,6 +817,14 @@ std::string default_file_text() {
         "# window_size = 1280x960\n"
         "\n# The pictures a second in the corner of the picture: on or off. The quick menu (F1) writes it here.\n"
         "# show_speed = on\n"
+        "\n# How a controller feels. The quick menu (F1, Sticks and triggers) writes these lines here. In all games a trigger begins to\n"
+        "# press at trigger_start (0 to 50 percent of its way) and is fully pressed at trigger_end (60 to 100). In games whose own dead\n"
+        "# zone is known: stick_dead_zone is the part of the left stick's way that does nothing when you steer, 0 to 30 percent, or\n"
+        "# original (the default); stick_response goes from 0 (the game's own curve) to 100 (in proportion to the stick).\n"
+        "# trigger_start = 0\n"
+        "# trigger_end = 100\n"
+        "# stick_dead_zone = original\n"
+        "# stick_response = 0\n"
         "\n# Text, icons and menus drawn at the console's own size, when the inner resolution is above 1: soft (plain bilinear, as\n"
         "# before), sharp (the default: each texel keeps its colour, its edges stay smooth) or sharpest. Used when the game starts;\n"
         "# the quick menu (F1) writes it here. PS2_SHARP_2D (0, 1, 2), when it is set, wins over this line.\n"

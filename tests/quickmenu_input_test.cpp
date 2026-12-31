@@ -273,6 +273,27 @@ void test_display_page() {
     }
 }
 
+// The page "Sticks and triggers": the stick's three lines only where the game's own curve is known
+void test_feel_page() {
+    using quickmenu::Command;
+    const std::vector<Command> all = {Command::stick_preset, Command::stick_dead, Command::stick_response, Command::trigger_start, Command::trigger_end};
+    for (const bool known : {true, false}) {
+        quickmenu::Menu m = open_page(Command::feel_page, true, false, 0);
+        m.set_stick_line(known);
+        check(m.on_feel_page() && !m.on_display_page(), "the page opens");
+        for (const Command c : std::vector<Command>(all.begin() + (known ? 0 : 3), all.end())) {
+            check(m.side(1) == c && m.side(-1) == c && m.choose() == c && m.on_feel_page(), "a line of the page can be changed");
+            m.move(1);
+        }
+        check(m.side() == Command::none && m.choose() == Command::feel_defaults && m.on_feel_page(), "the defaults take Enter, not a step to the side");
+        m.move(1);
+        check(m.choose() == Command::none && !m.on_feel_page() && m.is_open() && m.choose() == Command::feel_page, "Back leaves the page, to its entry");
+        check(m.back() && !m.back(), "Escape leaves the page, then the menu");
+        quickmenu::Menu other = open_page(Command::display_page, true, false, 0);
+        check(other.on_display_page() && !other.on_feel_page(), "the display page is still its own");
+    }
+}
+
 void test_sizes() {
     using quickmenu::Command;
     for (const Window &win : kWindows) {
@@ -285,6 +306,9 @@ void test_sizes() {
         check_page(open_page(Command::change_keys, true, true, 1), win, win.keys, pcsx2, "keys, controller");
         check_page(open_page(Command::sound, true, true, 0), win, win.sound, v, "sound");
         check_page(open_page(Command::display_page, true, true, 0), win, win.sound, v, "display");
+        quickmenu::Menu feel = open_page(Command::feel_page, true, true, 0);
+        feel.set_stick_line(true);
+        check_page(feel, win, win.sound, v, "sticks and triggers");
         quickmenu::Menu wheel = open_page(Command::none, true, true, 0);  // the page "Steering wheel", with more lines than fit
         check(wheel.row_text(Command::wheel, v).empty(), "no entry without a wheel");
         wheel.set_wheel_row(true);
@@ -351,6 +375,7 @@ int main(int argc, char **argv) {
     }
     test_sizes();
     test_display_page();
+    test_feel_page();
     test_quickmenu_modes_and_capture();
     test_defaults_popup();
     test_km_controller_isolation();
