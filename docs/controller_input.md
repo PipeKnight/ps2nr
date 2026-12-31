@@ -61,6 +61,21 @@ Each part is `word|label|button|where`. The numbers of the buttons and what `whe
 
 ---
 
+## Sticks and Triggers
+
+F1 has a page "Sticks and triggers" (`host/analog_feel.hpp`). Changes count at once and go into `keys.ini`:
+
+| Line | Values | What it does |
+|---|---|---|
+| `trigger_start` | 0 to 50 (percent) | Up to here a trigger does nothing |
+| `trigger_end` | 60 to 100 (percent) | From here on it is fully pressed |
+| `stick_dead_zone` | `original`, 0 to 30 (percent) | The part of the left stick's way that does nothing when you steer |
+| `stick_response` | 0 to 100 (percent) | 0 is the game's own curve, 100 is in proportion to the stick |
+
+Many games ignore the first part of the stick's way and raise the rest to a power. The last two lines need these numbers, because they work against them: `PS2_PAD_STICK_CURVE=34,2` says that a game ignores 34 of 127 steps and squares the rest. Measure them for each game. Without them the menu shows the triggers only, and the stick reaches the game as before. The keyboard, the mouse and the wheel layout are never changed.
+
+`left_stick` (`original`, `small`, `direct`) is the line of Enthusia Professional Racing 1.0.1. It counts where the two stick lines are missing, and F1 keeps it up to date where it can say the same.
+
 ## `keys.ini` Schema
 
 All input settings are stored in `keys.ini` alongside existing video and mouse options. Legacy `keys.ini` files without the new keys remain fully compatible and fall back to defaults.

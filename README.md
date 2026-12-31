@@ -384,6 +384,10 @@ The engine reads it as today's `pad_` lines.
 The Steering wheel page of F1 comes from the
 [Enthusia Professional Racing wheel page patch](https://github.com/PipeKnight/enthusia-professional-racing/blob/2987c60/patches/wheel-page.patch)
 (MIT, PipeKnight). Here every game has it, with the names of the console's buttons or a table of its own actions.
+The page "Sticks and triggers" of F1 comes from the
+[Enthusia Professional Racing analog feel patch](https://github.com/PipeKnight/enthusia-professional-racing/blob/2987c60/patches/analog-feel.patch)
+(MIT, PipeKnight). The triggers can be set in every game, the left stick where a game's own curve is known.
+`picture_format = 4:3` or `16:9`, the word of Bomberman Kart and Enthusia in `keys.ini`, counts as `widescreen`.
 The mix headroom on the F1 Sound page (`mix_headroom_db = 0`, `3`, `6`, `9` or `12` in `keys.ini`)
 comes from the released games' sound headroom patch as well (MIT, PipeKnight) and from the
 Auto Modellista profile. It turns the whole mix down before it is cut to 16 bits, so loud

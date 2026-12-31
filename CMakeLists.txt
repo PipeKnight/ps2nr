@@ -1312,6 +1312,9 @@ if(PS2_GENERATED)
         target_link_libraries(ps2audiomenutest PRIVATE ps2runtime SDL2::SDL2)
         # VSync, the speed display and the window size: values, order, lines of the quick menu, no window needed: ninja ps2displaysettingstest
         add_executable(ps2displaysettingstest EXCLUDE_FROM_ALL tests/display_settings.cpp)
+        # how the left stick and the triggers feel: the sums, keys.ini and the menu's lines, no window needed: ninja ps2feeltest
+        add_executable(ps2feeltest EXCLUDE_FROM_ALL tests/analog_feel.cpp)
+        target_include_directories(ps2feeltest PRIVATE runtime/include)
         # the folding of repeated log lines, no game and no window needed: ninja ps2logfoldtest
         add_executable(ps2logfoldtest EXCLUDE_FROM_ALL tests/log_fold_test.cpp)
         target_include_directories(ps2logfoldtest PRIVATE runtime/src)

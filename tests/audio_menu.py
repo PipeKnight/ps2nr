@@ -68,7 +68,7 @@ print(plain.stdout.strip())
 check(plain.returncode == 0, "the checks without a window")
 rows = int(re.search(r"rows: (\d+)", plain.stdout)[1])  # then Back; 6 with the mix headroom, 5 in a game that has it elsewhere
 
-to_sound = "key:F1 key:Up key:Up key:Up key:Up key:Return "  # from Resume: Quit, Change keys, Show keys, Sound
+to_sound = "key:F1 key:Up key:Up key:Up key:Up key:Up key:Return "  # from Resume: Quit, Change keys, Sticks and triggers, Show keys, Sound
 
 # nothing set: nothing written, nothing said
 log, keys, _ = window(START, "wait:50 key:F1 key:F1")
@@ -84,7 +84,7 @@ log, after, _ = window(keys, to_sound + "key:Right key:Down key:Left key:Down ke
 check("volume 90%, muted, muted in the background" in log and "as it comes" in log.split("> ")[0], "a restart takes them", log[:600])
 check(after == START + "volume = 95\nmute = off\nmute_in_background = off\nsound_when_slow = stretched\n", "and they go back", after)
 # controller
-log, keys, _ = window(START, "pad:guide " + "pad:dpup " * 4 + "pad:a pad:dpleft pad:dpleft pad:dpdown pad:a pad:b pad:b")
+log, keys, _ = window(START, "pad:guide " + "pad:dpup " * 5 + "pad:a pad:dpleft pad:dpleft pad:dpdown pad:a pad:b pad:b")
 check(keys == START + "volume = 90\nmute = on\n", "by controller", keys)
 check("the quick menu closes (Circle)" in log, "Circle twice: back, then out")
 # mouse
