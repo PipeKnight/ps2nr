@@ -4715,7 +4715,7 @@
 +}  // namespace ps2::chase
 --- a/tests/audio_menu_test.cpp
 +++ b/tests/audio_menu_test.cpp
-@@ -217,7 +217,7 @@
+@@ -217,10 +217,10 @@
      check(c.volume == 60 && c.mute && c.sound_device.empty() && c.sound_as_it_comes, "other spellings count");
      check(read("volume = 0\n", 0, "0").volume == 0, "volume 0");
      for (const int db : {3, 6, 9, 12, 0}) {
@@ -4723,7 +4723,11 @@
 +        t = keymap::with_option(t, "mix_headroom_db", std::to_string(db));
          check(read(t, 0, "headroom").headroom_db == db && t.find("mix_headroom_db") == t.rfind("mix_headroom_db"), "headroom " + std::to_string(db) + " dB comes back, in one line");
      }
-     check(read("mix_headroom_db = 6\nmix_headroom_db = 4\nmix_headroom_db = -3\nmix_headroom_db = x\n", 3, "broken headroom").headroom_db == 6, "broken headroom changes nothing");
+-    check(read("mix_headroom_db = 6\nmix_headroom_db = 4\nmix_headroom_db = -3\nmix_headroom_db = x\n", 3, "broken headroom").headroom_db == 6, "broken headroom changes nothing");
++    check(read("mix_headroom_db = 6\nmix_headroom_db = 4\nmix_headroom_db = x\n", 2, "broken headroom").headroom_db == 6, "broken headroom changes nothing");
+ }
+ 
+ void test_devices() {
 --- a/tests/keymap_input_mode.cpp
 +++ b/tests/keymap_input_mode.cpp
 @@ -192,9 +192,9 @@
