@@ -1292,7 +1292,7 @@
  // "Microsoft Basic Render Driver") or none. gs.cpp asks this first when another renderer is built in (it may have a real chip on Direct3D 11).
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -838,7 +838,10 @@
+@@ -850,7 +850,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif

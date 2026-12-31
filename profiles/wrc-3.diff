@@ -3629,7 +3629,7 @@
  #endif
  
  #include "ps2/hitch.hpp"
-@@ -798,11 +799,19 @@
+@@ -810,11 +811,19 @@
      }
  }
  
@@ -3649,7 +3649,7 @@
      // Run-ahead rewinds the CPU painter's own VRAM. A card's commands and private memory cannot be rolled back with it.
      if (g_options.run_ahead) return;
      const std::string chosen = os::env("PS2_GS");
-@@ -838,7 +847,10 @@
+@@ -850,7 +859,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -3661,7 +3661,7 @@
  #endif
  }
  
-@@ -1113,7 +1125,7 @@
+@@ -1125,7 +1137,7 @@
                      }
                  }
              }
@@ -3670,7 +3670,7 @@
  #ifdef PS2_GPU
              if (gpu_on()) gpu::draw(s, corners, needed);
  #endif
-@@ -1177,7 +1189,7 @@
+@@ -1189,7 +1201,7 @@
      State &s = g_state;
      ++g_writes[reg & 127u];
      constexpr std::uint64_t kVertexRegs = (1ull << 0x01) | (1ull << 0x02) | (1ull << 0x03) | (1ull << 0x04) | (1ull << 0x05) | (1ull << 0x0A) | (1ull << 0x0C) | (1ull << 0x0D);
@@ -3679,7 +3679,7 @@
      if (gsseq() && !snapshot::speculating()) [[unlikely]] {
          static std::uint64_t n = 0, start = std::strtoull(gsseq(), nullptr, 10);
          if (++n >= start && n < start + 100000) std::fprintf(stderr, "[gs] w %02X %016llX\n", reg, static_cast<unsigned long long>(value));
-@@ -1228,6 +1240,7 @@
+@@ -1241,6 +1253,7 @@
      case 0x3B: s.texa = value; break;
      case 0x3D: s.fogcol = value; break;
      case 0x3F:
@@ -3687,7 +3687,7 @@
  #ifdef PS2_GPU
          if (gpu_on()) gpu::texflush();
  #endif
-@@ -1250,6 +1263,7 @@
+@@ -1263,6 +1276,7 @@
      case 0x51: s.trxpos = value; break;
      case 0x52: s.trxreg = value; break;
      case 0x53:
@@ -3695,7 +3695,7 @@
          if (trace_display()) {
              std::fprintf(stderr, "[gs] trx dir %llu buf 0x%016llX pos 0x%016llX reg 0x%016llX\n", static_cast<unsigned long long>(value & 3u),
                           static_cast<unsigned long long>(s.bitbltbuf), static_cast<unsigned long long>(s.trxpos), static_cast<unsigned long long>(s.trxreg));
-@@ -1506,6 +1520,270 @@
+@@ -1519,6 +1533,270 @@
      return triplets * 3u;
  }
  
@@ -3966,7 +3966,7 @@
  // `count` qwords of PACKED data in a row, the first for descriptor `reg` of `regs` (`nreg` of them): the same writes in the same order as
  // write_packed for each one, but one call for the run instead of one per qword. On the God of War ship (about 53,000 small triangles a
  // frame, nine qwords each) the calls, the trace check and the reloads around them took about 0.3 ms of the drawing thread a frame.
-@@ -1521,10 +1799,16 @@
+@@ -1534,10 +1812,16 @@
          return;
      }
      std::uint32_t k = 0;
@@ -3986,7 +3986,7 @@
      }
      for (; k < count; ++k) {
          Reg128 q;
-@@ -2746,6 +3030,7 @@
+@@ -2759,6 +3043,7 @@
      // The single-threaded CPU painter reads directly from VRAM. It has no pending draws, download cache or renderer extras.
      if (!s.transient()) flush_and_wait();
      if (!s.transient() && s.loading()) {

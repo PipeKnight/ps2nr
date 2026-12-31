@@ -879,7 +879,7 @@
  @compute @workgroup_size(64)
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -838,7 +838,10 @@
+@@ -850,7 +850,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -891,7 +891,7 @@
  #endif
  }
  
-@@ -885,6 +888,39 @@
+@@ -897,6 +900,39 @@
  }
  
  // Draw trace, to find which draws make a part of the picture (docs/gow2-shadows.md, "The draw trace"):
@@ -931,7 +931,7 @@
  // PS2_TRACE_DRAWS=<frame>[,<count>] prints the GS draws of <count> frames (default 1) from <frame> on, to stderr. A frame
  // is the time from one vertical blank to the next, numbered like the --frames-dir pictures and --press (the numbers go on
  // after --load-state); the draws of frame N first show in the picture of frame N+1 or later. Primitives in a row that draw
-@@ -1094,6 +1130,7 @@
+@@ -1106,6 +1142,7 @@
      if (s.count < needed) return;
      if (draw) {
          if (!trace::any() || trace::draw(s, needed)) {
@@ -939,7 +939,7 @@
              const Vertex *corners = s.queue;
              [[maybe_unused]] Vertex narrow[3];
              [[maybe_unused]] std::uint64_t scissor = 0;
-@@ -1123,6 +1160,7 @@
+@@ -1135,6 +1172,7 @@
                      ++g_setup_generation;
                  }
              }

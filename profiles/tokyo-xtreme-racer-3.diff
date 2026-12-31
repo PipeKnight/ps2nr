@@ -1109,7 +1109,7 @@
  @compute @workgroup_size(64)
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -838,7 +838,10 @@
+@@ -850,7 +850,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -1121,7 +1121,7 @@
  #endif
  }
  
-@@ -1146,6 +1149,26 @@
+@@ -1158,6 +1161,26 @@
      }
  }
  
@@ -1148,7 +1148,7 @@
  [[gnu::always_inline]] static inline void vertex(std::uint32_t x, std::uint32_t y, std::uint32_t z, std::uint8_t f, bool draw) {
      State &s = g_state;
      if (s.count >= 3) s.count = 2;
-@@ -1164,7 +1187,7 @@
+@@ -1176,7 +1199,7 @@
      std::memcpy(&v.t, &tbits, 4);
      v.u = static_cast<std::uint32_t>(s.uv) & 0x3FFFu;
      v.v = static_cast<std::uint32_t>(s.uv >> 16) & 0x3FFFu;

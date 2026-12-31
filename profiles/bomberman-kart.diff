@@ -1579,7 +1579,7 @@
      wt::Scope s(wt::kWait);
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -838,7 +838,10 @@
+@@ -850,7 +850,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif

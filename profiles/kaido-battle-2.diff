@@ -1904,7 +1904,7 @@
  #endif
  
  #include "ps2/hitch.hpp"
-@@ -838,7 +840,10 @@
+@@ -850,7 +852,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -1916,7 +1916,7 @@
  #endif
  }
  
-@@ -1177,7 +1182,7 @@
+@@ -1189,7 +1194,7 @@
      State &s = g_state;
      ++g_writes[reg & 127u];
      constexpr std::uint64_t kVertexRegs = (1ull << 0x01) | (1ull << 0x02) | (1ull << 0x03) | (1ull << 0x04) | (1ull << 0x05) | (1ull << 0x0A) | (1ull << 0x0C) | (1ull << 0x0D);
@@ -1925,7 +1925,7 @@
      if (gsseq() && !snapshot::speculating()) [[unlikely]] {
          static std::uint64_t n = 0, start = std::strtoull(gsseq(), nullptr, 10);
          if (++n >= start && n < start + 100000) std::fprintf(stderr, "[gs] w %02X %016llX\n", reg, static_cast<unsigned long long>(value));
-@@ -1506,6 +1511,267 @@
+@@ -1519,6 +1524,267 @@
      return triplets * 3u;
  }
  
@@ -2193,7 +2193,7 @@
  // `count` qwords of PACKED data in a row, the first for descriptor `reg` of `regs` (`nreg` of them): the same writes in the same order as
  // write_packed for each one, but one call for the run instead of one per qword. On the God of War ship (about 53,000 small triangles a
  // frame, nine qwords each) the calls, the trace check and the reloads around them took about 0.3 ms of the drawing thread a frame.
-@@ -1521,10 +1787,16 @@
+@@ -1534,10 +1800,16 @@
          return;
      }
      std::uint32_t k = 0;
@@ -2213,7 +2213,7 @@
      }
      for (; k < count; ++k) {
          Reg128 q;
-@@ -2317,7 +2589,19 @@
+@@ -2330,7 +2602,19 @@
  #endif
  }
  
@@ -2234,7 +2234,7 @@
  
  bool present() { return present(display_regs()); }
  
-@@ -2414,6 +2698,8 @@
+@@ -2427,6 +2711,8 @@
  
  bool copy_frame(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
      if (backend_on()) return display(r, rgba, width, height);  // its fields are put together already
@@ -2243,7 +2243,7 @@
      static std::vector<std::uint32_t> previous;
      bool got = false;
  #ifdef PS2_GPU
-@@ -2426,17 +2712,27 @@
+@@ -2439,17 +2725,27 @@
          if (!w || !h || w > 2048 || h > 2048) return false;
          const gpu::DisplaySource src{(static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu, static_cast<std::uint32_t>(fb >> 15) & 0x1Fu,
                                       static_cast<std::uint32_t>(fb >> 32) & 0x7FFu, static_cast<std::uint32_t>(fb >> 43) & 0x7FFu, w, h, (r.smode2 & 3u) == 3u, display_overlay(r.pmode, r.smode2, r.dispfb[0], r.display[0], r.display[1])};

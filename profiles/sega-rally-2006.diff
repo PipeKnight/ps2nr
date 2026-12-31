@@ -1248,7 +1248,7 @@
          g_transfer_stale = true;
          g_stale_first = first;
          g_stale_bytes = end - first;
-@@ -838,7 +843,10 @@
+@@ -850,7 +855,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -1260,7 +1260,7 @@
  #endif
  }
  
-@@ -2048,6 +2056,23 @@
+@@ -2061,6 +2069,23 @@
      const std::uint32_t kind = static_cast<std::uint32_t>(key.buf >> 24) & 0x3Fu;
      if ((kind == PSMZ32 || kind == PSMZ16 || kind == PSMZ16S) && trip::arm(key, data, qwords)) return;
      trip::touch(data, bytes);  // a download into memory a depth trip still holds: that one is made right first
@@ -1284,7 +1284,7 @@
      // A depth buffer is always read as it is now: a game that reads its depth and writes it back (Digital Devil Saga does it in
      // every frame) would otherwise put the depth of the frame before back and draw against it (lights that are tested against
      // the ceiling go missing while the camera moves).
-@@ -2510,7 +2535,7 @@
+@@ -2523,7 +2548,7 @@
      // single message that took longer than the limit (docs/hitches.md). The picture's lines are printed when it is handed to the screen.
      static double busy[16] = {};
      static std::uint32_t messages[16] = {}, last_frame = 0;
@@ -1293,7 +1293,7 @@
      const bool hitch_on = hitch::on();
      trip::serve_all();
      for (std::uint32_t n = 1; queue::render().peek(h, payload); ++n) {
-@@ -2518,11 +2543,14 @@
+@@ -2531,11 +2556,14 @@
          if (!(n & 7u) && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() > budget_ms) return Rendered::busy;
          bool presented = false;
          hitch::Clock::time_point step_start{};
@@ -1310,7 +1310,7 @@
          }
          switch (h.type) {
          case queue::kGif: gif::render(static_cast<int>(h.arg0), payload, h.arg1); break;
-@@ -2594,7 +2622,10 @@
+@@ -2607,7 +2635,10 @@
              busy[kind] += ms;
              ++messages[kind];
              if (h.type == queue::kVblank) last_frame = h.arg0;
@@ -1322,7 +1322,7 @@
                  std::fprintf(stderr, "[hitch] window thread: one message of kind %u (arg %u, %u bytes) took %.1f ms (its CPU time %.1f ms), around frame %u\n", h.type, h.arg0, h.arg1, ms,
                               hitch::thread_cpu_ms() - step_cpu, last_frame);
              if (presented) {
-@@ -2622,7 +2653,7 @@
+@@ -2635,7 +2666,7 @@
                      std::fprintf(stderr, "\n");
                  }
                  for (unsigned k = 0; k < 16; ++k) busy[k] = 0, messages[k] = 0;

@@ -2427,7 +2427,7 @@
              s.mip = data[s.mip_at];
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -798,11 +798,19 @@
+@@ -810,11 +810,19 @@
      }
  }
  
@@ -2447,7 +2447,7 @@
      // Run-ahead rewinds the CPU painter's own VRAM. A card's commands and private memory cannot be rolled back with it.
      if (g_options.run_ahead) return;
      const std::string chosen = os::env("PS2_GS");
-@@ -838,7 +846,10 @@
+@@ -850,7 +858,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -2459,7 +2459,7 @@
  #endif
  }
  
-@@ -1113,7 +1124,7 @@
+@@ -1125,7 +1136,7 @@
                      }
                  }
              }
@@ -2468,7 +2468,7 @@
  #ifdef PS2_GPU
              if (gpu_on()) gpu::draw(s, corners, needed);
  #endif
-@@ -1228,6 +1239,7 @@
+@@ -1241,6 +1252,7 @@
      case 0x3B: s.texa = value; break;
      case 0x3D: s.fogcol = value; break;
      case 0x3F:
@@ -2476,7 +2476,7 @@
  #ifdef PS2_GPU
          if (gpu_on()) gpu::texflush();
  #endif
-@@ -1250,6 +1262,7 @@
+@@ -1263,6 +1275,7 @@
      case 0x51: s.trxpos = value; break;
      case 0x52: s.trxreg = value; break;
      case 0x53:
@@ -2484,7 +2484,7 @@
          if (trace_display()) {
              std::fprintf(stderr, "[gs] trx dir %llu buf 0x%016llX pos 0x%016llX reg 0x%016llX\n", static_cast<unsigned long long>(value & 3u),
                           static_cast<unsigned long long>(s.bitbltbuf), static_cast<unsigned long long>(s.trxpos), static_cast<unsigned long long>(s.trxreg));
-@@ -2746,6 +2759,7 @@
+@@ -2759,6 +2772,7 @@
      // The single-threaded CPU painter reads directly from VRAM. It has no pending draws, download cache or renderer extras.
      if (!s.transient()) flush_and_wait();
      if (!s.transient() && s.loading()) {

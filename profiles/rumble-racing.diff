@@ -2425,7 +2425,7 @@
      if (!g_transfer_stale) return;
      g_transfer_stale = false;
      if (!gpu::finish_download(g_transfer_serial)) gpu::download(g_memory, g_stale_first, g_stale_bytes);
-@@ -838,12 +881,16 @@
+@@ -850,12 +893,16 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -2443,7 +2443,7 @@
      g_seen_ranges.clear();
      g_transfer_stale = false;
  #endif
-@@ -869,6 +916,7 @@
+@@ -881,6 +928,7 @@
  }
  
  void reset() {
@@ -2451,7 +2451,7 @@
      g_shadow = DownloadKey{};
      g_shadow_download = ShadowDownload{};
      {
-@@ -1177,7 +1225,7 @@
+@@ -1189,7 +1237,7 @@
      State &s = g_state;
      ++g_writes[reg & 127u];
      constexpr std::uint64_t kVertexRegs = (1ull << 0x01) | (1ull << 0x02) | (1ull << 0x03) | (1ull << 0x04) | (1ull << 0x05) | (1ull << 0x0A) | (1ull << 0x0C) | (1ull << 0x0D);
@@ -2460,7 +2460,7 @@
      if (gsseq() && !snapshot::speculating()) [[unlikely]] {
          static std::uint64_t n = 0, start = std::strtoull(gsseq(), nullptr, 10);
          if (++n >= start && n < start + 100000) std::fprintf(stderr, "[gs] w %02X %016llX\n", reg, static_cast<unsigned long long>(value));
-@@ -1506,6 +1554,268 @@
+@@ -1519,6 +1567,268 @@
      return triplets * 3u;
  }
  
@@ -2729,7 +2729,7 @@
  // `count` qwords of PACKED data in a row, the first for descriptor `reg` of `regs` (`nreg` of them): the same writes in the same order as
  // write_packed for each one, but one call for the run instead of one per qword. On the God of War ship (about 53,000 small triangles a
  // frame, nine qwords each) the calls, the trace check and the reloads around them took about 0.3 ms of the drawing thread a frame.
-@@ -1521,10 +1831,16 @@
+@@ -1534,10 +1844,16 @@
          return;
      }
      std::uint32_t k = 0;
@@ -2749,7 +2749,7 @@
      }
      for (; k < count; ++k) {
          Reg128 q;
-@@ -2035,6 +2351,98 @@
+@@ -2048,6 +2364,98 @@
  #endif
  }
  
@@ -2848,7 +2848,7 @@
  void read_image(std::uint8_t *data, std::uint32_t qwords) {
      DownloadKey key = g_shadow;
      key.qwords = qwords;
-@@ -2072,6 +2480,8 @@
+@@ -2085,6 +2493,8 @@
              return;
          }
      }
@@ -2857,7 +2857,7 @@
      const std::uint32_t seen = g_downloads.load();
      const std::uintptr_t target = reinterpret_cast<std::uintptr_t>(data);
      queue::post(queue::kDownload, qwords, 0, &target, sizeof target);
-@@ -2091,7 +2501,9 @@
+@@ -2104,7 +2514,9 @@
              std::fprintf(stderr, "[gs] download %ux%u psm %02X: %llu qwords, read %u in %u reads (frame %llu)\n", d.w, d.h, d.psm,
                           static_cast<unsigned long long>(d.qwords), g_shadow.offset / 16, d.reads,
                           static_cast<unsigned long long>(frames_run()));
@@ -2867,7 +2867,7 @@
          d = ShadowDownload{};
          const std::uint32_t xdir = static_cast<std::uint32_t>(value & 3u);
          if (xdir == 0u || xdir == 2u) {
-@@ -2568,6 +2980,14 @@
+@@ -2581,6 +2993,14 @@
              queue::notify(g_downloads);
              break;
          }
@@ -2882,7 +2882,7 @@
          case queue::kDownloadTrip: {
  #ifdef PS2_GPU
              trip::Payload p;
-@@ -2755,6 +3175,7 @@
+@@ -2768,6 +3188,7 @@
              g_download_cache_count.store(0, std::memory_order_relaxed);
          }
  #ifdef PS2_GPU
@@ -2890,7 +2890,7 @@
          g_seen_ranges.clear();
          g_transfer_stale = false;
  #endif
-@@ -2994,12 +3415,16 @@
+@@ -3011,12 +3432,16 @@
  static bool g_renderer_ok = false;
  
  static void serve_renderer(bool other) {
@@ -2907,7 +2907,7 @@
  #ifdef PS2_GPU
      trip::resolve([](const trip::Armed &) { return true; });  // a depth download that only the old renderer holds
  #endif
-@@ -3045,3 +3470,22 @@
+@@ -3062,3 +3487,22 @@
  }
  
  }

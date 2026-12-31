@@ -2037,7 +2037,7 @@
      if (!g_transfer_stale) return;
      g_transfer_stale = false;
      if (!gpu::finish_download(g_transfer_serial)) gpu::download(g_memory, g_stale_first, g_stale_bytes);
-@@ -838,12 +876,16 @@
+@@ -850,12 +888,16 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -2055,7 +2055,7 @@
      g_seen_ranges.clear();
      g_transfer_stale = false;
  #endif
-@@ -869,6 +911,7 @@
+@@ -881,6 +923,7 @@
  }
  
  void reset() {
@@ -2063,7 +2063,7 @@
      g_shadow = DownloadKey{};
      g_shadow_download = ShadowDownload{};
      {
-@@ -2035,6 +2078,86 @@
+@@ -2048,6 +2091,86 @@
  #endif
  }
  
@@ -2150,7 +2150,7 @@
  void read_image(std::uint8_t *data, std::uint32_t qwords) {
      DownloadKey key = g_shadow;
      key.qwords = qwords;
-@@ -2072,6 +2195,8 @@
+@@ -2085,6 +2208,8 @@
              return;
          }
      }
@@ -2159,7 +2159,7 @@
      const std::uint32_t seen = g_downloads.load();
      const std::uintptr_t target = reinterpret_cast<std::uintptr_t>(data);
      queue::post(queue::kDownload, qwords, 0, &target, sizeof target);
-@@ -2091,7 +2216,9 @@
+@@ -2104,7 +2229,9 @@
              std::fprintf(stderr, "[gs] download %ux%u psm %02X: %llu qwords, read %u in %u reads (frame %llu)\n", d.w, d.h, d.psm,
                           static_cast<unsigned long long>(d.qwords), g_shadow.offset / 16, d.reads,
                           static_cast<unsigned long long>(frames_run()));
@@ -2169,7 +2169,7 @@
          d = ShadowDownload{};
          const std::uint32_t xdir = static_cast<std::uint32_t>(value & 3u);
          if (xdir == 0u || xdir == 2u) {
-@@ -2317,7 +2444,19 @@
+@@ -2330,7 +2457,19 @@
  #endif
  }
  
@@ -2190,7 +2190,7 @@
  
  bool present() { return present(display_regs()); }
  
-@@ -2414,6 +2553,8 @@
+@@ -2427,6 +2566,8 @@
  
  bool copy_frame(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
      if (backend_on()) return display(r, rgba, width, height);  // its fields are put together already
@@ -2199,7 +2199,7 @@
      static std::vector<std::uint32_t> previous;
      bool got = false;
  #ifdef PS2_GPU
-@@ -2426,17 +2567,42 @@
+@@ -2439,17 +2580,42 @@
          if (!w || !h || w > 2048 || h > 2048) return false;
          const gpu::DisplaySource src{(static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu, static_cast<std::uint32_t>(fb >> 15) & 0x1Fu,
                                       static_cast<std::uint32_t>(fb >> 32) & 0x7FFu, static_cast<std::uint32_t>(fb >> 43) & 0x7FFu, w, h, (r.smode2 & 3u) == 3u, display_overlay(r.pmode, r.smode2, r.dispfb[0], r.display[0], r.display[1])};
@@ -2245,7 +2245,7 @@
      for (std::size_t i = 0; i < rgba.size(); ++i) {
          const std::uint32_t c = rgba[i];
          if (blend) rgba[i] = (c & previous[i]) + (((c ^ previous[i]) & 0xFEFEFEFEu) >> 1);
-@@ -2568,6 +2734,14 @@
+@@ -2581,6 +2747,14 @@
              queue::notify(g_downloads);
              break;
          }
@@ -2260,7 +2260,7 @@
          case queue::kDownloadTrip: {
  #ifdef PS2_GPU
              trip::Payload p;
-@@ -2755,6 +2929,7 @@
+@@ -2768,6 +2942,7 @@
              g_download_cache_count.store(0, std::memory_order_relaxed);
          }
  #ifdef PS2_GPU
@@ -2268,7 +2268,7 @@
          g_seen_ranges.clear();
          g_transfer_stale = false;
  #endif
-@@ -2994,12 +3169,16 @@
+@@ -3011,12 +3186,16 @@
  static bool g_renderer_ok = false;
  
  static void serve_renderer(bool other) {
@@ -2285,7 +2285,7 @@
  #ifdef PS2_GPU
      trip::resolve([](const trip::Armed &) { return true; });  // a depth download that only the old renderer holds
  #endif
-@@ -3045,3 +3224,21 @@
+@@ -3062,3 +3241,21 @@
  }
  
  }

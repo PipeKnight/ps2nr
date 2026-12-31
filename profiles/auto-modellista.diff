@@ -3256,7 +3256,7 @@
  void serve_state(const void *payload);
  
  namespace {
-@@ -806,7 +876,7 @@
+@@ -818,7 +888,7 @@
      // Run-ahead rewinds the CPU painter's own VRAM. A card's commands and private memory cannot be rolled back with it.
      if (g_options.run_ahead) return;
      const std::string chosen = os::env("PS2_GS");
@@ -3265,7 +3265,7 @@
      if (g_offered && chosen == g_offered->name) {
          g_backend.store(g_offered);  // opened on the drawing thread, with the window if there is one (attach_window) or at its first use
          return;
-@@ -838,7 +908,10 @@
+@@ -850,7 +920,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -3277,7 +3277,7 @@
  #endif
  }
  
-@@ -943,6 +1016,7 @@
+@@ -955,6 +1028,7 @@
  }
  
  void frame_start(std::uint64_t frame) {
@@ -3285,7 +3285,7 @@
      if (spec() && !snapshot::speculating()) flush();
      g_frame = frame;
      g_number = 0;
-@@ -1094,35 +1168,116 @@
+@@ -1106,35 +1180,116 @@
      if (s.count < needed) return;
      if (draw) {
          if (!trace::any() || trace::draw(s, needed)) {
@@ -3426,7 +3426,7 @@
          }
          ++g_primitives;
      }
-@@ -1404,7 +1559,9 @@
+@@ -1417,7 +1572,9 @@
      // Accumulate up to 64 vertices into a sliding stack buffer with a draw bitmask and submit the entire chunk
      // in one gpu::draw_strip() call instead of shifting 80 bytes of s.queue[0..1] and crossing into gpu::draw()
      // on every single vertex.
@@ -3437,7 +3437,7 @@
          static_assert(offsetof(Vertex, g) == offsetof(Vertex, r) + 1 && offsetof(Vertex, b) == offsetof(Vertex, r) + 2 &&
                        offsetof(Vertex, a) == offsetof(Vertex, r) + 3);
          constexpr std::uint32_t kChunk = 64u;
-@@ -2953,8 +3110,8 @@
+@@ -2970,8 +3127,8 @@
              return false;
          }
          const std::uint32_t asked = video_scale();
@@ -3448,7 +3448,7 @@
  #ifdef PS2_GPU
          bool ready = false;
          while_busy([&] { ready = gpu::suspended() ? gpu::resume(scale) : gpu::init(gpu::Mode::primary, scale); });
-@@ -2963,7 +3120,6 @@
+@@ -2980,7 +3137,6 @@
              why = "the classic renderer could not start";
              return false;
          }

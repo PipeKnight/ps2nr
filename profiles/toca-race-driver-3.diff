@@ -2861,7 +2861,7 @@
          g_transfer_stale = true;
          g_stale_first = first;
          g_stale_bytes = end - first;
-@@ -838,7 +841,10 @@
+@@ -850,7 +853,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif

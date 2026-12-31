@@ -991,7 +991,7 @@
  @compute @workgroup_size(64)
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -838,7 +838,10 @@
+@@ -850,7 +850,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -1003,7 +1003,7 @@
  #endif
  }
  
-@@ -1086,13 +1089,72 @@
+@@ -1098,13 +1101,72 @@
      return !every || (ps2::frame_count() + 3) % every < 5;
  }
  
