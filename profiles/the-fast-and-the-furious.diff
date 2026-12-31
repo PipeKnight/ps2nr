@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -456,7 +456,7 @@
+@@ -465,7 +465,7 @@
          list(APPEND PS2_HW_SOURCES "${PS2_HW_WGSL}" "${PS2_HW_SYNC_WGSL}" "${PS2_CACHE_WGSL}")
      endif()
      if(NOT PS2_PREBUILT)
@@ -9,7 +9,7 @@
      endif()
      target_compile_definitions(ps2runtime ${PS2_API} PS2_GPU)
      if(EMSCRIPTEN)
-@@ -503,6 +503,9 @@
+@@ -512,6 +512,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -19,7 +19,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1207,6 +1210,12 @@
+@@ -1216,6 +1219,12 @@
      endif()
      # when uploads have become too slow for the usual way, no game data and no card: ninja ps2uploadtest
      add_executable(ps2uploadtest EXCLUDE_FROM_ALL tests/slow_uploads.cpp)

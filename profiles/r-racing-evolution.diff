@@ -20,7 +20,7 @@
              string(REPLACE ":" ";" pair "${entry}")
              list(GET pair 0 hdr)
              list(GET pair 1 sym)
-@@ -393,6 +393,16 @@
+@@ -402,6 +402,16 @@
      if(WIN32)
          target_link_libraries(ps2alarmtest PRIVATE synchronization)
      endif()

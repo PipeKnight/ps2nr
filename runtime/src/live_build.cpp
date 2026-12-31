@@ -142,14 +142,28 @@ bool spawn(const std::vector<std::string> &args, const fs::path &log, Process &o
         if (in_file != INVALID_HANDLE_VALUE) CloseHandle(in_file);
         return false;
     }
-    STARTUPINFOW si{};
-    si.cb = sizeof si;
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = in_file;
-    si.hStdOutput = out_file;
-    si.hStdError = out_file;
+    // A quick save or the card writer can have a file open at this moment. A compiler that inherited it would stop the rename until it
+    // and its children have ended, so it gets the two files of its own only.
+    STARTUPINFOEXW si{};
+    si.StartupInfo.cb = sizeof si;
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdInput = in_file;
+    si.StartupInfo.hStdOutput = out_file;
+    si.StartupInfo.hStdError = out_file;
     PROCESS_INFORMATION pi{};
-    const BOOL ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | (low ? BELOW_NORMAL_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS), nullptr, nullptr, &si, &pi);
+    BOOL ok = FALSE;
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+    std::vector<std::uint8_t> room(size);
+    const auto attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(room.data());
+    if (InitializeProcThreadAttributeList(attributes, 1, 0, &size)) {
+        HANDLE streams[] = {in_file, out_file};
+        si.lpAttributeList = attributes;
+        if (UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, streams, sizeof streams, nullptr, nullptr))
+            ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE,
+                                CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | (low ? BELOW_NORMAL_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS), nullptr, nullptr, &si.StartupInfo, &pi);
+        DeleteProcThreadAttributeList(attributes);
+    }
     CloseHandle(out_file);
     CloseHandle(in_file);
     if (!ok) return false;
