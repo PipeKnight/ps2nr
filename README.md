@@ -377,6 +377,10 @@ The staged card writer and controller detection come from the MIT patch sets for
 [Wangan Midnight](https://github.com/PipeKnight/wangan-midnight/tree/b556c27071/patches)
 and [The Fast and the Furious](https://github.com/PipeKnight/the-fast-and-the-furious/tree/d6bab3e3b1/patches).
 Wheel pressure calibration leaves digital button presses at full pressure.
+The `pad_buttons` line in `keys.ini` comes from the gamepad button patch of the released
+games (MIT, PipeKnight), for example
+[Tourist Trophy](https://github.com/PipeKnight/tourist-trophy/tree/main/patches).
+The engine reads it as today's `pad_` lines.
 Launchers that set `PS2_EE_LIVE_DRAIN=1` for first-run preparation can set
 `PS2_EE_LIVE_DRAIN_SECONDS` from 1 to 3600 (default 60) to finish compiling
 unpacked code before the preparation process exits.

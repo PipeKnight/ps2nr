@@ -64,7 +64,7 @@
  
  std::string squash(const std::string &text) {
      std::string out;
-@@ -372,7 +373,8 @@
+@@ -399,7 +400,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
  
@@ -74,7 +74,7 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -380,8 +382,8 @@
+@@ -407,8 +409,8 @@
      set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
      set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
      set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
@@ -85,7 +85,7 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
-@@ -419,6 +421,29 @@
+@@ -446,6 +448,29 @@
      return c;
  }
  
@@ -115,7 +115,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -737,6 +762,7 @@
+@@ -784,6 +809,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -123,7 +123,7 @@
      return t;
  }
  
-@@ -773,9 +799,9 @@
+@@ -820,9 +846,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -136,7 +136,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -815,8 +841,15 @@
+@@ -862,8 +888,15 @@
      }
      // what moves to the other button: the keys this line had (without the one it takes)
      std::vector<int> moved;
@@ -154,7 +154,7 @@
      config.inputs[action] = {input};
      changed.push_back(action);
      std::string swapped;
-@@ -838,6 +871,26 @@
+@@ -885,6 +918,26 @@
      return true;
  }
  
@@ -3639,7 +3639,7 @@
  }
 --- a/host/keymap.hpp
 +++ b/host/keymap.hpp
-@@ -135,6 +135,10 @@
+@@ -144,6 +144,10 @@
  // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
  void restore_default_inputs(Config &config, std::vector<int> &changed);
  Config defaults();

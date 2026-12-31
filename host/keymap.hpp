@@ -123,6 +123,10 @@ std::string with_pad_input(const std::string &file_text, int action, PadBind bin
 std::string pad_row_refusal(int action);  // why this row takes no controller button (the stick directions, Roll); "" when it takes one
 bool assign_pad_input(Config &config, int action, PadBind bind, std::vector<int> &changed, std::string &message);
 void restore_default_pad_inputs(Config &config, std::vector<int> &changed);
+// The line pad_buttons of earlier versions: what the eight buttons A, B, X, Y, left shoulder, right shoulder, left stick and right stick do, in this order,
+// for example "Circle, Cross, Square, Triangle, L1, R1, L3, R3". Each of the eight names once, else false. It becomes the pad_ lines of today; `keep`:
+// actions that a line of their own has set already.
+bool read_old_pad_buttons(const std::string &value, Config &config, const bool (&keep)[ActionCount]);
 
 const char *action_name(int action);  // the word used in keys.ini
 

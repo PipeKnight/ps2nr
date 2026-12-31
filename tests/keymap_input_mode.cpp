@@ -169,6 +169,37 @@ int main() {
         check(cfg.controller_port1_name == "Pad  cross = F", "the rest of the name stays");
     }
 
+    // 9. pad_buttons, one line for eight buttons, from earlier versions
+    {
+        const auto button = [](int b) { return keymap::PadBind{keymap::PadBindKind::Button, b}; };
+        const auto read = [&](const std::string &text, std::size_t expected) {
+            keymap::Config c = keymap::defaults();
+            std::vector<std::string> problems;
+            keymap::parse(text, c, problems);
+            check(problems.size() == expected, text.c_str());
+            return c;
+        };
+        keymap::Config c = read("pad_buttons = Circle, Cross, Square, Triangle, L1, R1, L3, R3\n", 0);
+        check(c.pad_inputs[keymap::Cross] == button(SDL_CONTROLLER_BUTTON_B) && c.pad_inputs[keymap::Circle] == button(SDL_CONTROLLER_BUTTON_A) &&
+                  c.pad_inputs[keymap::Square] == def.pad_inputs[keymap::Square] && c.pad_inputs[keymap::L2] == def.pad_inputs[keymap::L2] && c.pad_inputs[keymap::Start] == def.pad_inputs[keymap::Start],
+              "A and B swapped, the rest as it was");
+        c = read("pad_buttons = r3,l3 ,R1, l1,TRIANGLE,square,circle,cross\n", 0);
+        check(c.pad_inputs[keymap::R3] == button(SDL_CONTROLLER_BUTTON_A) && c.pad_inputs[keymap::L1] == button(SDL_CONTROLLER_BUTTON_Y) &&
+                  c.pad_inputs[keymap::Triangle] == button(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) && c.pad_inputs[keymap::Cross] == button(SDL_CONTROLLER_BUTTON_RIGHTSTICK),
+              "all eight the other way round, any spelling");
+        for (const char *broken : {"", "Cross", "Cross, Cross, Square, Triangle, L1, R1, L3, R3", "Cross, Circle, Square, Triangle, L1, R1, L3", "Cross, Circle, Square, Triangle, L1, R1, L3, R3,",
+                                   "Cross, Circle, Square, Triangle, L1, R1, L3, R3, L2", "Cross, Circle, Square, Triangle, L1, R1, L3, Select"}) {
+            c = read(std::string("pad_buttons = ") + broken + "\n", 1);
+            for (int a = 0; a < keymap::ActionCount; ++a) check(c.pad_inputs[a] == def.pad_inputs[a], "a broken line changes nothing");
+        }
+        // the menu writes pad_ lines: they count, before the old line and after it
+        const std::string old = "pad_buttons = Circle, Cross, Square, Triangle, L1, R1, L3, R3\n";
+        for (const std::string &text : {"pad_cross = y\n" + old, old + "pad_cross = y\n"}) {
+            c = read(text, 0);
+            check(c.pad_inputs[keymap::Cross] == button(SDL_CONTROLLER_BUTTON_Y) && c.pad_inputs[keymap::Circle] == button(SDL_CONTROLLER_BUTTON_A), "a line of its own wins wherever it stands");
+        }
+    }
+
     std::printf("keymap input_mode: %d failed\n", failed);
     return failed ? 1 : 0;
 }

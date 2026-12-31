@@ -362,6 +362,29 @@ bool assign_pad_input(Config &config, int action, PadBind bind, std::vector<int>
     return true;
 }
 
+bool read_old_pad_buttons(const std::string &value, Config &config, const bool (&keep)[ActionCount]) {
+    static constexpr int kButtons[8] = {SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
+                                        SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_RIGHTSTICK};
+    static constexpr int kActions[8] = {Cross, Circle, Square, Triangle, L1, R1, L3, R3};
+    static constexpr const char *kWords[8] = {"cross", "circle", "square", "triangle", "l1", "r1", "l3", "r3"};
+    int button_of[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    std::size_t from = 0;
+    for (int slot = 0; slot < 8; ++slot) {
+        if (from > value.size()) return false;
+        const std::size_t comma = std::min(value.find(',', from), value.size());
+        const std::string word = squash(value.substr(from, comma - from));
+        int at = 0;
+        while (at < 8 && word != kWords[at]) ++at;
+        if (at == 8 || button_of[at] >= 0) return false;
+        button_of[at] = kButtons[slot];
+        from = comma + 1;
+    }
+    if (from <= value.size()) return false;  // more than eight
+    for (int i = 0; i < 8; ++i)
+        if (!keep[kActions[i]]) config.pad_inputs[kActions[i]] = PadBind{PadBindKind::Button, button_of[i]};
+    return true;
+}
+
 void restore_default_pad_inputs(Config &config, std::vector<int> &changed) {
     changed.clear();
     const Config d = defaults();
@@ -445,6 +468,7 @@ std::string input_name(int input) {
 }
 
 void parse(const std::string &text, Config &config, std::vector<std::string> &problems) {
+    bool own_pad_line[ActionCount] = {};  // set by a pad_ line: an old pad_buttons line leaves it alone, wherever it stands
     std::map<std::string, int> actions;
     for (int a = 0; a < ActionCount; ++a) actions[kInfo[a].name] = a;
     // a few spellings people will try
@@ -591,6 +615,10 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             config.controller_port1_name = value;
             continue;
         }
+        if (name == "padbuttons") {
+            if (!read_old_pad_buttons(value, config, own_pad_line)) bad("pad_buttons needs Cross, Circle, Square, Triangle, L1, R1, L3 and R3, each exactly once, ignored");
+            continue;
+        }
         if (name.size() > 3 && name.compare(0, 3, "pad") == 0) {
             std::string sub_under = name_with_underscore.compare(0, 4, "pad_") == 0 ? name_with_underscore.substr(4) : name.substr(3);
             std::string sub_squash = name.substr(3);
@@ -600,7 +628,7 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
                 PadBind bind;
                 if (const std::string why = pad_row_refusal(pit->second); !why.empty()) bad(why + " Ignored.");
                 else if (parse_pad_bind(value, bind) && is_guide(bind)) bad("Guide opens the quick menu, ignored");
-                else if (parse_pad_bind(value, bind)) config.pad_inputs[pit->second] = bind;
+                else if (parse_pad_bind(value, bind)) config.pad_inputs[pit->second] = bind, own_pad_line[pit->second] = true;
                 else bad("'" + value + "' is not a controller button or axis, ignored");
                 continue;
             }

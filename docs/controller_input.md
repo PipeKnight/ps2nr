@@ -82,6 +82,16 @@ pad_start = start
 pad_select = back
 ```
 
+### `pad_buttons` of earlier versions
+
+The first releases of the games had one line for the eight buttons that can be swapped:
+
+```ini
+pad_buttons = Circle, Cross, Square, Triangle, L1, R1, L3, R3
+```
+
+It says what A, B, X, Y, the left and right shoulder button and the left and right stick button do, in this order. Each of the eight names has to stand there once, else the line is ignored with a message. The engine reads it as the `pad_` lines above, so a player who moves to a newer version keeps the buttons. A `pad_` line of its own wins wherever it stands, and F1 writes those. (R: Racing Evolution's own menu still writes `pad_buttons`; there the later line counts.)
+
 ---
 
 ## Testing
