@@ -9,7 +9,7 @@
      endif()
      target_compile_definitions(ps2runtime ${PS2_API} PS2_GPU)
      if(EMSCRIPTEN)
-@@ -499,6 +499,9 @@
+@@ -503,6 +503,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -19,7 +19,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1174,6 +1177,12 @@
+@@ -1178,6 +1181,12 @@
      endif()
      # when uploads have become too slow for the usual way, no game data and no card: ninja ps2uploadtest
      add_executable(ps2uploadtest EXCLUDE_FROM_ALL tests/slow_uploads.cpp)
@@ -1361,7 +1361,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -8745,6 +8852,7 @@
+@@ -8748,6 +8855,7 @@
          g_hitch_now = HitchWork{};
      }
      log.picture();
@@ -1369,7 +1369,7 @@
      return true;
  }
  
-@@ -8962,6 +9070,12 @@
+@@ -8965,6 +9073,12 @@
          push_display(src, 0, param);
          submit();
      };
@@ -1382,7 +1382,7 @@
      const bool overlap = newest && g_scale >= 3 && post::enabled();
      if (overlap) draw_picture();
      if (newest) {
-@@ -9061,6 +9175,8 @@
+@@ -9064,6 +9178,8 @@
  
  void suspend() {
      if (g_mode == Mode::off) return;

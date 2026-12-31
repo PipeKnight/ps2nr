@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -499,6 +499,12 @@
+@@ -503,6 +503,12 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -13,7 +13,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -605,6 +611,15 @@
+@@ -609,6 +615,15 @@
      if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
          target_compile_options(ps2vuroundtest PRIVATE -msse4.1)
      endif()
@@ -1955,7 +1955,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -8745,6 +9101,7 @@
+@@ -8748,6 +9104,7 @@
          g_hitch_now = HitchWork{};
      }
      log.picture();
@@ -1963,7 +1963,7 @@
      return true;
  }
  
-@@ -9061,6 +9418,8 @@
+@@ -9064,6 +9421,8 @@
  
  void suspend() {
      if (g_mode == Mode::off) return;

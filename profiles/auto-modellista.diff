@@ -11,7 +11,7 @@
      add_executable(ps2savetest EXCLUDE_FROM_ALL tests/save_files.cpp)
      target_include_directories(ps2savetest PRIVATE runtime/src)
      target_link_libraries(ps2savetest PRIVATE ps2runtime)
-@@ -1172,8 +1176,6 @@
+@@ -1176,8 +1180,6 @@
      if(WIN32)
          target_link_libraries(ps2vifdefertest PRIVATE synchronization)
      endif()
@@ -20,7 +20,7 @@
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1190,7 +1192,12 @@
+@@ -1194,7 +1196,12 @@
      # a unit that crashed the compiler is built with lower optimisation (scripts/build_units.sh); no list, no change
      include("${CMAKE_SOURCE_DIR}/cmake/lowopt.cmake")
      ps2_lowopt_apply(ps2game)
@@ -34,7 +34,7 @@
      target_link_libraries(ps2game PUBLIC ps2runtime)
      target_compile_options(ps2game PRIVATE -Wno-unused-label -Wno-unused-variable)
  
-@@ -1301,6 +1308,8 @@
+@@ -1305,6 +1312,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -43,7 +43,7 @@
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
          target_compile_definitions(ps2padtest PRIVATE TT_PAD_TEST)
          target_include_directories(ps2padtest PRIVATE runtime/src)
-@@ -1340,6 +1349,34 @@
+@@ -1344,6 +1353,34 @@
      endif()
  endif()
  
@@ -3133,7 +3133,7 @@
      return good;
  }
  
-@@ -8039,14 +7971,10 @@
+@@ -8042,14 +7974,10 @@
      if (from == to && vram.size() == words * to) {
          wgpuQueueWriteBuffer(g_queue, g_vram, 0, vram.data(), vram.size() * 4);
      } else {
@@ -3152,7 +3152,7 @@
      }
      if (clut.size() >= kClutEntries) wgpuQueueWriteBuffer(g_queue, g_clut, static_cast<std::uint64_t>(g_clut_slot) * kClutEntries * 4, clut.data(), kClutEntries * 4);
      if (g_live) hw::pal_state(from == to && to == 1 && vram.size() == words ? vram.data() : nullptr, vram.size());
-@@ -8296,14 +8224,14 @@
+@@ -8299,14 +8227,14 @@
          std::fprintf(stderr, "[gpu] blit check against %s (%zu bytes)%s\n", path.c_str(), ref_text.size(), g_blit_ref ? "" : ": not made");
      }
      wgpuPipelineLayoutRelease(pipeline_layout);
@@ -3169,7 +3169,7 @@
      WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
      bd.layout = g_blit_layout;
      bd.entryCount = 2;
-@@ -8510,14 +8438,16 @@
+@@ -8513,14 +8441,16 @@
  unsigned long long batches() { return g_batch_count; }
  
  std::uint32_t scale() { return g_installed_scale.load(); }
@@ -3187,7 +3187,7 @@
      if (new_scale == g_scale || g_mode == Mode::off || !g_device) {
          ps2::set_video_scale(g_scale);
          return;
-@@ -8538,7 +8468,6 @@
+@@ -8541,7 +8471,6 @@
      // the depth round trip's copies stay: each knows its scale, so a read still gives the game its bytes and a put-back at the new scale is refused
  
      if (!prepare_scale(new_scale, false)) {
@@ -3195,7 +3195,7 @@
          ps2::set_video_scale(g_scale);
          return;
      }
-@@ -8551,9 +8480,10 @@
+@@ -8554,9 +8483,10 @@
          const std::uint32_t param = display_params(g_last_src, current);
          push_display(g_last_src, current, param);
          const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3208,7 +3208,7 @@
          wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
          ++g_field;
          g_have_previous = true;
-@@ -8565,7 +8495,7 @@
+@@ -8568,7 +8498,7 @@
  }
  
  void apply_pending_scale() {
@@ -3217,7 +3217,7 @@
      if (wanted == g_scale) return;
      // the calling thread (the window's) waits for it either way; with while_busy it takes the window's messages meanwhile (system.hpp)
      if (g_options.while_busy) g_options.while_busy([wanted] { set_scale(wanted); });
-@@ -8597,7 +8527,7 @@
+@@ -8600,7 +8530,7 @@
      const DisplayOverlay &o = src.overlay;
      const std::uint32_t words[30] = {src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby,
                                       static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height, g_surface_width, g_surface_height,
@@ -3226,7 +3226,7 @@
                                       static_cast<std::uint32_t>(ps2::deinterlace_mode())};
      std::memcpy(key, words, sizeof words);
  }
-@@ -8655,10 +8585,11 @@
+@@ -8658,10 +8588,11 @@
      const std::uint32_t param = display_params(src, current, full, full >= 0 && g_blend_fields ? previous : 0u);
      push_display(src, current, param);
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3240,7 +3240,7 @@
      std::memcpy(post::g_blit, blit, sizeof blit);  // written by the next submit (its job with the submit thread), before the frame's other writes
      post::g_blit_pending = true;
      ++g_field;
-@@ -8702,7 +8633,7 @@
+@@ -8705,7 +8636,7 @@
          ps2::hitch::enter_present_stage("presenting the picture (wgpuSurfacePresent)");
          {
              wt::Scope s(wt::kPresent);
@@ -3249,7 +3249,7 @@
          }
  #endif
          ps2::hitch::enter_present_stage(nullptr);
-@@ -8865,9 +8796,10 @@
+@@ -8868,9 +8799,10 @@
      // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
      // window's size, the picture look and the Deinterlace choice of now
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3262,7 +3262,7 @@
      wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
      WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
      wgpuSurfaceGetCurrentTexture(g_surface, &st);
-@@ -8879,7 +8811,7 @@
+@@ -8882,7 +8814,7 @@
      WGPUTextureView target = wgpuTextureCreateView(st.texture, nullptr);
      submit(target);
  #ifndef __EMSCRIPTEN__
@@ -3271,7 +3271,7 @@
  #endif
      wgpuTextureViewRelease(target);
      wgpuTextureRelease(st.texture);
-@@ -9106,13 +9038,12 @@
+@@ -9109,13 +9041,12 @@
  
  bool resume(std::uint32_t wanted_scale) {
      if (!g_suspended) return false;

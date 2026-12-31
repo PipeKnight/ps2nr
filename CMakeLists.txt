@@ -481,6 +481,10 @@ if(EMSCRIPTEN OR EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
         add_executable(ps2bytereadstest EXCLUDE_FROM_ALL tests/byte_reads.cpp)
         target_include_directories(ps2bytereadstest PRIVATE runtime/src)
         target_link_libraries(ps2bytereadstest PRIVATE ps2runtime)
+        # palettes in the last blocks of graphics memory end no batch, no game data: ninja ps2paletteendtest
+        add_executable(ps2paletteendtest EXCLUDE_FROM_ALL tests/palette_end.cpp)
+        target_include_directories(ps2paletteendtest PRIVATE runtime/src)
+        target_link_libraries(ps2paletteendtest PRIVATE ps2runtime)
         # the whole picture instead of the field a game shrinks it into (PS2_FULL_PICTURE), no game needed: ninja ps2fullpicturetest
     add_executable(ps2fullpicturetest EXCLUDE_FROM_ALL tests/full_picture.cpp)
     target_include_directories(ps2fullpicturetest PRIVATE runtime/src)

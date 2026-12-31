@@ -9,7 +9,7 @@
              string(REPLACE ":" ";" pair "${entry}")
              list(GET pair 0 hdr)
              list(GET pair 1 sym)
-@@ -499,6 +499,9 @@
+@@ -503,6 +503,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -19,7 +19,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1301,6 +1304,8 @@
+@@ -1305,6 +1308,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -566,7 +566,7 @@
      }
      // When frame and depth buffers alias, flush_batch defers depth writes to kZMerge after rasterisation. Flush pending depth writes
      // before a shape that may write colour without depth into physical pages holding pending depth writes so kZMerge does not overwrite the new colour.
-@@ -7766,6 +7844,7 @@
+@@ -7769,6 +7847,7 @@
          g_exact.tests = g_exact.merged = g_exact.hazards = g_exact.refused = g_exact.zhazards = 0;
          g_exact.ns[0] = g_exact.ns[1] = 0;
      }
@@ -574,7 +574,7 @@
      if (!g_bench.configured || g_bench.done) return;
      ++g_vblanks;
      if (g_bench.capturing) bench_run();
-@@ -7792,6 +7871,7 @@
+@@ -7795,6 +7874,7 @@
  // the one slot still busy with the first half, so the second was never read again and the bottom half of the screen stayed at the first frame
  // of the effect. They land in the order they were started, so a newer read of the same bytes is never overwritten by an older one.
  struct PendingDownload {
@@ -582,7 +582,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t capacity = 0;
      std::uint8_t *memory = nullptr;
-@@ -7822,7 +7902,7 @@
+@@ -7825,7 +7905,7 @@
      }
  }
  
@@ -591,7 +591,7 @@
      collect_download();
      PendingDownload *slot = nullptr;
      for (PendingDownload &p : g_pending)
-@@ -7840,8 +7920,12 @@
+@@ -7843,8 +7923,12 @@
      flush_all();
      if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
      if (g_scale != 1) dispatch_linear(kResolve, bytes / 4, push_params({offset / 4}));
@@ -606,7 +606,7 @@
      wt::Scope s(wt::kCopy);
      WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
      wgpuCommandEncoderCopyBufferToBuffer(enc, g_scale == 1 ? g_vram : g_scratch, offset, pd.buffer, 0, bytes);
-@@ -7875,7 +7959,8 @@
+@@ -7878,7 +7962,8 @@
      if (!target) return false;
      CountWait count;
      const bool diagnose = readback_log_enabled();
@@ -616,7 +616,7 @@
      wt::Scope s(wt::kWait);
      const auto waiting = [&] {
          for (const PendingDownload &p : g_pending)
-@@ -7886,8 +7971,15 @@
+@@ -7889,8 +7974,15 @@
      if (diagnose && log_slow_readback(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count())) std::fprintf(stderr, "[readback] async frame %llu serial %u bytes %u: wait %.3f ms\n",
          static_cast<unsigned long long>(frame_count()), serial, target->bytes,
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());

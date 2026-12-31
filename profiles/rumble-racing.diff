@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -499,6 +499,9 @@
+@@ -503,6 +503,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -10,7 +10,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1101,6 +1104,13 @@
+@@ -1105,6 +1108,13 @@
      endif()
      # the depth round trip (issue #122) sent back through VIF1 and GIF chains while VU1 kicks, in every thread mode:
      # ninja ps2depthtriptest, then PS2_DEPTH_TRIP=1 ps2depthtriptest vif (without "vif" it prints the lines tests/depth_trip.py compares)
@@ -1158,7 +1158,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -7898,6 +8023,53 @@
+@@ -7901,6 +8026,53 @@
      }
  }
  
@@ -1212,7 +1212,7 @@
  void download(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes) {
      flush_all();
      if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
-@@ -8153,6 +8325,7 @@
+@@ -8156,6 +8328,7 @@
      if (target.kind != SurfaceTarget::Win32) return false;
      hwnd.hinstance = target.display;
      hwnd.hwnd = target.surface;
@@ -1220,7 +1220,7 @@
      sd.nextInChain = &hwnd.chain;
  #elif defined(__APPLE__)
      if (target.kind != SurfaceTarget::Metal || !target.surface) return false;
-@@ -9071,6 +9244,12 @@
+@@ -9074,6 +9247,12 @@
          release(p.buffer, wgpuBufferRelease);
          p = PendingDownload{};
      }

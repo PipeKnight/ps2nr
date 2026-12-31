@@ -264,6 +264,7 @@ host  tests/audio_menu.py {bin}/ps2audiomenutest
 card  ps2mipmaptest
 card  ps2fullpicturetest
 card  ps2bytereadstest
+card  ps2paletteendtest
 card  ps2bilinearcuttest
 card  ps2linetest
 card  @seconds=900 PS2_SCALE=2 ps2scaletransitiontest

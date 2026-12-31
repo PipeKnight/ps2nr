@@ -270,7 +270,7 @@
          set(has_strips, "STRIPS", strips && !g_split ? 1.0 : 0.0);  // (the plain programs get false and TILE rows)
          set(has_split, "SPLIT", strips && g_split ? 1.0 : 0.0);       // the strip programs of split tiles (PS2_GPU_STRIPS=2)
          set(has_strips, "ROWS", strips ? 2.0 : static_cast<double>(tile));
-@@ -8140,6 +8164,44 @@
+@@ -8143,6 +8167,44 @@
      }
  }
  
@@ -315,7 +315,7 @@
  bool attach_surface(const SurfaceTarget &target) {
      if (g_mode != Mode::primary || !g_device) return false;
      post::drain();
-@@ -8311,6 +8373,7 @@
+@@ -8314,6 +8376,7 @@
      g_blit_group = wgpuDeviceCreateBindGroup(g_device, &bd);
  #ifdef _WIN32
      if (g_blit && g_blit_group) prime_startup_uploads();
@@ -954,7 +954,7 @@
  // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -499,6 +499,9 @@
+@@ -503,6 +503,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -964,7 +964,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1301,6 +1304,8 @@
+@@ -1305,6 +1308,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest

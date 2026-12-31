@@ -10,7 +10,7 @@
      add_executable(ps2displaylinestest EXCLUDE_FROM_ALL tests/display_lines.cpp)
      target_include_directories(ps2displaylinestest PRIVATE runtime/src)
      target_link_libraries(ps2displaylinestest PRIVATE ps2runtime)
-@@ -499,6 +502,9 @@
+@@ -503,6 +506,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -904,7 +904,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -8895,6 +8896,7 @@
+@@ -8898,6 +8899,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t size = 0, order = 0;
      std::uint32_t width = 0, height = 0;
@@ -912,7 +912,7 @@
      bool busy = false, ready = false, full = false;
  #ifdef _WIN32
      WGPUSubmissionIndex submitted = 0;
-@@ -8903,7 +8905,8 @@
+@@ -8906,7 +8908,8 @@
  Copy g_copies[3];
  std::uint64_t g_copy_order = 0;
  
@@ -922,7 +922,7 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
-@@ -8973,6 +8976,7 @@
+@@ -8976,6 +8979,7 @@
              width = newest->width;
              height = newest->height;
              if (full) *full = newest->full;
@@ -930,7 +930,7 @@
          }
          // Device polling on the submit thread can complete another mapping.
          // Join it before inspecting the ring. This does not wait for GPU idle.
-@@ -9015,6 +9019,7 @@
+@@ -9018,6 +9022,7 @@
          slot->width = src.width * g_scale;
          slot->height = src.height * g_scale;
          slot->full = whole >= 0;
