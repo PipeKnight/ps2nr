@@ -19,6 +19,7 @@ enum class Command {
     none, resume, save, load, look, renderer, scale, tex_pack, sharp_2d, deinterlace, bilinear, overscan, widescreen, fullscreen, keys, quit,
     change_keys,        // the main menu's entry that opens the controls/keys page
     input_mode,         // controls page: cycle InputMode (Keyboard + Mouse | Controller)
+    ports_swap,
     controller_device,  // controls page: cycle active Port 1 controller
     key_edit,           // controls page: the highlighted cell waits for input (capturing() is true)
     key_defaults,       // controls page: confirmed restore defaults from modal popup
@@ -184,7 +185,7 @@ private:
     int defaults_popup_choice_ = 1;  // 0 = Yes, 1 = Cancel
     int header_rows() const { return input_mode_ == 1 ? 2 : 1; }
     int table_rows() const { return key_rows_; }
-    int footer_rows() const { return 2; }  // Restore Defaults, Back
+    int footer_rows() const { return 3; }  // Controllers, Restore Defaults, Back
     void fit();                // scrolls the binding table so that the highlighted action row is shown
     int count() const;         // lines that can be highlighted on the current page
     void draw_keys(int window_width, int window_height, const Values &values, Picture &out);

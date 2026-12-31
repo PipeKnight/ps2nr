@@ -854,7 +854,10 @@ void init() {
         std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
     }
 #endif
-    if (wanted != gpu::Mode::off && !gpu::init(wanted)) std::fprintf(stderr, "[gs] WebGPU unavailable, using the software renderer\n");
+    if (wanted != gpu::Mode::off && !gpu::init(wanted)) {
+        std::fprintf(stderr, "[gs] WebGPU unavailable, using the software renderer\n");
+        gpu::g_no_card.store(true);
+    }
 #endif
 }
 

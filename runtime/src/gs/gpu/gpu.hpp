@@ -2,6 +2,7 @@
 
 #include "../gs.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -28,6 +29,10 @@ struct SurfaceTarget {
 
 extern Mode g_current_mode;  // set by init(); read through mode() on every shape, so it is not a call
 inline Mode mode() { return g_current_mode; }
+// Waits for values that the game reads back from the card: how many and how long, since the start. For the log line of a slow second.
+inline std::atomic<std::uint32_t> g_card_waits{0};
+inline std::atomic<std::uint64_t> g_card_wait_us{0};
+inline std::atomic<bool> g_no_card{false};  // a card was wanted and none could be used: the software renderer draws, and the window says so
 bool init(Mode m, std::uint32_t scale = 0);  // scale 0: PS2_SCALE
 // The same with real graphics chips only: false, and nothing kept open, when every API offers only a software adapter (Direct3D's WARP,
 // "Microsoft Basic Render Driver") or none. gs.cpp asks this first when another renderer is built in (it may have a real chip on Direct3D 11).

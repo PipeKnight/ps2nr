@@ -460,7 +460,8 @@ Command Menu::choose() {
         const int h = header_rows(), t = table_rows();
         if (selected_ >= h && selected_ < h + t) return Command::key_edit;
         const int f_idx = selected_ - (h + t);
-        if (f_idx == 0) {
+        if (f_idx == 0) return Command::ports_swap;
+        if (f_idx == 1) {
             defaults_popup_ = true;
             defaults_popup_choice_ = 1;  // default to Cancel for safety
             return Command::none;
@@ -710,8 +711,9 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
 
     y += page.space.gap * s;
     footer_y_ = out.y + y;
-    full_row(h_rows + t_rows, "Restore Defaults");
-    full_row(h_rows + t_rows + 1, "Back");
+    full_row(h_rows + t_rows, "Controllers: pass to the next player");
+    full_row(h_rows + t_rows + 1, "Restore Defaults");
+    full_row(h_rows + t_rows + 2, "Back");
 
     y += page.space.before_line * s;
     c.fill(pad * s, y, inner_w, std::max(1, s / 2), kFrame);
