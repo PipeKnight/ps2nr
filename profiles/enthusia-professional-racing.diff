@@ -892,7 +892,7 @@
  void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
      CountWait count;
      post::drain();
-@@ -6272,6 +6273,7 @@
+@@ -6275,6 +6276,7 @@
      return os::env("PS2_GPU_SOFTWARE_ADAPTER") == "1" || std::getenv("PS2_GPU_FALLBACK") != nullptr;
  #endif
  }
@@ -900,7 +900,7 @@
  // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
  // back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
-@@ -7982,6 +7984,52 @@
+@@ -7985,6 +7987,52 @@
      }
  }
  
@@ -953,7 +953,7 @@
  void download(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes) {
      flush_all();
      if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
-@@ -8982,6 +9030,7 @@
+@@ -8985,6 +9033,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t size = 0, order = 0;
      std::uint32_t width = 0, height = 0;
@@ -961,7 +961,7 @@
      bool busy = false, ready = false, full = false;
  #ifdef _WIN32
      WGPUSubmissionIndex submitted = 0;
-@@ -8990,7 +9039,8 @@
+@@ -8993,7 +9042,8 @@
  Copy g_copies[3];
  std::uint64_t g_copy_order = 0;
  
@@ -971,7 +971,7 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
-@@ -9060,6 +9110,7 @@
+@@ -9063,6 +9113,7 @@
              width = newest->width;
              height = newest->height;
              if (full) *full = newest->full;
@@ -979,7 +979,7 @@
          }
          // Device polling on the submit thread can complete another mapping.
          // Join it before inspecting the ring. This does not wait for GPU idle.
-@@ -9102,6 +9153,7 @@
+@@ -9105,6 +9156,7 @@
          slot->width = src.width * g_scale;
          slot->height = src.height * g_scale;
          slot->full = whole >= 0;
@@ -987,7 +987,7 @@
          WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
          cb.mode = WGPUCallbackMode_AllowProcessEvents;
          cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void *copy, void *) {
-@@ -9158,6 +9210,9 @@
+@@ -9161,6 +9213,9 @@
          release(p.buffer, wgpuBufferRelease);
          p = PendingDownload{};
      }

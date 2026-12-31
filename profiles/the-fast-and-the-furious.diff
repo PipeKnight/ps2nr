@@ -1067,7 +1067,7 @@
  void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
      CountWait count;
      post::drain();
-@@ -6272,6 +6294,7 @@
+@@ -6275,6 +6297,7 @@
      return os::env("PS2_GPU_SOFTWARE_ADAPTER") == "1" || std::getenv("PS2_GPU_FALLBACK") != nullptr;
  #endif
  }
@@ -1075,7 +1075,7 @@
  // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
  // back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
-@@ -6283,9 +6306,10 @@
+@@ -6286,9 +6309,10 @@
      extras.backends = backends;
      // Direct3D 12 turns the WGSL into HLSL and compiles that: with Microsoft's DXC (dxcompiler.dll + dxil.dll) or, without it, with the
      // old FXC that comes with Windows. A non-empty dxc_dll is the full path of dxcompiler.dll (dxil.dll sits beside it).
@@ -1088,7 +1088,7 @@
      } else {
          extras.dx12ShaderCompiler = WGPUDx12Compiler_Fxc;
      }
-@@ -6494,7 +6518,7 @@
+@@ -6497,7 +6521,7 @@
      }
  };
  
@@ -1097,7 +1097,7 @@
  
  static unsigned painter_scale(unsigned value) {
      if (value == 6 || value == 8) return value;
-@@ -6536,6 +6560,45 @@
+@@ -6539,6 +6563,45 @@
      return ok;
  }
  
@@ -1143,7 +1143,7 @@
  static void prewarm_scales() {
  #ifndef __EMSCRIPTEN__
      if (hw::enabled() || hwcache::g_on || g_bench.configured || !os::env("PS2_GS_SHADER").empty() ||
-@@ -6548,8 +6611,13 @@
+@@ -6551,8 +6614,13 @@
      const bool regular = !automatic && g_scale <= 4 && os::env("PS2_NO_VU_THREAD") != "1" &&
                           standard == "1" && ultra != "0";
      const bool high = !automatic && (ultra == "1" || (ultra.empty() && g_scale >= 6));
@@ -1159,7 +1159,7 @@
      for (unsigned scale : {1u, 2u, 3u, 4u, 6u, 8u}) {
          if (!(scale == 1 && native) && !(scale <= 4 ? regular : high)) continue;
          if (scale == g_scale || scale_invalid[scale] || !scale_fits(scale)) continue;
-@@ -6571,6 +6639,11 @@
+@@ -6574,6 +6642,11 @@
          std::fprintf(stderr, "[scale] %ux exceeds the device or renderer limits\n", scale);
          return false;
      }
@@ -1171,7 +1171,7 @@
      ScaleSet set;
      const auto fail = os::env("PS2_TEST_SCALE_FAIL");
      const std::string prefix = boot ? (scale == 1 ? "native:" : "boot:") : "live:";
-@@ -6676,8 +6749,10 @@
+@@ -6679,8 +6752,10 @@
      struct Try {
          std::uint32_t backends;  // WGPUInstanceBackend flags (the web build has none)
          const char *name;
@@ -1182,7 +1182,7 @@
      bool forced = false;
  #ifdef __EMSCRIPTEN__
      order.push_back({0, "WebGPU"});
-@@ -6699,9 +6774,15 @@
+@@ -6702,9 +6777,15 @@
              order.push_back({WGPUInstanceBackend_Vulkan, "Vulkan"});
              order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12"});
          } else
@@ -1199,7 +1199,7 @@
          }
  #else
          order.push_back({WGPUInstanceBackend_Primary, "the best API"});
-@@ -6711,7 +6792,6 @@
+@@ -6714,7 +6795,6 @@
      // First round: real graphics chips only; second round, only where software adapters are welcome: those too.
      const bool allow_software = !g_hardware_only && software_adapters();
      const Try *chosen = nullptr;
@@ -1207,7 +1207,7 @@
      for (int round = 0; round < (allow_software ? 2 : 1) && !chosen; ++round) {
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
-@@ -6719,11 +6799,12 @@
+@@ -6722,11 +6802,12 @@
  #else
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
@@ -1224,7 +1224,7 @@
                  opened = open_backend(t.backends, t.name, software_ok, std::string());
              }
              if (opened) {
-@@ -6735,6 +6816,8 @@
+@@ -6738,6 +6819,8 @@
      }
      if (!chosen) return false;
      if (forced) std::fprintf(stderr, "[gpu] graphics API: %s (asked for by PS2_GPU_BACKEND)\n", chosen->name);
@@ -1233,7 +1233,7 @@
      else if (chosen == &order[0] && order.size() > 1) std::fprintf(stderr, "[gpu] graphics API: %s (the default on Windows%s; PS2_GPU_BACKEND=vulkan, dx12 or gl picks)\n", chosen->name,
                   hw::enabled() ? " with PS2_GPU_HW=1" :
                   "");
-@@ -6871,7 +6954,7 @@
+@@ -6874,7 +6957,7 @@
      return true;
  }
  
@@ -1242,7 +1242,7 @@
      // PS2_GS_SHADER=<file>: use this WGSL text instead of the built-in one (shader experiments without a rebuild)
      std::string shader_text;
      if (const std::string path = os::env("PS2_GS_SHADER"); !path.empty()) {
-@@ -6926,18 +7009,20 @@
+@@ -6929,18 +7012,20 @@
      const bool has_edges = shader_text.empty() || shader_text.find("override EDGE_CLAMP") != std::string::npos;
      const bool has_strips = shader_text.empty() || shader_text.find("override STRIPS") != std::string::npos;
      const bool has_split = shader_text.empty() || shader_text.find("override SPLIT") != std::string::npos;
@@ -1275,7 +1275,7 @@
      }
      const int scale = static_cast<int>(wanted), tile = g_tile;
      const std::uint32_t sharp = g_sharp_2d;
-@@ -6970,6 +7055,7 @@
+@@ -6973,6 +7058,7 @@
          set(has_strips, "ROWS", strips ? 2.0 : static_cast<double>(tile));
          cd.compute.constantCount = count;
          cd.compute.constants = constants;
@@ -1283,7 +1283,7 @@
          return wgpuDeviceCreateComputePipeline(g_device, &cd);
      };
      // Keep creation on this thread so the error scopes include the mip
-@@ -6988,8 +7074,9 @@
+@@ -6991,8 +7077,9 @@
          return true;
      }();
      wgpuShaderModuleRelease(module);
@@ -1295,7 +1295,7 @@
      return good;
  }
  
-@@ -7396,6 +7483,7 @@
+@@ -7399,6 +7486,7 @@
              setup_index = static_cast<std::uint32_t>(setups);
              new_setup = true;
              b.setups.insert(b.setups.end(), setup, setup + kSetupWords);
@@ -1303,7 +1303,7 @@
              b.mips.insert(b.mips.end(), cache.mip, cache.mip + kMipWords);
              if (cache.mip[0]) {
                  b.any_mip = true;
-@@ -7488,6 +7576,7 @@
+@@ -7491,6 +7579,7 @@
      }
      if (g_exact.pending_valid || g_exact.state == 1) [[unlikely]] exact_follow(rec, setup);  // it does nothing else (most shapes: a call saved)
      if (g_live && b.route == 1) [[unlikely]] hw::live_shape(cache.look, setup, rec, fresh_batch);  // the card's checks start now
@@ -1311,7 +1311,7 @@
      b.minx = std::min(b.minx, minx);
      b.miny = std::min(b.miny, miny);
      b.maxx = std::max(b.maxx, maxx);
-@@ -7502,7 +7591,13 @@
+@@ -7505,7 +7594,13 @@
  // out of the per-triangle loop and writes triangle records directly into g_batch.prims. Falls back to
  // per-triangle draw() whenever mipmaps, the centred 1:1 copies of an upscaled picture, a smooth texture above 1x that may lie on pages
  // the GS drew (kUpscaledSource; asked once per strip, for all its pages), fb/z texture overlap, a shared fb/z page, or live/trace modes are active so output is bit-for-bit identical (tests/draw_strip.cpp).
@@ -1326,7 +1326,7 @@
      if (verts < 3 || !draw_mask) return;
      const auto fallback = [&](int start) {
          for (int i = start; i <= verts - 3; ++i)
-@@ -7613,15 +7708,27 @@
+@@ -7616,15 +7711,27 @@
      std::uint32_t zpage_w, zpage_h, zcells = ~0u;
      page_size(b.zpsm, zpage_w, zpage_h);
      const int zpage_x = std::countr_zero(zpage_w), zpage_y = std::countr_zero(zpage_h);
@@ -1361,7 +1361,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -8832,6 +8939,7 @@
+@@ -8835,6 +8942,7 @@
          g_hitch_now = HitchWork{};
      }
      log.picture();
@@ -1369,7 +1369,7 @@
      return true;
  }
  
-@@ -9049,6 +9157,12 @@
+@@ -9052,6 +9160,12 @@
          push_display(src, 0, param);
          submit();
      };
@@ -1382,7 +1382,7 @@
      const bool overlap = newest && g_scale >= 3 && post::enabled();
      if (overlap) draw_picture();
      if (newest) {
-@@ -9148,6 +9262,8 @@
+@@ -9151,6 +9265,8 @@
  
  void suspend() {
      if (g_mode == Mode::off) return;

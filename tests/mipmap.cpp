@@ -345,6 +345,55 @@ void check_places() {
     ++g_setup_generation;
 }
 
+// A race effect made of hundreds of small sprites (TOCA Race Driver 2): plain texel coordinates, MXL 3 and K below 0, a texture declared 1024 rows
+// high that reaches over the frame while the sprites read its first rows only. With levels that no pixel can read each sprite ended a batch.
+void check_fixed(const Case &c, bool texels, float q, bool together) {
+    if (!have_gpu) return;
+    constexpr std::uint32_t kFrameBp = kTexBp + 0x200;  // inside the declared texture (0x1000 to 0x1400), behind the levels and the rows that are read
+    write_levels(true);
+    for (std::uint32_t y = 0; y < kH; ++y)
+        for (std::uint32_t x = 0; x < kW; ++x) write_pixel(PSMCT32, kFrameBp, 4, x, y, 0);
+    State s = make_state(c);
+    s.prim = 6u | 0x10u | (texels ? 0x100u : 0u);
+    s.ctx[0].frame = kFrameBp / 32 | (std::uint64_t{4} << 16) | (std::uint64_t{PSMCT32} << 24);
+    s.ctx[0].tex0 = (s.ctx[0].tex0 & ~(std::uint64_t{0xF} << 30)) | (std::uint64_t{10} << 30);
+    ++g_setup_generation;
+    std::vector<std::uint32_t> words(kMemorySize / 4), clut(512, 0);
+    std::memcpy(words.data(), memory(), kMemorySize);
+    gpu::write_state(words, 1, clut);
+    std::vector<std::uint8_t> mem(kMemorySize);
+    gpu::download(mem.data(), 0, kMemorySize);
+    const unsigned long long before = gpu::batches();
+    constexpr std::uint32_t kSprites = 256;  // 32 across, 8 down, 8 x 8 pixels each
+    for (std::uint32_t i = 0; i < kSprites; ++i) {
+        const std::uint32_t x = i % 32 * 8, y = i / 32 * 8, u = i * 5 % 48 + 1, t = i * 3 % 48 + 1;
+        Vertex v[2] = {};
+        for (std::uint32_t n = 0; n < 2; ++n) {
+            v[n].x = (x + n * 8) * 16, v[n].y = (y + n * 8) * 16;
+            v[n].r = v[n].g = v[n].b = v[n].a = 0x80;
+            v[n].u = (u + n * 8) * 16 + 8, v[n].v = (t + n * 8) * 16 + 8;
+            v[n].q = q;
+            v[n].s = static_cast<float>(v[n].u) / 16.0f / 64.0f * q, v[n].t = static_cast<float>(v[n].v) / 16.0f / 1024.0f * q;
+        }
+        gpu::draw(s, v, 2);
+        raster::draw(s, v, 2);
+    }
+    gpu::download(mem.data(), 0, kMemorySize);
+    const unsigned long long batches = gpu::batches() - before;
+    int off = 0, drawn = 0;
+    for (std::uint32_t y = 0; y < kH; ++y)
+        for (std::uint32_t x = 0; x < kW; ++x) {
+            std::uint32_t chip;
+            std::memcpy(&chip, mem.data() + address32(kFrameBp, 4, x, y), 4);
+            const std::uint32_t cpu = read_pixel(PSMCT32, kFrameBp, 4, x, y);
+            drawn += cpu != 0;
+            off += !close(cpu, chip, 1);
+        }
+    const bool ok = drawn == static_cast<int>(kW * kH) && !off && batches > 0 && (!together || batches <= 2);
+    if (!ok) ++failed;
+    std::printf("%s %-44s drawn %d, software and chip differ on %d, %llu batches for %u sprites\n", ok ? "ok  " : "FAIL", c.name, drawn, off, batches, kSprites);
+}
+
 void set_env(const char *name, const char *value) {
 #ifdef _WIN32
     _putenv_s(name, value);
@@ -392,6 +441,12 @@ int main(int argc, char **argv) {
     check_agree({"agree: NEAREST_MIPMAP_NEAREST, patterned", 0, 6, 0, 2, 0, 0, 0, true});
     check_agree({"agree: no mipmaps, MMAG 1 MMIN 0, K -3", 0, 0, 1, 0, 0, 0, -48, true});
     check_agree({"agree: no mipmaps, both linear (as before)", 0, 0, 1, 1, 0, 0, 0, true});
+    check_fixed({"sprites: texel coordinates, K -4.75, linear", 0, 3, 1, 4, 0, 0, -76, true}, true, 1.0f, true);
+    check_fixed({"sprites: texel coordinates, K 0, nearest", 0, 3, 0, 5, 0, 0, 0, true}, true, 1.0f, true);
+    check_fixed({"sprites: texel coordinates ignore Q", 0, 3, 0, 2, 0, 0, 0, true}, true, 0.25f, true);
+    check_fixed({"sprites: LCM 1, K -1", 1, 3, 1, 4, 0, 0, -16, true}, false, 0.25f, true);
+    check_fixed({"sprites: K 1 reads level 1", 0, 3, 0, 2, 0, 0, 16, true}, true, 1.0f, false);
+    check_fixed({"sprites: Q 1/4 reads level 2", 0, 3, 0, 2, 0, 0, 0, true}, false, 0.25f, false);
     std::printf("mipmap test: %d failed\n", failed);
     return failed ? 1 : 0;
 }
