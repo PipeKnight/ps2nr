@@ -181,6 +181,9 @@ void run_vu_thread();
 double vu_thread_idle_ms();
 std::uint64_t vu1_interpreted_calls();
 void post_present();
+// How many pictures may wait to be drawn while the emulation goes on: 0 to 2. 2 unless PS2_PICTURE_QUEUE or the window (Less input lag) says less.
+void set_picture_queue(int waiting);
+int picture_queue();
 std::uint32_t picture_frame();  // the emulation frame of the picture render_pending is presenting now
 enum class Rendered { idle, presented, busy };
 Rendered render_pending(bool surface, const std::function<void(const std::uint32_t *rgba, std::uint32_t width, std::uint32_t height)> &copy,

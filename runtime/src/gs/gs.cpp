@@ -2495,6 +2495,17 @@ std::uint32_t g_present_frame = 0;
 
 std::uint32_t present_frame() { return g_present_frame; }
 
+// Each waiting picture is one more between a press and the screen when drawing is slower than the game. PS2_PICTURE_QUEUE=0..2, else 2.
+std::atomic<std::uint32_t> &picture_queue() {
+    static std::atomic<std::uint32_t> waiting = [] {
+        const std::string value = os::env("PS2_PICTURE_QUEUE");
+        if (value.size() == 1 && value[0] >= '0' && value[0] <= '2') return static_cast<std::uint32_t>(value[0] - '0');
+        if (!value.empty()) std::fprintf(stderr, "[gs] PS2_PICTURE_QUEUE is 0, 1 or 2, ignored\n");
+        return 2u;
+    }();
+    return waiting;
+}
+
 void post_present() {
     const DisplayRegs regs = display_regs();
     if (backend_on()) {
@@ -2505,7 +2516,8 @@ void post_present() {
     ++g_posted_presents;
     queue::stats_vblank(static_cast<std::uint32_t>(frame_count()), g_posted_presents - g_presented.load(), kernel::pace_pictures(),
                         kernel::pace_refreshes(), kernel::pace_copies());   // PS2_WAIT_STATS only
-    for (std::uint32_t done = g_presented.load(); g_posted_presents - done > 2; done = g_presented.load()) queue::wait(g_presented, done, queue::Wait::Present);
+    const std::uint32_t waiting = picture_queue();
+    for (std::uint32_t done = g_presented.load(); g_posted_presents - done > waiting; done = g_presented.load()) queue::wait(g_presented, done, queue::Wait::Present);
 }
 
 static void serve_renderer(bool other);

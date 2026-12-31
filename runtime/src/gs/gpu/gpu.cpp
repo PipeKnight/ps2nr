@@ -102,6 +102,8 @@ bool g_prime_loaded_state = false;
 WGPUSurface g_surface = nullptr;
 WGPUTextureFormat g_surface_format = WGPUTextureFormat_Undefined;
 WGPUPresentMode g_present_mode = WGPUPresentMode_Fifo;
+WGPUPresentMode g_vsync_mode = WGPUPresentMode_Fifo;  // what VSync on means here: the start's mode when that does not tear, else Mailbox where offered, else Fifo
+bool g_immediate_offered = false;    // the surface can show pictures without waiting for the screen (VSync off)
 std::uint32_t g_frame_latency = 0;  // pictures the swap chain may keep in flight; 0 = the library's default (2)
 std::uint32_t g_surface_width = 0, g_surface_height = 0;
 WGPURenderPipeline g_blit = nullptr;
@@ -8070,6 +8072,20 @@ void configure_surface() {
     wgpuSurfaceConfigure(g_surface, &config);
 }
 
+const char *present_mode_name(WGPUPresentMode mode);
+
+bool vsync_on() { return g_present_mode != WGPUPresentMode_Immediate; }
+bool vsync_off_offered() { return g_immediate_offered; }
+
+bool set_vsync(bool on) {
+    if (!g_surface || (!on && !g_immediate_offered)) return false;
+    if (vsync_on() == on) return true;
+    g_present_mode = on ? g_vsync_mode : WGPUPresentMode_Immediate;
+    configure_surface();
+    std::fprintf(stderr, "[gpu] presenting with %s from now on\n", present_mode_name(g_present_mode));
+    return true;
+}
+
 const char *present_mode_name(WGPUPresentMode mode) {
     switch (mode) {
     case WGPUPresentMode_Fifo: return "Fifo";
@@ -8129,9 +8145,12 @@ bool attach_surface(const SurfaceTarget &target) {
             break;
         }
     g_present_mode = WGPUPresentMode_Fifo;
+    g_immediate_offered = false;
+    for (std::size_t i = 0; i < caps.presentModeCount; ++i) g_immediate_offered |= caps.presentModes[i] == WGPUPresentMode_Immediate;
     for (const WGPUPresentMode wanted : {WGPUPresentMode_Immediate, WGPUPresentMode_Mailbox})
         for (std::size_t i = 0; i < caps.presentModeCount; ++i)
             if (caps.presentModes[i] == wanted) g_present_mode = wanted;
+    g_vsync_mode = g_present_mode == WGPUPresentMode_Mailbox ? WGPUPresentMode_Mailbox : WGPUPresentMode_Fifo;
     // With the speed limit off (PS2_NO_LIMIT, a measuring run) on Direct3D 12, Mailbox makes the window thread wait for the screen's refresh
     // when our window is in front; Immediate does not. Normal play keeps Mailbox. PS2_PRESENT_MODE below still wins.
     if (g_dx12_compiler) {
@@ -8142,7 +8161,10 @@ bool attach_surface(const SurfaceTarget &target) {
     }
     // PS2_PRESENT_MODE=fifo, relaxed, mailbox or immediate asks for one mode (when the surface offers it); PS2_FRAME_LATENCY=1..8 sets how many
     // pictures the swap chain keeps in flight. Both are for experiments (docs/speed.md); the log line below says what is used.
-    if (std::string want = os::env("PS2_PRESENT_MODE"); !want.empty()) {
+    // PS2_PRESENT_MODE=vsync (the 'vsync = on' line of keys.ini) is the mode of our own choice that does not tear.
+    if (std::string want = os::env("PS2_PRESENT_MODE"); want == "vsync") {
+        g_present_mode = g_vsync_mode;
+    } else if (!want.empty()) {
         for (char &c : want) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         const WGPUPresentMode asked = want == "fifo" ? WGPUPresentMode_Fifo : want == "relaxed" ? WGPUPresentMode_FifoRelaxed : want == "mailbox" ? WGPUPresentMode_Mailbox : want == "immediate" ? WGPUPresentMode_Immediate : WGPUPresentMode_Undefined;
         bool offered = false;
@@ -8150,6 +8172,7 @@ bool attach_surface(const SurfaceTarget &target) {
         if (offered) g_present_mode = asked;
         else std::fprintf(stderr, "[gpu] PS2_PRESENT_MODE=%s is not fifo, relaxed, mailbox or immediate, or this surface does not offer it: ignored\n", want.c_str());
     }
+    if (vsync_on()) g_vsync_mode = g_present_mode;  // asked for by name: off and on again comes back to it
     if (const int latency = std::atoi(os::env("PS2_FRAME_LATENCY").c_str()); latency >= 1 && latency <= 8) g_frame_latency = static_cast<std::uint32_t>(latency);
     {
         std::string offers;

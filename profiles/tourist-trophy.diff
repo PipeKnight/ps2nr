@@ -483,7 +483,7 @@
  #include "ps2/os.hpp"
  #include "ps2/system.hpp"
  #include "ps2/video.hpp"
-@@ -4605,7 +4606,7 @@
+@@ -4607,7 +4608,7 @@
      wgpuDevicePoll(g_device, false, nullptr);
  #endif
      if (j.view) {
@@ -492,7 +492,7 @@
          wgpuTextureViewRelease(j.view);
          wgpuTextureRelease(j.texture);
      }
-@@ -5188,8 +5189,9 @@
+@@ -5190,8 +5191,9 @@
  }
  
  void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
@@ -503,7 +503,7 @@
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
      wgpuCommandEncoderCopyBufferToBuffer(enc, source, offset, g_readback, 0, bytes);
-@@ -5213,11 +5215,16 @@
+@@ -5215,11 +5217,16 @@
      const void *mapped = wgpuBufferGetConstMappedRange(g_readback, 0, bytes);
      if (mapped) std::memcpy(out, mapped, bytes);
      wgpuBufferUnmap(g_readback);
@@ -525,7 +525,7 @@
  }
  
  void wait_gpu() {
-@@ -6155,9 +6162,19 @@
+@@ -6157,9 +6164,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
  
@@ -547,7 +547,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -6244,7 +6261,7 @@
+@@ -6246,7 +6263,7 @@
                             os::env("PS2_GPU_LIMIT_READBACK") != "0";
  #endif
          if (software && !software_ok)
@@ -556,7 +556,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6592,10 +6609,11 @@
+@@ -6594,10 +6611,11 @@
  #endif
      }
  #endif
@@ -570,7 +570,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6603,7 +6621,7 @@
+@@ -6605,7 +6623,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -579,7 +579,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -8595,7 +8613,7 @@
+@@ -8618,7 +8636,7 @@
          ps2::hitch::enter_present_stage("presenting the picture (wgpuSurfacePresent)");
          {
              wt::Scope s(wt::kPresent);
@@ -588,7 +588,7 @@
          }
  #endif
          ps2::hitch::enter_present_stage(nullptr);
-@@ -8919,16 +8937,28 @@
+@@ -8942,16 +8960,28 @@
  }
  
  bool display(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {

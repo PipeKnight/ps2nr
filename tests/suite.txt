@@ -247,6 +247,7 @@ port  @not-macos @seconds=2400 tests/run_ahead_elf.py
 host  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ps2padtest
 host  ps2keymaptest
 host  ps2keymapwidescreentest
+host  ps2displaysettingstest
 host  ps2videofiltertest
 host  ps2logfoldtest
 host  ps2slowhinttest

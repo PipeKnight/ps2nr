@@ -62,8 +62,10 @@ This is the report for a racing game without a profile. A test keeps this table 
 | Picture look: crisp, soft or sharp | Working: with a graphics card | `ps2blitlookstest` |
 | Deinterlacing and texture filter | Working | `ps2videofiltertest` |
 | Sharp 2D pictures, hidden picture border | Working | no test: only tried by hand |
-| Window size in F1 | Unavailable: the engine has no such setting yet |  |
-| VSync and waiting pictures in F1 | Unavailable: only PS2_PRESENT_MODE and PS2_FRAME_LATENCY, not in F1 |  |
+| Window size in F1 | Working | `ps2displaysettingstest` |
+| VSync in F1, changed while the game runs | Working | `ps2displaysettingstest` |
+| Less input lag in F1: no picture waits to be drawn | Working | `ps2displaysettingstest` |
+| Pictures a second on the screen, switched in F1 | Working | `ps2displaysettingstest` |
 | 16:9 without stretching or black bars | Needs a game adapter: where its camera is |  |
 | 50 or 60 pictures a second, whichever the game is right at | Needs a game adapter: how far it moves on with each picture |  |
 | More pictures than the game draws | Needs a game adapter: which of its values can be drawn between two steps |  |

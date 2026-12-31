@@ -14,4 +14,12 @@ void set_overlay(const std::uint32_t *rgba, std::uint32_t width, std::uint32_t h
 // sends no new pictures. False when there is no window surface or no picture yet.
 bool present_again();
 
+// VSync, for the same thread. On: no tearing, in the mode the start chose (Mailbox where the surface offers it, else Fifo; a mode asked for by
+// name stays). Off: it is shown at once
+// and may tear (Immediate). A change makes a new swap chain; show the last picture again after it. set_vsync is false when the surface does not
+// offer what was asked for, and then nothing changes.
+bool vsync_on();
+bool vsync_off_offered();
+bool set_vsync(bool on);
+
 }  // namespace ps2::gs::gpu

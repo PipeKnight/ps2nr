@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "display_settings.hpp"
+
 namespace keymap {
 
 // What a key can do. The first 16 are the pad's buttons in the order of the controller layout in window.cpp.
@@ -64,6 +66,7 @@ struct Config {
     int widescreen = -1;       // the quick menu's widescreen switch: 1 on (16:9), 0 off (4:3), -1 when the file has no 'widescreen' line
     int deinterlace = 0;       // 0 auto (an interlaced picture's two fields blended), 1 off (the field alone), 2 blend (three lines of each picture)
     int bilinear = -1;         // the soft and crisp looks' filter: -1 auto (as the look says), 0 off (nearest), 1 smooth, 2 sharp
+    display_settings::Values display;  // VSync, speed display, window size
     // the quick menu's Sound page (host/sound_out.hpp)
     int volume = 100;               // percent; 100 is the game's own loudness
     bool mute = false;
@@ -105,6 +108,8 @@ std::string with_mute_background(const std::string &file_text, bool on);
 std::string with_sound_device(const std::string &file_text, const std::string &name);  // "" is written as "default"
 std::string with_sound_when_slow(const std::string &file_text, bool as_it_comes);
 
+// the same for any line: `name` as it stands in the file, `key` without blanks and underlines
+std::string with_setting(const std::string &file_text, const std::string &key, const std::string &name, const std::string &value);
 const char *input_mode_word(InputMode mode);  // "keyboard_mouse", "controller"
 const char *input_mode_name(InputMode mode);  // "Keyboard + Mouse", "Controller"
 bool parse_input_mode(const std::string &text, InputMode &out);

@@ -198,6 +198,10 @@ std::string with_sound_when_slow(const std::string &file_text, bool as_it_comes)
     return with_line(file_text, "soundwhenslow", std::string("sound_when_slow = ") + (as_it_comes ? "as_it_comes" : "stretched"));
 }
 
+std::string with_setting(const std::string &file_text, const std::string &key, const std::string &name, const std::string &value) {
+    return with_line(file_text, key, name + " = " + value);
+}
+
 const char *input_mode_word(InputMode mode) {
     switch (mode) {
     case InputMode::Controller: return "controller";
@@ -606,6 +610,10 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             else bad("pace is 30, 20, 15, 60 or off (30 copy, 60 copy for a game with one shown buffer), ignored");
             continue;
         }
+        if (std::string problem; display_settings::read(name, squash(value), config.display, problem)) {
+            if (!problem.empty()) bad(problem);
+            continue;
+        }
         if (name == "mousespeed") {
             char *tail = nullptr;
             const double v = std::strtod(value.c_str(), &tail);
@@ -707,6 +715,17 @@ std::string default_file_text() {
         "\n# Who draws the picture: classic (our own, the default) or pcsx2 (PCSX2's, in programs built with it). Used when the game starts;\n"
         "# the quick menu (F1) changes it while the game runs and writes it here. PS2_GS, when it is set, wins over this line.\n"
         "# renderer = classic\n"
+        "\n# Less input lag: on lets no picture wait to be drawn, so a press shows sooner; it can cost speed on slow computers. The quick\n"
+        "# menu (F1) writes it here. PS2_PICTURE_QUEUE (0, 1 or 2 waiting pictures), when it is set, wins.\n"
+        "# less_lag = on\n"
+        "\n# VSync: on lets every picture wait for the screen's refresh, off shows it at once: less delay after a press, but the picture\n"
+        "# may tear. Without this line the program chooses. The quick menu (F1) writes it here. PS2_PRESENT_MODE, when it is set, wins.\n"
+        "# vsync = off\n"
+        "\n# The size of the window when the game does not fill the screen. The quick menu (F1) writes it here. PS2_WINDOW_SIZE, when it is\n"
+        "# set, wins over this line.\n"
+        "# window_size = 1280x960\n"
+        "\n# The pictures a second in the corner of the picture: on or off. The quick menu (F1) writes it here.\n"
+        "# show_speed = on\n"
         "\n# Text, icons and menus drawn at the console's own size, when the inner resolution is above 1: soft (plain bilinear, as\n"
         "# before), sharp (the default: each texel keeps its colour, its edges stay smooth) or sharpest. Used when the game starts;\n"
         "# the quick menu (F1) writes it here. PS2_SHARP_2D (0, 1, 2), when it is set, wins over this line.\n"

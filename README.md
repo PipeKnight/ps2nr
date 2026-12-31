@@ -634,6 +634,11 @@ prints. Checked on CachyOS with an NVIDIA graphics card.
   game's buttons (the F1 card shows which is which), **Esc** is Start.
 - A game controller works too (any controller SDL knows).
 - **F5** quick save, **F8** quick load, **F11** full screen, **F2** switches between picture styles.
+- **Display settings** in F1: full screen, window size, VSync, less input lag and the pictures a second. A change counts at
+  once and is kept in `keys.ini` (`window_size`, `vsync`, `less_lag`, `show_speed`). With VSync off each picture is shown
+  without waiting for the screen, so it may tear. *Less input lag* lets no picture wait to be drawn; it can cost speed on
+  slow PCs. Until you choose, everything is as before. `PS2_PRESENT_MODE`, `PS2_PICTURE_QUEUE` (0 to 2 waiting pictures) and
+  `PS2_WINDOW_SIZE` win over the menu, which then says so.
 - Twice the resolution: set `PS2_SCALE=2` before starting the game (for a strong graphics card).
 - A game that also slows down on a real console (a heavy scene, or a 60 fps patch from *Choose extras*): `PS2_EE_SPEED=200`
   gives its main processor twice the console's time per frame (100 to 400; 100 is the console). It needs a faster PC and can

@@ -6,6 +6,8 @@
 // window lays over the game's picture: the WebGPU present pass (runtime/src/gs/gpu/overlay.hpp) or the SDL renderer. The game itself,
 // its saved pictures and its save states never see it.
 
+#include "display_settings.hpp"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -20,6 +22,8 @@ enum class Command {
     key_edit,           // controls page: the highlighted cell waits for input (capturing() is true)
     key_defaults,       // controls page: confirmed restore defaults from modal popup
     sound,              // the main menu's entry that opens the Sound page (the menu switches page by itself)
+    display_page,  // the main menu's entry that opens the page Display settings (display_settings.hpp)
+    window_size, vsync, less_lag, show_speed,
     volume, mute, mute_background, sound_device, sound_slow  // the Sound page's rows
 };
 
@@ -66,6 +70,7 @@ struct Values {
     bool sound_as_it_comes = false;
     bool slow_locked = false;      // PS2_AUDIO_STRETCH is set
     std::string sound_note;        // a message about the device ("... is not there: ..."), shown instead of the row's help
+    display_settings::Shown display;  // VSync, speed display, window size
 };
 
 // The panel: straight (not premultiplied) RGBA, one std::uint32_t per pixel with red in the low byte, placed at x, y in window pixels.
@@ -88,6 +93,7 @@ public:
     Command side(int delta = 1);               // left (-1) and right (+1): entries that cycle values or switch binding columns, else none
     bool quit_armed() const { return quit_armed_; }
     bool select_at(int x, int y);
+    bool on_display_page() const { return display_page_; }
     // --- the controls/keys page (Change keys): input mode, controller selector, 2-column table, 3s capture, defaults popup ---
     bool on_keys_page() const { return page_ == Page::keys; }
     // the renderer that draws does not know the picture look, the 2D filter and the overscan crop (PCSX2's): they are dim and passed over.
@@ -123,6 +129,8 @@ public:
     // A small panel with one line of text at the top of the window (for a few seconds after the menu is closed: "Saved", "Loaded"), or a few
     // lines ('\n' between them), each in the middle
     static void draw_note(int window_width, int window_height, const std::string &text, Picture &out);
+    // The same panel, small, in the top right corner: the pictures a second
+    static void draw_speed(int window_width, int window_height, const std::string &text, Picture &out);
 
 private:
     bool open_ = false;
@@ -134,6 +142,9 @@ private:
     bool quit_armed_ = false;  // Quit was chosen once; the next Enter ends the game, anything else takes it back
     enum class Page { main, keys, sound } page_ = Page::main;
     int main_selected_ = 0;    // the main page's highlight while another page is shown
+    bool display_page_ = false;  // the page "Display settings" is shown instead of the main page
+    int display_row_ = 0;
+    void draw_display(int window_width, int window_height, const Values &values, Picture &out);
     int input_mode_ = 0;       // 0 KeyboardMouse, 1 Controller
     int key_rows_ = 0, top_ = 0;  // controls page: number of binding actions, first action row shown
     int table_shown_ = 10;     // binding rows that fit in the window
