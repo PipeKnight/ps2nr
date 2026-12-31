@@ -884,6 +884,12 @@ if(NOT EMSCRIPTEN)
         target_link_libraries(ps2spu2reverbloudtest PRIVATE synchronization)
     endif()
     # a core's mix is saturated to 16 bits before its master volume (no game needed): ninja ps2spu2mixsaturatetest
+    add_executable(ps2ratestest EXCLUDE_FROM_ALL tests/rates.cpp)  # 50 or 60 pictures a second in one game (--rates), no game needed
+    target_include_directories(ps2ratestest PRIVATE runtime/src)
+    target_link_libraries(ps2ratestest PRIVATE ps2runtime)
+    if(WIN32)
+        target_link_libraries(ps2ratestest PRIVATE synchronization)
+    endif()
     add_executable(ps2spu2mixsaturatetest EXCLUDE_FROM_ALL tests/spu2_mix_saturate.cpp)
     target_include_directories(ps2spu2mixsaturatetest PRIVATE runtime/src)
     target_link_libraries(ps2spu2mixsaturatetest PRIVATE ps2runtime)

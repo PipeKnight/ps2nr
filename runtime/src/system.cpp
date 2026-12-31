@@ -177,13 +177,15 @@ void refill(Cpu &c) {
     set_budget(c, slice);
 }
 
+bool at_fifty() { return g_options.pal && !g_options.sixty; }
+
 // The EE cycles from the start of field `field` (the count of V-blanks before it) to the next V-blank. PAL is 50 fields a second;
 // every other mode (NTSC, the progressive and HD ones) is 60000/1001, 59.94, as on the console: a field is kEeClock * 1001 / 60000 =
 // 4,920,115.2 cycles, and the fifth left over is carried, so every fifth field is a cycle longer and five fields are exactly
 // 24,600,576 cycles. At 60 the pictures ran 0.1 % ahead of the sound the SPU2 makes at 48000 Hz of IOP time, and a film whose
 // pictures a game counts in fields drifted against its own sound stream by about a millisecond a second.
 std::uint64_t frame_cycles(std::uint64_t field) {
-    if (g_options.pal) return kEeClock / 50u;
+    if (at_fifty()) return kEeClock / 50u;
     constexpr std::uint64_t num = kEeClock * 1001u, den = 60000u;
     const std::uint64_t phase = field % 5u;  // num * 5 / den is whole, so the pattern repeats every five fields
     return (phase + 1u) * num / den - phase * num / den;
@@ -587,7 +589,7 @@ std::uint64_t rtc_seconds() {
 }
 
 // A line: 625 lines in two PAL fields, 525 in two NTSC ones (15,734 lines a second, the field rate above times 262.5)
-std::uint64_t hblank_cycles() { return g_options.pal ? kEeClock * 2u / (50u * 625u) : kEeClock * 1001u * 2u / (60000u * 525u); }
+std::uint64_t hblank_cycles() { return at_fifty() ? kEeClock * 2u / (50u * 625u) : kEeClock * 1001u * 2u / (60000u * 525u); }
 
 void set_budget(Cpu &c, std::int64_t cycles) {
     ++g_slices;
@@ -1676,6 +1678,40 @@ bool load_patches(const std::string &path) {
         g_options.patches.push_back({static_cast<std::uint8_t>(place), static_cast<std::uint8_t>(bytes), static_cast<std::uint32_t>(address), value});
     std::fclose(f);
     return true;
+}
+
+namespace {
+struct Rate {
+    std::uint32_t address, fifty, sixty;
+};
+std::vector<Rate> g_rates;
+std::size_t g_rate_patches = 0;  // where they start in Options::patches, once a rate is chosen
+bool g_rate_chosen = false;
+}  // namespace
+
+bool load_rates(const std::string &path) {
+    std::FILE *f = os::open(path, "r");
+    if (!f) return false;
+    Rate r{};
+    while (std::fscanf(f, "%x %x %x", &r.address, &r.fifty, &r.sixty) == 3) g_rates.push_back(r);
+    std::fclose(f);
+    return !g_rates.empty();
+}
+
+bool has_rates() { return !g_rates.empty(); }
+
+double pictures_a_second() { return at_fifty() ? 50.0 : 60000.0 / 1001.0; }
+
+void choose_rate(bool sixty) {
+    if (g_rates.empty()) return;
+    g_options.sixty = sixty;
+    if (!g_rate_chosen) {
+        g_rate_patches = g_options.patches.size();
+        for (const Rate &r : g_rates) g_options.patches.push_back({2, 4, r.address, r.fifty});  // 2: at the start and after every picture
+        g_rate_chosen = true;
+    }
+    for (std::size_t i = 0; i < g_rates.size(); ++i) g_options.patches[g_rate_patches + i].value = sixty ? g_rates[i].sixty : g_rates[i].fifty;
+    std::fprintf(stderr, "[rate] %d pictures a second\n", sixty ? 60 : 50);
 }
 
 bool load_widescreen_patches(const std::string &path) {

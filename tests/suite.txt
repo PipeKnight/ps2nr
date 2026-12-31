@@ -253,6 +253,7 @@ host  ps2keymaptest
 host  ps2keymapwidescreentest
 host  ps2displaysettingstest
 host  ps2feeltest
+push  ps2ratestest
 host  ps2videofiltertest
 host  ps2logfoldtest
 host  ps2slowhinttest

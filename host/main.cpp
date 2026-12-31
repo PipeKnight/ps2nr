@@ -124,7 +124,7 @@ int usage() {
                  "              [--disc image.iso] [--memcard card.ps2] [--pal | --ntsc] [--trace-syscalls] [--trace-io] [--trace-threads]\n"
                  "              [--trace-iop] [--trace-iop-hle] [--frames-dir dir] [--frame-every n] [--frame-at n]...\n"
                  "              [--press frame:button[+button][:frames]]... [--window] [--fullscreen]\n"
-                 "              [--save-state frame:file] [--load-state file|newest] [--quick-dir dir] [--widescreen] [--widescreen-patches file] [--patches file]\n"
+                 "              [--save-state frame:file] [--load-state file|newest] [--quick-dir dir] [--widescreen] [--widescreen-patches file] [--patches file] [--rates file]\n"
                  "              [--record file] [--no-record] [--replay file [--replay-continue]] [--rtc seconds] [--game-dir dir]\n");
     return 2;
 }
@@ -932,6 +932,9 @@ int main(int argc, char **argv) {
         else if (a == "--widescreen-patches" && i + 1 < argc) {
             if (!ps2::load_widescreen_patches(argv[++i])) return usage();
         }
+        else if (a == "--rates" && i + 1 < argc) {
+            if (!ps2::load_rates(argv[++i])) return usage();
+        }
         else if (a == "--trace-io") ps2::g_options.trace_io = true;
         else if (a == "--trace-threads") ps2::g_options.trace_threads = true;
         else if (a == "--disc" && i + 1 < argc) ps2::g_options.disc_path = argv[++i];
@@ -977,6 +980,11 @@ int main(int argc, char **argv) {
     if (ps2::g_options.widescreen_built) std::fprintf(stderr, "[wide] the 16:9 picture comes with this game's patches: the widescreen switch is off\n");
 #ifdef PS2_WINDOW
     if (use_self_bundle && !window && ps2::g_options.max_frames == 0) window = true;  // a double-click plays
+#endif
+#ifdef PS2_WINDOW
+    if (!window) ps2::choose_rate(ps2::os::env("PS2_HZ") == "60");  // the window reads keys.ini too
+#else
+    ps2::choose_rate(ps2::os::env("PS2_HZ") == "60");
 #endif
     std::sort(ps2::g_options.frame_capture_frames.begin(), ps2::g_options.frame_capture_frames.end());
     ps2::g_options.frame_capture_frames.erase(

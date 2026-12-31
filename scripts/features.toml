@@ -47,6 +47,12 @@ found = ["host/analog_feel.hpp", "PS2_PAD_STICK_CURVE"]
 test = "ps2feeltest"
 
 [[feature]]
+id = "video.rate-choice"
+name = "50 or 60 pictures a second in F1, for a European game whose clocks can follow (--rates names their words)"
+found = ["runtime/src/system.cpp", "load_rates"]
+test = "ps2ratestest"
+
+[[feature]]
 id = "controls.wheel-page"
 name = "Steering wheel page in F1 and on F6: every wheel, pedal and button is asked for in the picture"
 found = ["host/wheel.hpp", "PS2_WHEEL_ACTIONS"]

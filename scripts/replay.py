@@ -184,6 +184,8 @@ def main():
         if kind != "none":
             cmd += ["--memcard", str(work / "card.ps2")]
         env = dict(os.environ)
+        if head.get("hz"):  # the pace of a game that can run at 50 and at 60 (--rates)
+            env["PS2_HZ"] = head["hz"]
         for item in args.env:
             k, _, v = item.partition("=")
             env[k] = v
