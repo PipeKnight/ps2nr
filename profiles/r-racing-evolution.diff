@@ -159,7 +159,37 @@
  std::string with_look(const std::string &file_text, int look) { return with_line(file_text, "look", std::string("look = ") + look_word(look)); }
  
  std::string with_scale(const std::string &file_text, int scale) { return with_line(file_text, "scale", "scale = " + std::to_string(scale)); }
-@@ -376,7 +427,8 @@
+@@ -362,29 +413,6 @@
+     return true;
+ }
+ 
+-bool read_old_pad_buttons(const std::string &value, Config &config, const bool (&keep)[ActionCount]) {
+-    static constexpr int kButtons[8] = {SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
+-                                        SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_RIGHTSTICK};
+-    static constexpr int kActions[8] = {Cross, Circle, Square, Triangle, L1, R1, L3, R3};
+-    static constexpr const char *kWords[8] = {"cross", "circle", "square", "triangle", "l1", "r1", "l3", "r3"};
+-    int button_of[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+-    std::size_t from = 0;
+-    for (int slot = 0; slot < 8; ++slot) {
+-        if (from > value.size()) return false;
+-        const std::size_t comma = std::min(value.find(',', from), value.size());
+-        const std::string word = squash(value.substr(from, comma - from));
+-        int at = 0;
+-        while (at < 8 && word != kWords[at]) ++at;
+-        if (at == 8 || button_of[at] >= 0) return false;
+-        button_of[at] = kButtons[slot];
+-        from = comma + 1;
+-    }
+-    if (from <= value.size()) return false;  // more than eight
+-    for (int i = 0; i < 8; ++i)
+-        if (!keep[kActions[i]]) config.pad_inputs[kActions[i]] = PadBind{PadBindKind::Button, button_of[i]};
+-    return true;
+-}
+-
+ void restore_default_pad_inputs(Config &config, std::vector<int> &changed) {
+     changed.clear();
+     const Config d = defaults();
+@@ -399,7 +427,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
  
@@ -169,7 +199,7 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -423,6 +475,29 @@
+@@ -446,6 +475,29 @@
      return c;
  }
  
@@ -199,7 +229,15 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -495,19 +570,37 @@
+@@ -468,7 +520,6 @@
+ }
+ 
+ void parse(const std::string &text, Config &config, std::vector<std::string> &problems) {
+-    bool own_pad_line[ActionCount] = {};  // set by a pad_ line: an old pad_buttons line leaves it alone, wherever it stands
+     std::map<std::string, int> actions;
+     for (int a = 0; a < ActionCount; ++a) actions[kInfo[a].name] = a;
+     // a few spellings people will try
+@@ -519,19 +570,37 @@
              else config.mouse_deadzone = v / 100.0;
              continue;
          }
@@ -250,7 +288,7 @@
              continue;
          }
          if (name == "renderer") {
-@@ -516,15 +609,6 @@
+@@ -540,15 +609,6 @@
              else bad("renderer is classic or pcsx2, ignored");
              continue;
          }
@@ -266,7 +304,27 @@
          if (name == "widescreen") {
              const std::string v = squash(value);
              if (v == "on" || v == "1" || v == "169") config.widescreen = 1;
-@@ -667,6 +751,21 @@
+@@ -615,10 +675,6 @@
+             config.controller_port1_name = value;
+             continue;
+         }
+-        if (name == "padbuttons") {
+-            if (!read_old_pad_buttons(value, config, own_pad_line)) bad("pad_buttons needs Cross, Circle, Square, Triangle, L1, R1, L3 and R3, each exactly once, ignored");
+-            continue;
+-        }
+         if (name.size() > 3 && name.compare(0, 3, "pad") == 0) {
+             std::string sub_under = name_with_underscore.compare(0, 4, "pad_") == 0 ? name_with_underscore.substr(4) : name.substr(3);
+             std::string sub_squash = name.substr(3);
+@@ -628,7 +684,7 @@
+                 PadBind bind;
+                 if (const std::string why = pad_row_refusal(pit->second); !why.empty()) bad(why + " Ignored.");
+                 else if (parse_pad_bind(value, bind) && is_guide(bind)) bad("Guide opens the quick menu, ignored");
+-                else if (parse_pad_bind(value, bind)) config.pad_inputs[pit->second] = bind, own_pad_line[pit->second] = true;
++                else if (parse_pad_bind(value, bind)) config.pad_inputs[pit->second] = bind;
+                 else bad("'" + value + "' is not a controller button or axis, ignored");
+                 continue;
+             }
+@@ -695,6 +751,21 @@
  
  }  // namespace
  
@@ -288,7 +346,7 @@
  std::string default_file_text() {
      const Config c = defaults();
      std::string t =
-@@ -704,6 +803,9 @@
+@@ -732,6 +803,9 @@
          "#   soft          a smooth blend, like an old TV\n"
          "#   soft_edges    soft, and the jagged stairs along edges are smoothed\n"
          "look = " + std::string(look_word(kDefaultLook)) + "\n"
@@ -298,7 +356,7 @@
          "\n# Two more switches for the classic renderer's picture; the quick menu (F1) writes them here. deinterlace: auto (the two\n"
          "# halves of an interlaced picture are blended), off, or blend (also blends neighbouring lines, against combs in films).\n"
          "# bilinear, for the crisp and soft looks only: auto (as the look says), off (hard pixels), smooth or sharp.\n"
-@@ -756,9 +858,31 @@
+@@ -784,9 +858,31 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -330,7 +388,7 @@
  std::string card_text(const Config &c) {
      std::string t = "The game window must be in front.\n\n";
      const auto line = [&](const std::string &label, const std::string &keys) { t += label + ":  " + keys + "\n"; };
-@@ -792,9 +916,9 @@
+@@ -820,9 +916,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -343,7 +401,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -834,8 +958,15 @@
+@@ -862,8 +958,15 @@
      }
      // what moves to the other button: the keys this line had (without the one it takes)
      std::vector<int> moved;
@@ -361,7 +419,7 @@
      config.inputs[action] = {input};
      changed.push_back(action);
      std::string swapped;
-@@ -857,6 +988,21 @@
+@@ -885,6 +988,21 @@
      return true;
  }
  
@@ -424,7 +482,18 @@
  const char *sharp_2d_word(int sharp);  // "soft", "sharp", "sharpest"
  // the same for the 'widescreen' line (on / off; the quick menu writes it the moment it switches)
  std::string with_widescreen(const std::string &file_text, bool on);
-@@ -140,6 +155,10 @@
+@@ -123,10 +138,6 @@
+ std::string pad_row_refusal(int action);  // why this row takes no controller button (the stick directions, Roll); "" when it takes one
+ bool assign_pad_input(Config &config, int action, PadBind bind, std::vector<int> &changed, std::string &message);
+ void restore_default_pad_inputs(Config &config, std::vector<int> &changed);
+-// The line pad_buttons of earlier versions: what the eight buttons A, B, X, Y, left shoulder, right shoulder, left stick and right stick do, in this order,
+-// for example "Circle, Cross, Square, Triangle, L1, R1, L3, R3". Each of the eight names once, else false. It becomes the pad_ lines of today; `keep`:
+-// actions that a line of their own has set already.
+-bool read_old_pad_buttons(const std::string &value, Config &config, const bool (&keep)[ActionCount]);
+ 
+ const char *action_name(int action);  // the word used in keys.ini
+ 
+@@ -144,6 +155,10 @@
  // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
  void restore_default_inputs(Config &config, std::vector<int> &changed);
  Config defaults();
@@ -4570,3 +4639,17 @@
 +    return bits;
 +}
 +}  // namespace ps2::chase
+--- a/tests/keymap_input_mode.cpp
++++ b/tests/keymap_input_mode.cpp
+@@ -192,9 +192,9 @@
+             c = read(std::string("pad_buttons = ") + broken + "\n", 1);
+             for (int a = 0; a < keymap::ActionCount; ++a) check(c.pad_inputs[a] == def.pad_inputs[a], "a broken line changes nothing");
+         }
+-        // the menu writes pad_ lines: they count, before the old line and after it
++        // the menu writes pad_ lines: they count after the old line (this game's menu writes pad_buttons itself, so the later line wins)
+         const std::string old = "pad_buttons = Circle, Cross, Square, Triangle, L1, R1, L3, R3\n";
+-        for (const std::string &text : {"pad_cross = y\n" + old, old + "pad_cross = y\n"}) {
++        for (const std::string &text : {old + "pad_cross = y\n"}) {
+             c = read(text, 0);
+             check(c.pad_inputs[keymap::Cross] == button(SDL_CONTROLLER_BUTTON_Y) && c.pad_inputs[keymap::Circle] == button(SDL_CONTROLLER_BUTTON_A), "a line of its own wins wherever it stands");
+         }
