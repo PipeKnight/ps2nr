@@ -1,7 +1,8 @@
 // No game data: lines must light the same pixels in the software renderer and on the graphics card, and a horizontal line of a whole
 // number of pixels must have no holes. Lines that start on half a pixel are the hard case: every pixel is decided by a tie, and the
 // card's float division is not exact, so dots of the line went missing. ninja ps2linetest. Without a card only the holes are checked.
-// Not covered: a line whose length is not whole takes steps a little longer than a pixel and can skip one, in both renderers.
+// Then lines that follow one another, of any length and slant, as a car's aerial is made of: from the first pixel to the last there must be
+// one pixel in every column (or row, for steep ones). Exact diagonals are left out: they have no longer side. Not covered: which pixels a real console lights on a slanted line.
 #include "gs/gs.hpp"
 #include "gs/raster.hpp"
 #include "gs/gpu/gpu.hpp"
@@ -118,7 +119,56 @@ int main() {
                     holes += static_cast<std::uint64_t>(*high - *low + 1 - static_cast<int>(along.size()));
                 }
     }
+    std::uint64_t gaps = 0;
+    for (int round = 0; round < kRounds; ++round) {
+        constexpr int kChains = 7, kParts = 6;
+        const bool steep = round & 1, back = round & 2;
+        std::vector<std::uint32_t> words(kMemorySize / 4, 0), clut(512, 0);
+        std::memset(memory(), 0, kMemorySize);
+        if (card) gpu::write_state(words, 1, clut);
+        ++g_setup_generation;
+        int first[kChains], last[kChains];
+        const auto pixel = [](int at) { return (at + 8) >> 4; };  // positive places only
+        for (int c = 0; c < kChains; ++c) {
+            const int middle = (c * 60 + 30) * 16;  // each chain keeps to a lane of its own
+            int along = 20 * 16 + pick(0, 15), side = middle;
+            std::vector<Line> parts;
+            for (int i = 0; i < kParts; ++i) {
+                const int length = pick(17, 60 * 16), far = along + length;
+                const int most = std::min(length - 1, 20 * 16), aside = std::clamp(side + pick(-most, most), middle - 25 * 16, middle + 25 * 16);
+                parts.push_back(steep ? Line{side, along, aside, far} : Line{along, side, far, aside});
+                along = far, side = aside;
+            }
+            first[c] = pixel(steep ? parts.front().y0 : parts.front().x0), last[c] = pixel(along) - 1;
+            if (back) {
+                first[c] += 1, last[c] += 1;  // the end that is left out is the other one
+                for (Line &l : parts) l = {l.x1, l.y1, l.x0, l.y0};
+            }
+            for (const Line &l : parts) {
+                Vertex v[2];
+                vertices(l, static_cast<std::uint32_t>(c + 1), v);
+                raster::draw(s, v, 2);
+                if (card) gpu::draw(s, v, 2);
+            }
+        }
+        std::memcpy(words.data(), memory(), kMemorySize);
+        std::vector<std::vector<std::uint32_t>> all{picture(words.data(), 1)};
+        if (card) {
+            std::uint32_t scale = 1;
+            gpu::read_state(words, scale, clut);
+            all.push_back(picture(words.data(), scale * scale));
+            for (std::size_t i = 0; i < all[0].size(); ++i) differ += all[0][i] != all[1][i];
+        }
+        for (const auto &p : all)
+            for (int c = 0; c < kChains; ++c)
+                for (int at = first[c]; at <= last[c] && at < static_cast<int>(steep ? kH : kW); ++at) {
+                    int found = 0;
+                    for (int side = c * 60; side < c * 60 + 60; ++side) found += p[static_cast<std::size_t>(steep ? at : side) * kW + static_cast<std::size_t>(steep ? side : at)] != 0;
+                    gaps += found != 1;
+                }
+    }
+    std::printf("line chains: %llu places without exactly one pixel\n", static_cast<unsigned long long>(gaps));
     std::printf("lines: %llu pixels lit, %llu holes, %llu pixels differ between software and card%s\n", static_cast<unsigned long long>(lit),
                 static_cast<unsigned long long>(holes), static_cast<unsigned long long>(differ), card ? "" : " (no card, not compared)");
-    return lit == 0 || holes || differ;
+    return lit == 0 || holes || gaps || differ;
 }

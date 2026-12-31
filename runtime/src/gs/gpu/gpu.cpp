@@ -52,6 +52,7 @@
 #include "hwstat.hpp"
 #include "mip_span.hpp"
 #include "../lod.hpp"
+#include "../raster.hpp"
 
 extern const char kGsShader[];
 extern const char kBlitShader[];
@@ -6982,7 +6983,8 @@ void draw(const State &st, const Vertex *v, int count) {
         if (v[0].x == v[1].x && v[0].y == v[1].y) return;  // no pixel: the line's first pixel is its last, which is left out (raster.cpp, line)
         std::memset(rec, 0, sizeof rec);
         const float x0 = sx(v[0]), y0 = sy(v[0]), x1 = sx(v[1]), y1 = sy(v[1]);
-        const int steps = static_cast<int>(std::max(std::fabs(x1 - x0), std::fabs(y1 - y0)));
+        const auto part = [](float at) { return static_cast<int>(at * 16.0f); };
+        const int steps = raster::line_steps(part(x0), part(y0), part(x1), part(y1));
         minx = std::max(0, std::max(scax0, static_cast<int>(std::floor(std::min(x0, x1))) - 1));
         maxx = std::min(2047, std::min(scax1, static_cast<int>(std::ceil(std::max(x0, x1))) + 1));
         miny = std::max(0, std::max(scay0, static_cast<int>(std::floor(std::min(y0, y1))) - 1));
