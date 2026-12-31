@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -488,6 +488,12 @@
+@@ -492,6 +492,12 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -13,7 +13,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -594,6 +600,15 @@
+@@ -598,6 +604,15 @@
      if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
          target_compile_options(ps2vuroundtest PRIVATE -msse4.1)
      endif()
@@ -29,7 +29,7 @@
      # the PS2's float arithmetic: a slow reference model against the recorded hardware results, and ps2/fpu.hpp against the model,
      # no game needed: ninja ps2floatfuzz. tests/float_fuzz.py adds both interpreters and the generated code
      add_executable(ps2floatfuzz EXCLUDE_FROM_ALL tests/float_fuzz.cpp)
-@@ -1285,6 +1300,7 @@
+@@ -1289,6 +1304,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -3517,7 +3517,7 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
-@@ -1698,6 +2038,14 @@
+@@ -1702,6 +2042,14 @@
                  ux = clamp(ux, ax, max(ax, ceil(max(x0, x0 + dx)) - 1.0));
                  uy = clamp(uy, ay, max(ay, ceil(max(y0, y0 + dy)) - 1.0));
              }
@@ -3532,7 +3532,7 @@
              var tx = 0.0;
              var ty = 0.0;
              if (dx != 0.0) {
-@@ -1760,16 +2108,77 @@
+@@ -1764,16 +2112,77 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
          }
      }
@@ -3611,7 +3611,7 @@
      let x = i & ((1u << s.tw) - 1u);
      // prm(3u) is the starting texel row (0 for full/cached decodes; >= 0 for partial-row picture decodes).
      let y = prm(3u) + (i >> s.tw);
-@@ -1872,6 +2281,7 @@
+@@ -1876,6 +2285,7 @@
          // more than the reads (draw program 5 to 6 % faster in the God of War fights).
          let si = data[p];
          var s = load_setup(setups + si * SETUP_WORDS);

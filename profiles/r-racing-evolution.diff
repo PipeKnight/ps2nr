@@ -37,7 +37,7 @@
      # which graphics chips get the draw program without wgpu's run-time checks by default (no game, no graphics): ninja ps2trustedtest
      add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
      target_include_directories(ps2trustedtest PRIVATE runtime/src)
-@@ -1285,6 +1295,7 @@
+@@ -1289,6 +1299,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -3237,7 +3237,7 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
-@@ -1760,7 +1825,7 @@
+@@ -1764,7 +1829,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
          }
      }

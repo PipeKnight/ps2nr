@@ -1676,10 +1676,14 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             // the screen does not: snapped, every sample of a pixel read the same spot and the picture came out at the console's
             // resolution in blocks of SCALE x SCALE (Digital Devil Saga's movies, 384 lines squeezed into 160, at 4x). Its
             // samples keep their own places; the clamp below keeps them on the texels the sprite covers.
-            if (point && near_x && abs(du) >= abs(dx) * 0.999) {
+            // A drawn picture read byte by byte, as an indexed texture, is no such picture: beside a pixel's red byte lies its green one, and the lines
+            // of two pixel rows alternate. Tourist Trophy and Gran Turismo 4 look up each colour in a curve this way, four rows to one. In between
+            // lies another colour, so every sample reads where the console reads. (dec: not decoded, so drawn or not known.)
+            let bytes = (s.tpsm == 0x13u || s.tpsm == 0x14u) && s.dec == 0xFFFFFFFFu;
+            if (point && (near_x || bytes) && abs(du) >= abs(dx) * 0.999) {
                 ux = f32(x);
             }
-            if (point && near_y && abs(dv) >= abs(dy) * 0.999) {
+            if (point && (near_y || bytes) && abs(dv) >= abs(dy) * 0.999) {
                 uy = f32(y);
             }
             let cx = f32(x);
