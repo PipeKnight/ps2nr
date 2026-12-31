@@ -16,7 +16,8 @@ import tempfile
 exe = os.path.abspath(sys.argv[1])
 failed = checks = 0
 DEVICE = "System audio output device"  # the one device SDL's dummy driver has
-START = "# mine\nlook = sharp\n"
+# (the second line keeps a game with driving keys of its own from replacing the file, as it does with one that has only the old keys)
+START = "# mine\n# layout: driving keys (this line tells the program that the keys above are not the old ones)\nlook = sharp\n"
 
 
 def check(ok, what, more=""):
@@ -34,7 +35,7 @@ def window(keys, commands, driver="dummy", **more):
         path.write_text(keys, encoding="utf-8", newline="\n")
         raw = pathlib.Path(folder, "sound.raw")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("PS2_", "SDL_"))}
-        env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER=driver, SDL_DISKAUDIOFILE=str(raw), PS2_KEYS=str(path), PS2_PAD_NO_HARDWARE="1", **more)
+        env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER=driver, SDL_DISKAUDIOFILE=str(raw), PS2_KEYS=str(path), PS2_PAD_NO_HARDWARE="1", PS2_AUDIO_WAIT_VIDEO="0", **more)  # (the device starts without the pictures of a game)
         run = subprocess.run([exe, "window", *commands.split()], env=env, cwd=folder, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
         check(run.returncode == 0 and "> end" in run.stderr, "the window part ends", f"exit code {run.returncode}: {run.stderr[-300:]}")
         check("SLOW" not in run.stderr, "nothing holds the window for half a second")
