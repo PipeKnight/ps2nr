@@ -25,6 +25,7 @@ enum class Command {
     sound,              // the main menu's entry that opens the Sound page (the menu switches page by itself)
     display_page,  // the main menu's entry that opens the page Display settings (display_settings.hpp)
     window_size, vsync, less_lag, show_speed,
+    sixty,         // Display settings: 50 or 60 pictures a second at the next start
     feel_page,     // the main menu's entry that opens the page Sticks and triggers (analog_feel.hpp), and its rows
     stick_preset, stick_dead, stick_response, trigger_start, trigger_end, feel_defaults,
     wheel, wheel_line, wheel_all,  // the main menu's entry that opens the page "Steering wheel", one of its lines, all of them (wheel.hpp)
@@ -109,6 +110,7 @@ public:
     bool select_at(int x, int y);
     bool on_display_page() const { return display_page_ && !feel_page_; }
     bool on_feel_page() const { return display_page_ && feel_page_; }
+    void set_rate_line(bool on) { rate_line_ = on; }  // the game can run at 50 and at 60 pictures a second (--rates)
     void set_stick_line(bool on) { stick_line_ = on; }  // the game's own dead zone and curve are known (analog_feel.hpp)
     // --- the controls/keys page (Change keys): input mode, controller selector, 2-column table, 3s capture, defaults popup ---
     bool on_keys_page() const { return page_ == Page::keys; }
@@ -166,6 +168,7 @@ private:
     int main_selected_ = 0;    // the main page's highlight while another page is shown
     bool stick_line_ = false;
     bool display_page_ = false;  // the page "Display settings" is shown instead of the main page, or "Sticks and triggers"
+    bool rate_line_ = false;
     bool feel_page_ = false;     // ... then this is set as well
     int display_row_ = 0;
     int list_rows() const;       // the rows of the page Display settings or Sticks and triggers, without Back

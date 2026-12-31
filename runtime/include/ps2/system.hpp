@@ -43,6 +43,7 @@ struct Options {
     bool trace_io = false;
     bool trace_threads = false;
     bool pal = true;
+    bool sixty = false;  // 60 pictures a second in the mode for 50 (--rates): the picture keeps its lines, only the pace changes
     bool widescreen = false;
     // True when the 16:9 picture is part of the build and cannot be switched back to 4:3: --widescreen together with --patches and no
     // --widescreen-patches (what port.sh and the app pass for a game built with a 16:9 patch section: its code is compiled into the
@@ -195,6 +196,13 @@ bool parse_press(const std::string &spec, Press &press);
 bool parse_axis(const std::string &spec, AxisPress &press);
 bool load_patches(const std::string &path);
 bool load_widescreen_patches(const std::string &path);
+// --rates <file>: a European game whose clocks can follow another pace. Each line names a word that holds a time: address, value at 50 pictures a second,
+// value at 60 (hexadecimal). choose_rate() writes the values of the chosen rate before the first instruction and after every picture, so also after a
+// quick save made at the other rate.
+bool load_rates(const std::string &path);
+bool has_rates();
+void choose_rate(bool sixty);  // before the game starts
+double pictures_a_second();    // the pace the game runs at: 50, or 60000 / 1001
 // Widescreen on or off, from any thread: the emulation thread makes the switch at its next frame boundary (Options::wide_patches).
 // widescreen_wanted() is the latest choice, which may not have reached the picture yet.
 void set_widescreen(bool on);

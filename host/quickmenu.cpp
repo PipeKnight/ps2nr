@@ -383,13 +383,14 @@ void Menu::fit() {
 }
 
 // --- the page "Display settings": one line per setting, "Back", and below them what the highlighted one does ---
-constexpr Command kDisplayRows[] = {Command::fullscreen, Command::window_size, Command::vsync, Command::less_lag, Command::show_speed};
-constexpr int kDisplayRowCount = 5;
+// (the last one only in a game that can do both, set_rate_line)
+constexpr Command kDisplayRows[] = {Command::fullscreen, Command::window_size, Command::vsync, Command::less_lag, Command::show_speed, Command::sixty};
+constexpr int kDisplayRowCount = 6;
 // ... and "Sticks and triggers", which works in the same way. The first three lines are there only when the game's own dead zone is known.
 constexpr Command kFeelRows[] = {Command::stick_preset, Command::stick_dead, Command::stick_response, Command::trigger_start, Command::trigger_end, Command::feel_defaults};
 constexpr int kFeelRowCount = 6, kStickRows = 3;
 
-int Menu::list_rows() const { return !feel_page_ ? kDisplayRowCount : stick_line_ ? kFeelRowCount : kFeelRowCount - kStickRows; }
+int Menu::list_rows() const { return !feel_page_ ? kDisplayRowCount - (rate_line_ ? 0 : 1) : stick_line_ ? kFeelRowCount : kFeelRowCount - kStickRows; }
 Command Menu::list_row(int i) const {
     if (i < 0 || i >= list_rows()) return Command::none;
     return !feel_page_ ? kDisplayRows[i] : kFeelRows[stick_line_ ? i : i + kStickRows];
@@ -914,21 +915,21 @@ void Menu::draw_wheel(int window_width, int window_height, const Values &values,
 
 void Menu::draw_display(int window_width, int window_height, const Values &values, Picture &out) {
     const display_settings::Shown &d = values.display;
-    const std::string display_rows[kDisplayRowCount + 1] = {std::string("Full screen:  < ") + (values.fullscreen ? "on" : "off") + " >", display_settings::window_line(d), display_settings::vsync_line(d),
-                                                            display_settings::lag_line(d), display_settings::speed_line(d), "Back"};
-    const char *const display_helps[kDisplayRowCount + 1] = {"The key F11 does the same.", display_settings::window_help(d), display_settings::vsync_help(d), display_settings::lag_help(d),
-                                                              display_settings::speed_help(), ""};
+    const std::string display_rows[kDisplayRowCount] = {std::string("Full screen:  < ") + (values.fullscreen ? "on" : "off") + " >", display_settings::window_line(d), display_settings::vsync_line(d),
+                                                            display_settings::lag_line(d), display_settings::speed_line(d), display_settings::rate_line(d)};
+    const char *const display_helps[kDisplayRowCount] = {"The key F11 does the same.", display_settings::window_help(d), display_settings::vsync_help(d), display_settings::lag_help(d),
+                                                              display_settings::speed_help(), display_settings::rate_help(d)};
     // a line of either page: its text, how far its bar is filled (-1: no bar), and what it does
     const auto shown = [&](int i) -> analog_feel::Text {
-        if (!feel_page_) return {display_rows[i]};
         const Command c = list_row(i);
         if (c == Command::none) return {"Back"};
+        if (!feel_page_) return {display_rows[i]};
         if (c == Command::feel_defaults) return {"Put back the defaults"};
         return analog_feel::text(values.feel, static_cast<analog_feel::Line>(static_cast<int>(c) - static_cast<int>(Command::stick_preset)), analog_feel::game());
     };
     const auto help = [&](int i) -> const char * {
-        if (!feel_page_) return display_helps[i];
         const Command c = list_row(i);
+        if (!feel_page_ && c != Command::none) return display_helps[i];
         return c == Command::none ? "" : c == Command::feel_defaults ? "Everything on this page as it was." : analog_feel::help(static_cast<analog_feel::Line>(static_cast<int>(c) - static_cast<int>(Command::stick_preset)));
     };
     const int pad = 8, bar_pad = 5, bar_h = 14, count = list_rows() + 1, scale_w = 60;  // scale_w: a bar's width

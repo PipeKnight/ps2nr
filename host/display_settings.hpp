@@ -53,6 +53,7 @@ inline Size next(const std::vector<Size> &list, Size now, int step) {
 
 // What keys.ini says. The start values are the program's own choice.
 struct Values {
+    int hz = 0;               // 50 or 60 pictures a second in a game that can do both, 0 no line
     int vsync = -1;           // 1 on, 0 off, -1 no line
     bool less_lag = false, show_speed = false;
     Size window;              // 0x0: no line
@@ -64,6 +65,11 @@ inline bool read(const std::string &name, const std::string &value, Values &v, s
     if (name == "windowsize") {
         if (value == "auto") v.window = {};
         else if (!parse(value, v.window)) problem = "window_size is a size such as 1280x960, ignored";
+        return true;
+    }
+    if (name == "hz") {
+        if (value == "50" || value == "60") v.hz = value == "60" ? 60 : 50;
+        else problem = "hz is 50 or 60, ignored";
         return true;
     }
     if (name != "vsync" && name != "lesslag" && name != "showspeed") return false;
@@ -104,7 +110,8 @@ enum class State { live, locked, unavailable };  // locked: set from outside for
 struct Shown {
     bool vsync = true, less_lag = false, show_speed = false;
     Size window;
-    State vsync_state = State::live, lag_state = State::live, window_state = State::live;
+    State vsync_state = State::live, lag_state = State::live, window_state = State::live, rate_state = State::live;
+    bool sixty_now = false, sixty_next = false;
 };
 constexpr int kPageChars = 48;
 
@@ -120,12 +127,15 @@ inline std::string lag_line(const Shown &s) { return line("Less input lag", word
 inline std::string speed_line(const Shown &s) { return line("Show speed", word(s.show_speed), State::live); }
 inline std::string window_line(const Shown &s) { return line("Window size", text(s.window), s.window_state); }
 
+inline std::string rate_line(const Shown &s) { return line("Pictures a second", s.rate_state == State::locked ? (s.sixty_now ? "60" : "50") : s.sixty_next ? "60" : "50", s.rate_state); }
+
 inline const char *help(State state, const char *live, const char *unavailable = "") {
     return state == State::live ? live : state == State::locked ? "Set at the start, outside this menu." : unavailable;
 }
 inline const char *vsync_help(const Shown &s) { return help(s.vsync_state, "Off: less delay, but the picture may tear.", "This system offers nothing else."); }
 inline const char *lag_help(const Shown &s) { return help(s.lag_state, "Less input lag; can cost speed on slow PCs."); }
 inline const char *speed_help() { return "Pictures a second in the corner: now / full."; }
+inline const char *rate_help(const Shown &s) { return help(s.rate_state, s.sixty_now != s.sixty_next ? "From the next start on." : "50 as on the disc. A change needs a new start."); }
 inline const char *window_help(const Shown &s) { return help(s.window_state, "It changes at once.", "Only when the game does not fill the screen."); }
 
 }  // namespace display_settings

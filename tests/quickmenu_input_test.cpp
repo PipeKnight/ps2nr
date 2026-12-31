@@ -256,7 +256,10 @@ void test_display_page() {
     for (const bool classic : {true, false}) {
         quickmenu::Menu m = open_page(Command::display_page, classic, false, 0);
         check(m.on_display_page(), "the page opens");
-        for (const Command c : want) {
+        m.set_rate_line(classic);  // one line more in a game that can run at 60
+        std::vector<Command> lines(std::begin(want), std::end(want));
+        if (classic) lines.push_back(Command::sixty);
+        for (const Command c : lines) {
             check(m.side(1) == c && m.side(-1) == c && m.choose() == c && m.on_display_page(), "a row of the page can be changed");
             m.move(1);
         }
