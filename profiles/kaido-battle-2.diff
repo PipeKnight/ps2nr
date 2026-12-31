@@ -904,7 +904,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -8985,6 +8986,7 @@
+@@ -8988,6 +8989,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t size = 0, order = 0;
      std::uint32_t width = 0, height = 0;
@@ -912,7 +912,7 @@
      bool busy = false, ready = false, full = false;
  #ifdef _WIN32
      WGPUSubmissionIndex submitted = 0;
-@@ -8993,7 +8995,8 @@
+@@ -8996,7 +8998,8 @@
  Copy g_copies[3];
  std::uint64_t g_copy_order = 0;
  
@@ -922,7 +922,7 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
-@@ -9063,6 +9066,7 @@
+@@ -9066,6 +9069,7 @@
              width = newest->width;
              height = newest->height;
              if (full) *full = newest->full;
@@ -930,7 +930,7 @@
          }
          // Device polling on the submit thread can complete another mapping.
          // Join it before inspecting the ring. This does not wait for GPU idle.
-@@ -9105,6 +9109,7 @@
+@@ -9108,6 +9112,7 @@
          slot->width = src.width * g_scale;
          slot->height = src.height * g_scale;
          slot->full = whole >= 0;

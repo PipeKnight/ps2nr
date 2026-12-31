@@ -55,6 +55,38 @@ std::vector<std::uint32_t> show(std::uint32_t block, std::uint32_t &w, std::uint
     return gs::display(out, w, h), out;
 }
 
+// Palettes in the last blocks of the memory while the frame lies at its start, as in the races of TOCA Race Driver 2: no load may end a batch.
+// Every palette has one colour, so each square says which one it was drawn with.
+bool palettes_at_the_end() {
+    gs::write(0x1A, 1), gs::write(0x18, 0), gs::write(0x40, 639ull << 16 | 511ull << 48), gs::write(0x3F, 0), gs::write(0x14, 0), gs::write(0x3B, 0x80ull << 32);
+    gs::write(0x47, 1ull << 16 | 1ull << 17), gs::write(0x4E, 1ull << 32 | 0x30ull << 24), gs::write(0x46, 1), gs::write(0x45, 0), frame(0);
+    const auto palette_colour = [](std::uint32_t n) { return 0x80000000u | (n * 11 + 20) << 16 | (250 - n * 13) << 8 | (n * 7 + 5); };
+    for (std::uint32_t n = 0; n < 16; ++n) {
+        gs::write(0x50, static_cast<std::uint64_t>(0x3FC0 + n * 4) << 32 | 1ull << 48), gs::write(0x51, 0), gs::write(0x52, 16 | 16ull << 32), gs::write(0x53, 0);
+        for (int i = 0; i < 128; ++i) gs::write(0x54, palette_colour(n) * 0x100000001ull);
+    }
+    gs::write(0x00, 6), colour(0), corner(0, 0, 0, 0), corner(1, 1, 0, 0);
+    const unsigned long long before = gs::gpu::batches();
+    colour(0x808080);
+    for (std::uint32_t i = 0; i < 280; ++i) {
+        gs::write(0x06, static_cast<std::uint64_t>(kIndices) | 2ull << 14 | 0x13ull << 20 | 4ull << 26 | 4ull << 30 | 1ull << 34 | 1ull << 35 | (0x3FC0ull + i % 16 * 4) << 37 | 1ull << 61);
+        const int x = static_cast<int>(i % 20 * 32), y = static_cast<int>(i / 20 * 16);
+        gs::write(0x00, 6 | 0x10 | 0x100), corner(x, y, 0, 0), corner(x + 32, y + 16, 16, 16);
+    }
+    std::uint32_t w = 0, h = 0;
+    const auto picture = show(0, w, h);
+    const unsigned long long batches = gs::gpu::batches() - before;
+    std::size_t wrong = 0;
+    for (std::uint32_t y = 0; y < h; ++y)
+        for (std::uint32_t x = 0; x < w; ++x) {
+            const std::uint32_t scale = w / kWidth, i = y / scale / 16 * 20 + x / scale / 32;
+            wrong += ((picture[y * w + x] ^ palette_colour(i % 16)) & 0xFFFFFFu) != 0;
+        }
+    const bool good = w >= kWidth && h == kHeight * (w / kWidth) && !wrong && batches > 0 && batches <= 3;
+    std::printf("  [%s] %ux: 280 palettes from the end of the memory took %llu batches; %zu samples have the wrong colour\n", good ? "ok" : "FAIL", w / kWidth, batches, wrong);
+    return good;
+}
+
 }  // namespace
 
 int main() {
@@ -90,6 +122,7 @@ int main() {
             }
         std::printf("  [%s] %ux: %zu samples of a texture with a drawn palette have a colour that is no entry of it\n", split ? "FAIL" : "ok", scale, split);
         failed += split != 0;
+        failed += !palettes_at_the_end();
     }
     return failed != 0;
 }

@@ -7772,7 +7772,10 @@ void load_clut(std::uint64_t tex0, std::uint64_t texclut) {
         op.rec[10] = start | (eight ? 256u : 16u) << 16;
     }
     op.range = csm ? region(cbp, cbw, cpsm, static_cast<int>(cou * 16), static_cast<int>(cov), static_cast<int>(cou * 16 + 255), static_cast<int>(cov))
-                   : region(cbp, 1, cpsm, 0, 0, 15, 15);
+                   : Range{};
+    // CSM1: 256 entries are the first 16 x 16 pixels from CBP on, which lie in its first four blocks (two of 16 bits); 16 entries lie in the first block.
+    // Games keep palettes in the last blocks of the memory. A whole page from there runs past the end, seems to reach a frame at 0, and ends a batch per load.
+    if (!csm) op.range.add(std::uint64_t{cbp} * 256, (std::uint64_t{cbp} + (!rec[6] ? 1u : cpsm == PSMCT32 ? 4u : 2u)) * 256);
     g_fine = 0;
     if (g_scale > 1 && rec[6] && !g_live && !hw::enabled() &&
         (rendered(op.range) || (!g_batch.prims.empty() && op.range.overlaps(g_batch.fb_range.lo, g_batch.fb_range.hi)))) {

@@ -1158,7 +1158,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -7985,6 +8110,53 @@
+@@ -7988,6 +8113,53 @@
      }
  }
  
@@ -1212,7 +1212,7 @@
  void download(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes) {
      flush_all();
      if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
-@@ -8241,6 +8413,7 @@
+@@ -8244,6 +8416,7 @@
      if (target.kind != SurfaceTarget::Win32) return false;
      hwnd.hinstance = target.display;
      hwnd.hwnd = target.surface;
@@ -1220,7 +1220,7 @@
      sd.nextInChain = &hwnd.chain;
  #elif defined(__APPLE__)
      if (target.kind != SurfaceTarget::Metal || !target.surface) return false;
-@@ -9161,6 +9334,12 @@
+@@ -9164,6 +9337,12 @@
          release(p.buffer, wgpuBufferRelease);
          p = PendingDownload{};
      }

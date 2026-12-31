@@ -1206,7 +1206,7 @@
  // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
  // back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
-@@ -8985,6 +8987,7 @@
+@@ -8988,6 +8990,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t size = 0, order = 0;
      std::uint32_t width = 0, height = 0;
@@ -1214,7 +1214,7 @@
      bool busy = false, ready = false, full = false;
  #ifdef _WIN32
      WGPUSubmissionIndex submitted = 0;
-@@ -8993,7 +8996,8 @@
+@@ -8996,7 +8999,8 @@
  Copy g_copies[3];
  std::uint64_t g_copy_order = 0;
  
@@ -1224,7 +1224,7 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
-@@ -9063,6 +9067,7 @@
+@@ -9066,6 +9070,7 @@
              width = newest->width;
              height = newest->height;
              if (full) *full = newest->full;
@@ -1232,7 +1232,7 @@
          }
          // Device polling on the submit thread can complete another mapping.
          // Join it before inspecting the ring. This does not wait for GPU idle.
-@@ -9105,6 +9110,7 @@
+@@ -9108,6 +9113,7 @@
          slot->width = src.width * g_scale;
          slot->height = src.height * g_scale;
          slot->full = whole >= 0;

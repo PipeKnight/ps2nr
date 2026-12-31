@@ -566,7 +566,7 @@
      }
      // When frame and depth buffers alias, flush_batch defers depth writes to kZMerge after rasterisation. Flush pending depth writes
      // before a shape that may write colour without depth into physical pages holding pending depth writes so kZMerge does not overwrite the new colour.
-@@ -7853,6 +7931,7 @@
+@@ -7856,6 +7934,7 @@
          g_exact.tests = g_exact.merged = g_exact.hazards = g_exact.refused = g_exact.zhazards = 0;
          g_exact.ns[0] = g_exact.ns[1] = 0;
      }
@@ -574,7 +574,7 @@
      if (!g_bench.configured || g_bench.done) return;
      ++g_vblanks;
      if (g_bench.capturing) bench_run();
-@@ -7879,6 +7958,7 @@
+@@ -7882,6 +7961,7 @@
  // the one slot still busy with the first half, so the second was never read again and the bottom half of the screen stayed at the first frame
  // of the effect. They land in the order they were started, so a newer read of the same bytes is never overwritten by an older one.
  struct PendingDownload {
@@ -582,7 +582,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t capacity = 0;
      std::uint8_t *memory = nullptr;
-@@ -7909,7 +7989,7 @@
+@@ -7912,7 +7992,7 @@
      }
  }
  
@@ -591,7 +591,7 @@
      collect_download();
      PendingDownload *slot = nullptr;
      for (PendingDownload &p : g_pending)
-@@ -7927,8 +8007,12 @@
+@@ -7930,8 +8010,12 @@
      flush_all();
      if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
      if (g_scale != 1) dispatch_linear(kResolve, bytes / 4, push_params({offset / 4}));
@@ -606,7 +606,7 @@
      wt::Scope s(wt::kCopy);
      WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
      wgpuCommandEncoderCopyBufferToBuffer(enc, g_scale == 1 ? g_vram : g_scratch, offset, pd.buffer, 0, bytes);
-@@ -7962,7 +8046,8 @@
+@@ -7965,7 +8049,8 @@
      if (!target) return false;
      CountWait count;
      const bool diagnose = readback_log_enabled();
@@ -616,7 +616,7 @@
      wt::Scope s(wt::kWait);
      const auto waiting = [&] {
          for (const PendingDownload &p : g_pending)
-@@ -7973,8 +8058,15 @@
+@@ -7976,8 +8061,15 @@
      if (diagnose && log_slow_readback(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count())) std::fprintf(stderr, "[readback] async frame %llu serial %u bytes %u: wait %.3f ms\n",
          static_cast<unsigned long long>(frame_count()), serial, target->bytes,
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());

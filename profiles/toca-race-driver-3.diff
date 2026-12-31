@@ -2188,7 +2188,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -7853,6 +7941,7 @@
+@@ -7856,6 +7944,7 @@
          g_exact.tests = g_exact.merged = g_exact.hazards = g_exact.refused = g_exact.zhazards = 0;
          g_exact.ns[0] = g_exact.ns[1] = 0;
      }
@@ -2196,7 +2196,7 @@
      if (!g_bench.configured || g_bench.done) return;
      ++g_vblanks;
      if (g_bench.capturing) bench_run();
-@@ -7879,6 +7968,7 @@
+@@ -7882,6 +7971,7 @@
  // the one slot still busy with the first half, so the second was never read again and the bottom half of the screen stayed at the first frame
  // of the effect. They land in the order they were started, so a newer read of the same bytes is never overwritten by an older one.
  struct PendingDownload {
@@ -2204,7 +2204,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t capacity = 0;
      std::uint8_t *memory = nullptr;
-@@ -7909,7 +7999,7 @@
+@@ -7912,7 +8002,7 @@
      }
  }
  
@@ -2213,7 +2213,7 @@
      collect_download();
      PendingDownload *slot = nullptr;
      for (PendingDownload &p : g_pending)
-@@ -7939,6 +8029,7 @@
+@@ -7942,6 +8032,7 @@
      pd.memory = memory;
      pd.offset = offset;
      pd.bytes = bytes;
@@ -2221,7 +2221,7 @@
      pd.serial = serial;
      pd.order = ++g_pending_order;
      pd.busy = true;
-@@ -7962,7 +8053,8 @@
+@@ -7965,7 +8056,8 @@
      if (!target) return false;
      CountWait count;
      const bool diagnose = readback_log_enabled();
@@ -2231,7 +2231,7 @@
      wt::Scope s(wt::kWait);
      const auto waiting = [&] {
          for (const PendingDownload &p : g_pending)
-@@ -7973,6 +8065,12 @@
+@@ -7976,6 +8068,12 @@
      if (diagnose && log_slow_readback(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count())) std::fprintf(stderr, "[readback] async frame %llu serial %u bytes %u: wait %.3f ms\n",
          static_cast<unsigned long long>(frame_count()), serial, target->bytes,
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());

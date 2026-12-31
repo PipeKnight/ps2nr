@@ -1324,7 +1324,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -8835,6 +9166,7 @@
+@@ -8838,6 +9169,7 @@
          g_hitch_now = HitchWork{};
      }
      log.picture();
@@ -1332,7 +1332,7 @@
      return true;
  }
  
-@@ -9151,6 +9483,8 @@
+@@ -9154,6 +9486,8 @@
  
  void suspend() {
      if (g_mode == Mode::off) return;
