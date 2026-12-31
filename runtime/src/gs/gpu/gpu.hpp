@@ -56,6 +56,12 @@ void texflush();
 void wait_idle(bool submit_pending = true);
 void download(std::uint8_t *memory, std::uint32_t offset = 0, std::uint32_t bytes = kMemorySize);
 bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial);
+// Late depth values (gs.cpp): late_copy takes up to four pages of graphics memory as they are at this point of the drawing order and does not
+// wait; late_fetch waits for them and puts them into `memory` at their places. One copy at a time in each slot.
+constexpr std::uint32_t kLatePages = 4, kLateSlots = 8;  // two reads a picture, four pictures
+void late_copy(std::uint32_t slot, const std::uint32_t *pages, std::uint32_t count);
+bool late_fetch(std::uint32_t slot, std::uint8_t *memory);
+bool late_ready(std::uint32_t slot);  // whether late_fetch would not wait now
 bool finish_download(std::uint32_t serial);
 // The depth round trip: trip_save copies graphics memory offset..offset+bytes (every sample) into one of
 // kTripSlots copies, trip_restore puts it back in place of the upload under way (false, and nothing done, unless that upload has had

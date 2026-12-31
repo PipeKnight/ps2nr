@@ -731,6 +731,10 @@ void machine_state(state::Stream &s) {
     if (std::memcmp(magic, kStateMagic, sizeof magic) != 0) throw std::runtime_error("not a state file");
     // A state has no room for PATH1 SIGNAL, FINISH and LABEL writes not yet handed on (gif.hpp): a save hands them on first, before anything
     // is written, and a load forgets those of the run it leaves (after the vector thread below has finished its old work).
+    if (gs::finish_late_depth(true)) {
+        static const char *const mode = std::getenv("PS2_LATE_DEPTH");
+        if (mode && std::strcmp(mode, "test") == 0) std::fprintf(stderr, "[late-depth] frame %llu: a state waited for the values\n", static_cast<unsigned long long>(g_frames));
+    }
     if (s.saving() && !s.transient()) gif::save_path1();
     // Our version 4 differs from upstream's 4 (Cpu and thread layouts); 5 adds upstream's waiting HLE RPC replies; 6 adds the disc stream
     // of the IOP (sceCdSt*, where it is and whether it runs), so a state saved while a film or a music stream plays goes on streaming;

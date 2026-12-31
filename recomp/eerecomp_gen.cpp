@@ -641,6 +641,7 @@ LiveResult generate_live(const LiveRequest &request, const std::filesystem::path
         CodegenOptions options;
         options.output = ps2::os::utf8(out_dir);
         options.live_stamp = request.stamp;
+        options.probes.insert(request.probes.begin(), request.probes.end());
         options.quiet = true;
         std::vector<Translation> translations{{&image, &program, nullptr, request.prefix, false, request.name, size, {}, true, request.base}};
         const auto slots = prepare_entries(translations.front(), options);

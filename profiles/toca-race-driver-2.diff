@@ -51,7 +51,7 @@
  
  if(NOT EMSCRIPTEN)
      # Rewritten EE instructions after FlushCache/iFlushCache, no game needed.
-@@ -1220,6 +1237,9 @@
+@@ -1249,6 +1266,9 @@
  
      add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
      target_link_libraries(ps2run PRIVATE ps2game ps2runtime)
@@ -61,7 +61,7 @@
      if(PS2_GS_PCSX2)
          ps2_link_pcsx2_gs(ps2run)
          target_compile_definitions(ps2run PRIVATE PS2_GS_PCSX2)  # host/main.cpp offers it to the runtime; PS2_GS=pcsx2 takes it
-@@ -1305,6 +1325,8 @@
+@@ -1334,6 +1354,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -399,12 +399,12 @@
          prepare_unit_soft_spans(end);
  
          std::ostringstream head;
--        head << "#include \"units.hpp\"\n\nnamespace gen {\n\nusing namespace ps2;\n\n";
-+        head << "#include \"units.hpp\"\n#include \"ps2/wide.hpp\"\n\nnamespace gen {\n\nusing namespace ps2;\n\n";
+-        head << "#include \"units.hpp\"\n";
++        head << "#include \"units.hpp\"\n#include \"ps2/wide.hpp\"\n";
+         if (options_.late_depth.code && in_unit(options_.late_depth.code)) head << "#include \"ps2/late_depth.hpp\"\n";
+         head << "\nnamespace gen {\n\nusing namespace ps2;\n\n";
          head << "const std::uint16_t " << table_name(u) << "[" << (layout_.size() / 4) << "] = {";
-         std::vector<std::uint16_t> dense(layout_.size() / 4, 0);
-         for (const auto &[a, id] : ids_[u]) dense[(a - base_) >> 2] = id;
-@@ -1421,7 +1421,20 @@
+@@ -1428,7 +1428,20 @@
          case Lw: if (rt) line(std::format("set32(c.r[{}], ld32({}));", rt, address(i))); else line(std::format("(void)ld32({});", address(i))); break;
          case Lwu: if (rt) line(std::format("c.r[{}].d[0] = ld32({});", rt, address(i))); else line(std::format("(void)ld32({});", address(i))); break;
          case Ld: if (rt) line(std::format("c.r[{}].d[0] = ld64({});", rt, address(i))); else line(std::format("(void)ld64({});", address(i))); break;
@@ -661,7 +661,7 @@
 +}
 --- a/runtime/src/ee_live.cpp
 +++ b/runtime/src/ee_live.cpp
-@@ -59,7 +59,7 @@
+@@ -60,7 +60,7 @@
  
  // The headers the generated code includes, embedded in the runner (cmake/embed.cmake) so the library is compiled against exactly the
  // layouts this runner has, whatever sits next to it.
@@ -670,7 +670,7 @@
  
  namespace lb = ::ps2::live;
  namespace fs = std::filesystem;
-@@ -663,7 +663,7 @@
+@@ -665,7 +665,7 @@
      fs::create_directories(src, error);
      {
          std::lock_guard lock(g->prep_mutex);
@@ -679,7 +679,7 @@
              b.why = "cannot write into " + ps2::os::utf8(g->cache);
              return b;
          }
-@@ -2196,7 +2196,7 @@
+@@ -2198,7 +2198,7 @@
      // The stamp says which libraries this runner may load: the translator, the headers, the flags and the program they were made for.
      std::uint64_t h = 0xCBF29CE484222325ull;
      h = lb::fnv(h, kGeneratorVersion, std::strlen(kGeneratorVersion));
@@ -1240,7 +1240,7 @@
  @compute @workgroup_size(64)
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -360,7 +360,10 @@
+@@ -402,7 +402,10 @@
      // A download started ahead lands before the game's next read of the cache (read_image); when none can be started (every slot waits) the
      // rectangle is read now: ignoring that left the emulation's copy of it as it was, and the cached answer with it (issue #135, the bottom
      // half of Code: Veronica X's blurred picture stayed at the effect's first frame).
@@ -1927,9 +1927,9 @@
  void download(std::uint8_t *memory, std::uint32_t offset = 0, std::uint32_t bytes = kMemorySize);
 -bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial);
 +bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial, bool depth_probe);
- bool finish_download(std::uint32_t serial);
- // The depth round trip: trip_save copies graphics memory offset..offset+bytes (every sample) into one of
- // kTripSlots copies, trip_restore puts it back in place of the upload under way (false, and nothing done, unless that upload has had
+ // Late depth values (gs.cpp): late_copy takes up to four pages of graphics memory as they are at this point of the drawing order and does not
+ // wait; late_fetch waits for them and puts them into `memory` at their places. One copy at a time in each slot.
+ constexpr std::uint32_t kLatePages = 4, kLateSlots = 8;  // two reads a picture, four pictures
 --- a/runtime/src/vu_micro.cpp
 +++ b/runtime/src/vu_micro.cpp
 @@ -2268,8 +2268,6 @@

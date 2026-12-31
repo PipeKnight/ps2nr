@@ -320,7 +320,9 @@ private:
         prepare_unit_soft_spans(end);
 
         std::ostringstream head;
-        head << "#include \"units.hpp\"\n\nnamespace gen {\n\nusing namespace ps2;\n\n";
+        head << "#include \"units.hpp\"\n";
+        if (options_.late_depth.code && in_unit(options_.late_depth.code)) head << "#include \"ps2/late_depth.hpp\"\n";
+        head << "\nnamespace gen {\n\nusing namespace ps2;\n\n";
         head << "const std::uint16_t " << table_name(u) << "[" << (layout_.size() / 4) << "] = {";
         std::vector<std::uint16_t> dense(layout_.size() / 4, 0);
         for (const auto &[a, id] : ids_[u]) dense[(a - base_) >> 2] = id;
@@ -366,6 +368,11 @@ private:
                 // intact so mfc0 $9 (Count) matches interp.cpp, charging pending_ only if soft_ok fails.
                 block_start_ = UINT32_MAX;
                 emit_inline_guard(a, pending_);
+            }
+            if (options_.late_depth.code && a == options_.late_depth.code) {
+                if (!labelled) throw std::runtime_error("--late-depth: the address is not the start of a function");
+                line(options_.late_depth.step ? std::format("late_depth(0x{:08X}u, {}u, {}u);", options_.late_depth.data, options_.late_depth.bytes, options_.late_depth.step)
+                                              : std::format("late_depth(0x{:08X}u, {}u);", options_.late_depth.data, options_.late_depth.bytes));
             }
             if (options_.probes.count(a)) line(std::format("probe(c, {});", pc(a)));
             const Insn i = at(a);

@@ -28,9 +28,10 @@ void frame_tick() {}
 #include "ps2/crash.hpp"
 #include "ps2/ee_live_abi.hpp"
 #include "ps2/generated.hpp"
-#include "ps2/snapshot.hpp"
+#include "ps2/late_depth.hpp"
 #include "ps2/memory.hpp"
 #include "ps2/os.hpp"
+#include "ps2/snapshot.hpp"
 #include "ps2/system.hpp"
 
 #include <algorithm>
@@ -657,6 +658,7 @@ Built build_library(recomp::LiveRequest request, const std::string &what, bool b
     const std::string id = lb::hex(build_id(), 11) + (background ? "b" : "") + (request.focused ? "" : "w") + (quick ? "q" : "");
     request.prefix = "m_" + request.name + "_" + id + "_";
     request.stamp = g->stamp;
+    request.probes = late_probes();
     b.work = g->cache / ("work-" + id);
     const fs::path src = b.work / "src";
     std::error_code error;
@@ -2203,6 +2205,7 @@ void start(std::span<const std::uint8_t> program, const std::string &cache, cons
     h = lb::fnv(h, elf.data(), elf.size());
     const std::size_t layout = sizeof(Cpu);
     h = lb::fnv(h, &layout, sizeof layout);
+    if (const std::string late = late_probes_text(); !late.empty()) h = lb::fnv(h, late.data(), late.size() + 1);  // their addresses call probe()
     g->stamp = h;
 
     // What earlier runs left: load it now, and clear out what another version made.

@@ -2033,12 +2033,12 @@
          prepare_unit_soft_spans(end);
  
          std::ostringstream head;
--        head << "#include \"units.hpp\"\n\nnamespace gen {\n\nusing namespace ps2;\n\n";
-+        head << "#include \"units.hpp\"\n#include \"ps2/wide.hpp\"\n\nnamespace gen {\n\nusing namespace ps2;\n\n";
+-        head << "#include \"units.hpp\"\n";
++        head << "#include \"units.hpp\"\n#include \"ps2/wide.hpp\"\n";
+         if (options_.late_depth.code && in_unit(options_.late_depth.code)) head << "#include \"ps2/late_depth.hpp\"\n";
+         head << "\nnamespace gen {\n\nusing namespace ps2;\n\n";
          head << "const std::uint16_t " << table_name(u) << "[" << (layout_.size() / 4) << "] = {";
-         std::vector<std::uint16_t> dense(layout_.size() / 4, 0);
-         for (const auto &[a, id] : ids_[u]) dense[(a - base_) >> 2] = id;
-@@ -1290,6 +1290,53 @@
+@@ -1297,6 +1297,53 @@
  
      std::string bcv(const Insn &i) { return std::format("{}.w[{}]", vf(i.ft()), i.bc()); }
  
@@ -2092,7 +2092,7 @@
      void simple(const Insn &i, bool in_slot = false) {
          const std::uint32_t rs = i.rs(), rt = i.rt(), rd = i.rd(), sa = i.sa();
          const std::uint32_t fsf = (i.word >> 21) & 3u, ftf = (i.word >> 23) & 3u;
-@@ -1407,6 +1454,12 @@
+@@ -1414,6 +1461,12 @@
                  default: break;
                  }
              }
@@ -2105,7 +2105,7 @@
              break;
          }
          case Lq:
-@@ -1421,10 +1474,15 @@
+@@ -1428,10 +1481,15 @@
          case Lw: if (rt) line(std::format("set32(c.r[{}], ld32({}));", rt, address(i))); else line(std::format("(void)ld32({});", address(i))); break;
          case Lwu: if (rt) line(std::format("c.r[{}].d[0] = ld32({});", rt, address(i))); else line(std::format("(void)ld32({});", address(i))); break;
          case Ld: if (rt) line(std::format("c.r[{}].d[0] = ld64({});", rt, address(i))); else line(std::format("(void)ld64({});", address(i))); break;
@@ -2124,7 +2124,7 @@
  
 --- a/runtime/src/ee_live.cpp
 +++ b/runtime/src/ee_live.cpp
-@@ -59,7 +59,7 @@
+@@ -60,7 +60,7 @@
  
  // The headers the generated code includes, embedded in the runner (cmake/embed.cmake) so the library is compiled against exactly the
  // layouts this runner has, whatever sits next to it.
@@ -2133,7 +2133,7 @@
  
  namespace lb = ::ps2::live;
  namespace fs = std::filesystem;
-@@ -663,7 +663,7 @@
+@@ -665,7 +665,7 @@
      fs::create_directories(src, error);
      {
          std::lock_guard lock(g->prep_mutex);
@@ -2142,7 +2142,7 @@
              b.why = "cannot write into " + ps2::os::utf8(g->cache);
              return b;
          }
-@@ -2196,7 +2196,7 @@
+@@ -2198,7 +2198,7 @@
      // The stamp says which libraries this runner may load: the translator, the headers, the flags and the program they were made for.
      std::uint64_t h = 0xCBF29CE484222325ull;
      h = lb::fnv(h, kGeneratorVersion, std::strlen(kGeneratorVersion));

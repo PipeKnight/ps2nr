@@ -134,9 +134,12 @@ VU record in v11. Auto Modellista can read the older v11 records with an
 echo pair per core. Its v14 saves include both reverb filters and buffered
 ADPCM flags for continuous audio after F8.
 The [Enthusia](https://github.com/PipeKnight/enthusia-professional-racing/tree/6ca3947ef70260f8176d7ac9350ec1212b4b110f/patches)
-profile adapts the MIT `late-depth` change to the current translator,
-state stream and renderer switches. Only the marked 24-bit sun visibility
-read may be deferred. `PS2_LATE_DEPTH=0` keeps the synchronous read.
+and [Rumble Racing](https://github.com/PipeKnight/rumble-racing/tree/ddc28c29db9a3bc116f8d812a8e44a82cceef5ca/patches)
+projects are the source of the MIT `late-depth` changes, WRC (2001) of
+`late-sun` and Racing Battle: C1 Grand Prix of `late-count`. They are part of the
+engine now and wait for a game to name its addresses, as described in
+[late depth values](docs/late-depth.md). `PS2_LATE_DEPTH=0` keeps the
+synchronous read.
 R: Racing Evolution, Kaido Battle 2 and The Fast and the Furious also
 use the controller list. R: Racing Evolution keeps port swaps in game;
 the settings window explains where to change them.

@@ -72,6 +72,7 @@ void write_packed(std::uint32_t reg, const Reg128 &q);
 void write_packed_run(const std::uint8_t *data, std::uint32_t count, std::uint64_t regs, std::uint32_t nreg, std::uint32_t reg);
 void write_image(const std::uint8_t *data, std::uint32_t qwords);
 void read_image(std::uint8_t *data, std::uint32_t qwords);
+bool finish_late_depth(bool state = false);  // the emulation thread, before a state is saved or loaded: main memory gets late depth values now. False: none were on their way
 void render_read_image(std::uint8_t *data, std::uint32_t qwords);
 // The depth round trip (gs.cpp). A depth download the emulation thread does not wait for leaves its bytes
 // out of main memory, under a page guard, until something touches them; an upload of exactly those bytes reaches the GIF as a

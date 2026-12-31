@@ -417,7 +417,7 @@
  @compute @workgroup_size(64)
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -907,6 +907,39 @@
+@@ -956,6 +956,39 @@
  }
  
  // Draw trace, to find which draws make a part of the picture (docs/gow2-shadows.md, "The draw trace"):
@@ -457,7 +457,7 @@
  // PS2_TRACE_DRAWS=<frame>[,<count>] prints the GS draws of <count> frames (default 1) from <frame> on, to stderr. A frame
  // is the time from one vertical blank to the next, numbered like the --frames-dir pictures and --press (the numbers go on
  // after --load-state); the draws of frame N first show in the picture of frame N+1 or later. Primitives in a row that draw
-@@ -1235,6 +1268,7 @@
+@@ -1284,6 +1317,7 @@
              full_found(found, slot);
          }
          if (!trace::any() || trace::draw(s, needed)) {
@@ -465,7 +465,7 @@
              const Vertex *corners = s.queue;
              [[maybe_unused]] Vertex narrow[3];
              [[maybe_unused]] std::uint64_t scissor = 0;
-@@ -1264,6 +1298,7 @@
+@@ -1313,6 +1347,7 @@
                      ++g_setup_generation;
                  }
              }
@@ -823,7 +823,7 @@
  // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1305,6 +1305,8 @@
+@@ -1334,6 +1334,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest

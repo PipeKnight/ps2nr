@@ -19,7 +19,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1178,6 +1181,12 @@
+@@ -1207,6 +1210,12 @@
      endif()
      # when uploads have become too slow for the usual way, no game data and no card: ninja ps2uploadtest
      add_executable(ps2uploadtest EXCLUDE_FROM_ALL tests/slow_uploads.cpp)
@@ -1361,7 +1361,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -8748,6 +8855,7 @@
+@@ -8816,6 +8923,7 @@
          g_hitch_now = HitchWork{};
      }
      log.picture();
@@ -1369,7 +1369,7 @@
      return true;
  }
  
-@@ -8965,6 +9073,12 @@
+@@ -9033,6 +9141,12 @@
          push_display(src, 0, param);
          submit();
      };
@@ -1382,7 +1382,7 @@
      const bool overlap = newest && g_scale >= 3 && post::enabled();
      if (overlap) draw_picture();
      if (newest) {
-@@ -9064,6 +9178,8 @@
+@@ -9132,6 +9246,8 @@
  
  void suspend() {
      if (g_mode == Mode::off) return;
@@ -1401,7 +1401,7 @@
  #endif
  
  #include "ps2/hitch.hpp"
-@@ -18,6 +19,7 @@
+@@ -19,6 +20,7 @@
  #include "ps2/snapshot.hpp"
  #include "ps2/state.hpp"
  #include "ps2/system.hpp"
@@ -1409,7 +1409,7 @@
  #include "ps2/video.hpp"
  
  #include <algorithm>
-@@ -1234,7 +1236,8 @@
+@@ -1283,7 +1285,8 @@
              const FullPicture::Found found = g_full_picture.draw(s, g_setup_generation, slot);
              full_found(found, slot);
          }
@@ -1419,7 +1419,7 @@
              const Vertex *corners = s.queue;
              [[maybe_unused]] Vertex narrow[3];
              [[maybe_unused]] std::uint64_t scissor = 0;
-@@ -1318,7 +1321,7 @@
+@@ -1367,7 +1370,7 @@
      State &s = g_state;
      ++g_writes[reg & 127u];
      constexpr std::uint64_t kVertexRegs = (1ull << 0x01) | (1ull << 0x02) | (1ull << 0x03) | (1ull << 0x04) | (1ull << 0x05) | (1ull << 0x0A) | (1ull << 0x0C) | (1ull << 0x0D);
@@ -1428,7 +1428,7 @@
      if (gsseq() && !snapshot::speculating()) [[unlikely]] {
          static std::uint64_t n = 0, start = std::strtoull(gsseq(), nullptr, 10);
          if (++n >= start && n < start + 100000) std::fprintf(stderr, "[gs] w %02X %016llX\n", reg, static_cast<unsigned long long>(value));
-@@ -1652,6 +1655,267 @@
+@@ -1701,6 +1704,267 @@
      return triplets * 3u;
  }
  
@@ -1696,7 +1696,7 @@
  // `count` qwords of PACKED data in a row, the first for descriptor `reg` of `regs` (`nreg` of them): the same writes in the same order as
  // write_packed for each one, but one call for the run instead of one per qword. On the God of War ship (about 53,000 small triangles a
  // frame, nine qwords each) the calls, the trace check and the reloads around them took about 0.3 ms of the drawing thread a frame.
-@@ -1667,10 +1931,16 @@
+@@ -1716,10 +1980,16 @@
          return;
      }
      std::uint32_t k = 0;
@@ -1716,7 +1716,7 @@
      }
      for (; k < count; ++k) {
          Reg128 q;
-@@ -2602,7 +2872,7 @@
+@@ -2870,7 +3140,7 @@
  }
  
  std::atomic<std::uint32_t> g_presented{0};
@@ -1725,7 +1725,7 @@
  
  std::atomic<std::uint32_t> g_idle_done{0};
  
-@@ -2716,7 +2986,7 @@
+@@ -2987,7 +3257,7 @@
              DisplayRegs regs;
              std::memcpy(&regs, payload, sizeof regs);
              g_present_frame = h.arg0;
@@ -1734,7 +1734,7 @@
              presented = true;
              break;
          }
-@@ -2728,6 +2998,7 @@
+@@ -2999,6 +3269,7 @@
              queue::notify(g_idle_done);
              break;
          case queue::kDownload: {
@@ -1742,15 +1742,15 @@
              std::uintptr_t target;
              std::memcpy(&target, payload, sizeof target);
              exact_download();
-@@ -2737,6 +3008,7 @@
+@@ -3014,6 +3285,7 @@
+ #endif
              break;
-         }
          case queue::kDownloadTrip: {
 +            picture_skip::read_back();
  #ifdef PS2_GPU
              trip::Payload p;
              std::memcpy(&p, payload, sizeof p);
-@@ -2745,6 +3017,7 @@
+@@ -3022,6 +3294,7 @@
              break;
          }
          case queue::kDownloadAsync: {
@@ -1880,7 +1880,7 @@
  void image_begin(const State &s);
  void image_data(const std::uint8_t *data, std::size_t bytes);
  void local_copy(const State &s);
-@@ -89,6 +92,9 @@
+@@ -95,6 +98,9 @@
  // The game has looked up every colour of the field in a curve since cover_full(): the kept picture gets the same curve.
  void curve_full(int slot, const DisplaySource &field);
  void drop_full();
@@ -1892,7 +1892,7 @@
  bool scale_fits(std::uint32_t scale);  // has this device room for the memory of that scale?
 --- a/runtime/src/gs/gs.hpp
 +++ b/runtime/src/gs/gs.hpp
-@@ -68,6 +68,25 @@
+@@ -69,6 +69,25 @@
  // no rectangle was ever set (vif.cpp FQC). PS2_TRACE_DOWNLOADS=1 prints each download's size and what the game read of it.
  int download_left();
  void write_packed(std::uint32_t reg, const Reg128 &q);

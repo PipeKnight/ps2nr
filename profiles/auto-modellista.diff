@@ -11,7 +11,7 @@
      add_executable(ps2savetest EXCLUDE_FROM_ALL tests/save_files.cpp)
      target_include_directories(ps2savetest PRIVATE runtime/src)
      target_link_libraries(ps2savetest PRIVATE ps2runtime)
-@@ -1176,8 +1180,6 @@
+@@ -1205,8 +1209,6 @@
      if(WIN32)
          target_link_libraries(ps2vifdefertest PRIVATE synchronization)
      endif()
@@ -20,7 +20,7 @@
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1194,7 +1196,12 @@
+@@ -1223,7 +1225,12 @@
      # a unit that crashed the compiler is built with lower optimisation (scripts/build_units.sh); no list, no change
      include("${CMAKE_SOURCE_DIR}/cmake/lowopt.cmake")
      ps2_lowopt_apply(ps2game)
@@ -34,7 +34,7 @@
      target_link_libraries(ps2game PUBLIC ps2runtime)
      target_compile_options(ps2game PRIVATE -Wno-unused-label -Wno-unused-variable)
  
-@@ -1305,6 +1312,8 @@
+@@ -1334,6 +1341,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -43,7 +43,7 @@
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
          target_compile_definitions(ps2padtest PRIVATE TT_PAD_TEST)
          target_include_directories(ps2padtest PRIVATE runtime/src)
-@@ -1344,6 +1353,34 @@
+@@ -1373,6 +1382,34 @@
      endif()
  endif()
  
@@ -2336,7 +2336,7 @@
          std::fprintf(stderr, "[disc] read in layer 1: sector %u count %u (read %u)\n", sector, count, layer1_reads);
 --- a/runtime/src/ee_live.cpp
 +++ b/runtime/src/ee_live.cpp
-@@ -1466,8 +1466,11 @@
+@@ -1468,8 +1468,11 @@
  
  // The text of a marker file in the cache: which windows were translated as a whole, and whether by a quick build that is still to be
  // followed by one with the normal flags.
@@ -2350,7 +2350,7 @@
  }
  
  // The marker of a quick library whose upgrade is still to come, next to the library in the cache: what the upgrade is made from, so that a
-@@ -1661,7 +1664,7 @@
+@@ -1663,7 +1666,7 @@
          if (!job->focused) {
              g->whole.insert(job->name);
              g->fast.erase(job->name);
@@ -2359,7 +2359,7 @@
              refresh_views(job->name);
          }
          say("switched in the library of window 0x%08X (image %s, %u KiB) made with the normal flags: %.1f s after the quick one (translate %.1f, compile %.1f, link %.1f), %zu instructions, %zu files", job->base, job->name.c_str(), size / 1024,
-@@ -1679,7 +1682,7 @@
+@@ -1681,7 +1684,7 @@
          if (!job->focused) {
              g->whole.insert(job->name);
              if (job->quick) g->fast.insert(job->name);
@@ -2368,7 +2368,7 @@
          }
          // A successful handoff resets the retry budget. A later overlay at the same
          // address still deserves a build, even after many successful replacements.
-@@ -1724,7 +1727,7 @@
+@@ -1726,7 +1729,7 @@
      }
      g->whole.insert(job->name);
      if (job->quick) g->fast.insert(job->name);
@@ -2377,7 +2377,7 @@
      remember(job->name, job->base, job->image, {}, false);
      say("switched in the background translation of window 0x%08X (image %s, %u KiB%s): settled at frame %llu, ready %.1f s later (translate %.1f, compile %.1f, link %.1f), %zu entry points%s%s, %zu instructions, %zu files",
          job->base, job->name.c_str(), size / 1024, job->quick ? ", quick" : "", static_cast<unsigned long long>(job->frame), lb::seconds_since(job->queued), job->timing.generate, job->timing.compile, job->timing.link, job->entry_points,
-@@ -2210,15 +2213,14 @@
+@@ -2213,15 +2216,14 @@
      std::error_code error;
      if (fs::is_directory(g->cache, error)) {
          const std::string mine = lb::hex(g->stamp >> 32, 8);
@@ -2397,7 +2397,7 @@
                  } else {
                      fs::remove(e.path(), error);
                  }
-@@ -2241,9 +2243,24 @@
+@@ -2244,9 +2246,24 @@
              const std::string stem = ps2::os::utf8(p.stem());
              const int rank = stem.find('q', 9) == std::string::npos ? 1 : 0;
              const bool whole = stem.find('w', 9) != std::string::npos;
@@ -2423,7 +2423,7 @@
          // A loaded image whose quick library is gone has nothing to upgrade.
          std::erase_if(g->pending, [&](const State::PendingUpgrade &p) {
              if (p.name.empty()) return false;
-@@ -2686,7 +2703,7 @@
+@@ -2689,7 +2706,7 @@
      if (!request.focused) {
          g->whole.insert(name);
          if (quick) g->fast.insert(name);
@@ -3133,7 +3133,7 @@
      return good;
  }
  
-@@ -8042,14 +7974,10 @@
+@@ -8110,14 +8042,10 @@
      if (from == to && vram.size() == words * to) {
          wgpuQueueWriteBuffer(g_queue, g_vram, 0, vram.data(), vram.size() * 4);
      } else {
@@ -3152,7 +3152,7 @@
      }
      if (clut.size() >= kClutEntries) wgpuQueueWriteBuffer(g_queue, g_clut, static_cast<std::uint64_t>(g_clut_slot) * kClutEntries * 4, clut.data(), kClutEntries * 4);
      if (g_live) hw::pal_state(from == to && to == 1 && vram.size() == words ? vram.data() : nullptr, vram.size());
-@@ -8299,14 +8227,14 @@
+@@ -8367,14 +8295,14 @@
          std::fprintf(stderr, "[gpu] blit check against %s (%zu bytes)%s\n", path.c_str(), ref_text.size(), g_blit_ref ? "" : ": not made");
      }
      wgpuPipelineLayoutRelease(pipeline_layout);
@@ -3169,7 +3169,7 @@
      WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
      bd.layout = g_blit_layout;
      bd.entryCount = 2;
-@@ -8513,14 +8441,16 @@
+@@ -8581,14 +8509,16 @@
  unsigned long long batches() { return g_batch_count; }
  
  std::uint32_t scale() { return g_installed_scale.load(); }
@@ -3187,7 +3187,7 @@
      if (new_scale == g_scale || g_mode == Mode::off || !g_device) {
          ps2::set_video_scale(g_scale);
          return;
-@@ -8541,7 +8471,6 @@
+@@ -8609,7 +8539,6 @@
      // the depth round trip's copies stay: each knows its scale, so a read still gives the game its bytes and a put-back at the new scale is refused
  
      if (!prepare_scale(new_scale, false)) {
@@ -3195,7 +3195,7 @@
          ps2::set_video_scale(g_scale);
          return;
      }
-@@ -8554,9 +8483,10 @@
+@@ -8622,9 +8551,10 @@
          const std::uint32_t param = display_params(g_last_src, current);
          push_display(g_last_src, current, param);
          const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3208,7 +3208,7 @@
          wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
          ++g_field;
          g_have_previous = true;
-@@ -8568,7 +8498,7 @@
+@@ -8636,7 +8566,7 @@
  }
  
  void apply_pending_scale() {
@@ -3217,7 +3217,7 @@
      if (wanted == g_scale) return;
      // the calling thread (the window's) waits for it either way; with while_busy it takes the window's messages meanwhile (system.hpp)
      if (g_options.while_busy) g_options.while_busy([wanted] { set_scale(wanted); });
-@@ -8600,7 +8530,7 @@
+@@ -8668,7 +8598,7 @@
      const DisplayOverlay &o = src.overlay;
      const std::uint32_t words[30] = {src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby,
                                       static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height, g_surface_width, g_surface_height,
@@ -3226,7 +3226,7 @@
                                       static_cast<std::uint32_t>(ps2::deinterlace_mode())};
      std::memcpy(key, words, sizeof words);
  }
-@@ -8658,10 +8588,11 @@
+@@ -8726,10 +8656,11 @@
      const std::uint32_t param = display_params(src, current, full, full >= 0 && g_blend_fields ? previous : 0u);
      push_display(src, current, param);
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3240,7 +3240,7 @@
      std::memcpy(post::g_blit, blit, sizeof blit);  // written by the next submit (its job with the submit thread), before the frame's other writes
      post::g_blit_pending = true;
      ++g_field;
-@@ -8705,7 +8636,7 @@
+@@ -8773,7 +8704,7 @@
          ps2::hitch::enter_present_stage("presenting the picture (wgpuSurfacePresent)");
          {
              wt::Scope s(wt::kPresent);
@@ -3249,7 +3249,7 @@
          }
  #endif
          ps2::hitch::enter_present_stage(nullptr);
-@@ -8868,9 +8799,10 @@
+@@ -8936,9 +8867,10 @@
      // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
      // window's size, the picture look and the Deinterlace choice of now
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -3262,7 +3262,7 @@
      wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
      WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
      wgpuSurfaceGetCurrentTexture(g_surface, &st);
-@@ -8882,7 +8814,7 @@
+@@ -8950,7 +8882,7 @@
      WGPUTextureView target = wgpuTextureCreateView(st.texture, nullptr);
      submit(target);
  #ifndef __EMSCRIPTEN__
@@ -3271,7 +3271,7 @@
  #endif
      wgpuTextureViewRelease(target);
      wgpuTextureRelease(st.texture);
-@@ -9109,13 +9041,12 @@
+@@ -9183,13 +9115,12 @@
  
  bool resume(std::uint32_t wanted_scale) {
      if (!g_suspended) return false;
@@ -3297,7 +3297,7 @@
  
  #include "backend.hpp"
  #include "gif.hpp"
-@@ -48,6 +48,76 @@
+@@ -49,6 +49,76 @@
  State g_state;
  std::uint32_t g_setup_generation = 0;
  
@@ -3374,7 +3374,7 @@
  void serve_state(const void *payload);
  
  namespace {
-@@ -822,7 +892,7 @@
+@@ -869,7 +939,7 @@
      // Run-ahead rewinds the CPU painter's own VRAM. A card's commands and private memory cannot be rolled back with it.
      if (g_options.run_ahead) return;
      const std::string chosen = os::env("PS2_GS");
@@ -3383,7 +3383,7 @@
      if (g_offered && chosen == g_offered->name) {
          g_backend.store(g_offered);  // opened on the drawing thread, with the window if there is one (attach_window) or at its first use
          return;
-@@ -965,6 +1035,7 @@
+@@ -1014,6 +1084,7 @@
  }
  
  void frame_start(std::uint64_t frame) {
@@ -3391,7 +3391,7 @@
      if (spec() && !snapshot::speculating()) flush();
      g_frame = frame;
      g_number = 0;
-@@ -1235,35 +1306,116 @@
+@@ -1284,35 +1355,116 @@
              full_found(found, slot);
          }
          if (!trace::any() || trace::draw(s, needed)) {
@@ -3532,7 +3532,7 @@
          }
          ++g_primitives;
      }
-@@ -1550,7 +1702,9 @@
+@@ -1599,7 +1751,9 @@
      // Accumulate up to 64 vertices into a sliding stack buffer with a draw bitmask and submit the entire chunk
      // in one gpu::draw_strip() call instead of shifting 80 bytes of s.queue[0..1] and crossing into gpu::draw()
      // on every single vertex.
@@ -3543,7 +3543,7 @@
          static_assert(offsetof(Vertex, g) == offsetof(Vertex, r) + 1 && offsetof(Vertex, b) == offsetof(Vertex, r) + 2 &&
                        offsetof(Vertex, a) == offsetof(Vertex, r) + 3);
          constexpr std::uint32_t kChunk = 64u;
-@@ -3126,8 +3280,8 @@
+@@ -3404,8 +3558,8 @@
              return false;
          }
          const std::uint32_t asked = video_scale();
@@ -3554,7 +3554,7 @@
  #ifdef PS2_GPU
          bool ready = false;
          while_busy([&] { ready = gpu::suspended() ? gpu::resume(scale) : gpu::init(gpu::Mode::primary, scale); });
-@@ -3136,7 +3290,6 @@
+@@ -3414,7 +3568,6 @@
              why = "the classic renderer could not start";
              return false;
          }

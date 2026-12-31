@@ -10,7 +10,7 @@
      add_executable(ps2displaylinestest EXCLUDE_FROM_ALL tests/display_lines.cpp)
      target_include_directories(ps2displaylinestest PRIVATE runtime/src)
      target_link_libraries(ps2displaylinestest PRIVATE ps2runtime)
-@@ -1305,6 +1308,8 @@
+@@ -1334,6 +1337,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -748,7 +748,7 @@
  // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
  // back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
-@@ -8898,6 +8900,7 @@
+@@ -8966,6 +8968,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t size = 0, order = 0;
      std::uint32_t width = 0, height = 0;
@@ -756,7 +756,7 @@
      bool busy = false, ready = false, full = false;
  #ifdef _WIN32
      WGPUSubmissionIndex submitted = 0;
-@@ -8906,7 +8909,8 @@
+@@ -8974,7 +8977,8 @@
  Copy g_copies[3];
  std::uint64_t g_copy_order = 0;
  
@@ -766,7 +766,7 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
-@@ -8976,6 +8980,7 @@
+@@ -9044,6 +9048,7 @@
              width = newest->width;
              height = newest->height;
              if (full) *full = newest->full;
@@ -774,7 +774,7 @@
          }
          // Device polling on the submit thread can complete another mapping.
          // Join it before inspecting the ring. This does not wait for GPU idle.
-@@ -9018,6 +9023,7 @@
+@@ -9086,6 +9091,7 @@
          slot->width = src.width * g_scale;
          slot->height = src.height * g_scale;
          slot->full = whole >= 0;
@@ -784,7 +784,7 @@
          cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void *copy, void *) {
 --- a/runtime/src/gs/gpu/gpu.hpp
 +++ b/runtime/src/gs/gpu/gpu.hpp
-@@ -68,7 +68,7 @@
+@@ -74,7 +74,7 @@
  void read_state(std::vector<std::uint32_t> &vram, std::uint32_t &scale, std::vector<std::uint32_t> &clut);
  void write_state(const std::vector<std::uint32_t> &vram, std::uint32_t scale, const std::vector<std::uint32_t> &clut);
  bool display(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height);
@@ -803,7 +803,7 @@
  
  #include "backend.hpp"
  #include "gif.hpp"
-@@ -2463,7 +2464,19 @@
+@@ -2731,7 +2732,19 @@
  #endif
  }
  
@@ -824,7 +824,7 @@
  
  bool present() { return present(display_regs()); }
  
-@@ -2565,6 +2578,8 @@
+@@ -2833,6 +2846,8 @@
  
  bool copy_frame(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
      if (backend_on()) return display(r, rgba, width, height);  // its fields are put together already
@@ -833,7 +833,7 @@
      static std::vector<std::uint32_t> previous;
      bool got = false, full = false;
  #ifdef PS2_GPU
-@@ -2578,7 +2593,8 @@
+@@ -2846,7 +2861,8 @@
          const gpu::DisplaySource src{(static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu, static_cast<std::uint32_t>(fb >> 15) & 0x1Fu,
                                       static_cast<std::uint32_t>(fb >> 32) & 0x7FFu, static_cast<std::uint32_t>(fb >> 43) & 0x7FFu, w, h, (r.smode2 & 3u) == 3u, display_overlay(r.pmode, r.smode2, r.dispfb[0], r.display[0], r.display[1])};
          full_shown(r);
@@ -843,7 +843,7 @@
      } else
  #endif
          g_full_mark = true, got = display(r, rgba, width, height), full = g_full_shown_here, g_full_mark = false;
-@@ -2587,12 +2603,21 @@
+@@ -2855,12 +2871,21 @@
          mix_drawn_over(rgba, previous, previous.size() == rgba.size());
          return true;
      }
@@ -869,7 +869,7 @@
          if (blend) rgba[i] = (c & previous[i]) + (((c ^ previous[i]) & 0xFEFEFEFEu) >> 1);
 --- a/runtime/src/gs/gs.hpp
 +++ b/runtime/src/gs/gs.hpp
-@@ -118,6 +118,7 @@
+@@ -120,6 +120,7 @@
  
  struct DisplayRegs {
      std::uint64_t pmode, smode2, dispfb[2], display[2];

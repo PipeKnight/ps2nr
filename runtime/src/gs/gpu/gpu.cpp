@@ -7901,6 +7901,74 @@ void finish_downloads() {
     }
 }
 
+struct LateCopy {
+    WGPUBuffer buffer = nullptr;
+    std::uint32_t pages[kLatePages] = {}, count = 0;
+    std::atomic<bool> ready{false}, failed{false};
+    WGPUSubmissionIndex submitted = 0;
+} g_late_copy[kLateSlots];
+
+void late_copy(std::uint32_t slot, const std::uint32_t *pages, std::uint32_t count) {
+    LateCopy &l = g_late_copy[slot];
+    if (l.count) late_fetch(slot, nullptr);  // nobody took the copy before
+    if (!l.buffer) l.buffer = make_buffer(kLatePages * 8192, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
+    flush_all();
+    for (std::uint32_t i = 0; i < count; ++i) {
+        l.pages[i] = pages[i];
+        if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(pages[i], static_cast<std::uint64_t>(pages[i]) + 8192);
+        if (g_scale != 1) dispatch_linear(kResolve, 8192 / 4, push_params({pages[i] / 4}));
+    }
+    submit();
+    post::drain();  // the copy and the request to map come after it
+    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
+    for (std::uint32_t i = 0; i < count; ++i) wgpuCommandEncoderCopyBufferToBuffer(enc, g_scale == 1 ? g_vram : g_scratch, pages[i], l.buffer, i * 8192u, 8192);
+    WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
+#ifdef __EMSCRIPTEN__
+    wgpuQueueSubmit(g_queue, 1, &cmd);
+#else
+    l.submitted = wgpuQueueSubmitForIndex(g_queue, 1, &cmd);
+#endif
+    wgpuCommandBufferRelease(cmd);
+    wgpuCommandEncoderRelease(enc);
+    l.count = count;
+    l.ready = l.failed = false;
+    WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+    cb.mode = WGPUCallbackMode_AllowProcessEvents;
+    cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void *copy, void *) { (status == WGPUMapAsyncStatus_Success ? static_cast<LateCopy *>(copy)->ready : static_cast<LateCopy *>(copy)->failed) = true; };
+    cb.userdata1 = &l;
+    wgpuBufferMapAsync(l.buffer, WGPUMapMode_Read, 0, kLatePages * 8192, cb);
+}
+
+bool late_ready(std::uint32_t slot) {
+    const LateCopy &l = g_late_copy[slot];
+    if (l.ready || l.failed) return true;
+#ifdef __EMSCRIPTEN__
+    wgpuInstanceProcessEvents(g_instance);
+#else
+    wgpuDevicePoll(g_device, false, nullptr);
+#endif
+    return l.ready || l.failed;
+}
+
+bool late_fetch(std::uint32_t slot, std::uint8_t *memory) {
+    LateCopy &l = g_late_copy[slot];
+    if (!l.count) return false;
+    if (!l.ready && !l.failed) {
+        CountWait count;
+        wt::Scope s(wt::kWait);
+#ifndef __EMSCRIPTEN__
+        wgpuDevicePoll(g_device, true, &l.submitted);  // for this copy, not for what was sent after it
+#endif
+        while (!l.ready && !l.failed) pump();
+    }
+    const auto *mapped = l.ready ? static_cast<const std::uint8_t *>(wgpuBufferGetConstMappedRange(l.buffer, 0, kLatePages * 8192)) : nullptr;
+    if (mapped && memory)
+        for (std::uint32_t i = 0; i < l.count; ++i) std::memcpy(memory + l.pages[i], mapped + i * 8192u, 8192);
+    if (l.ready) wgpuBufferUnmap(l.buffer);
+    l.count = 0;
+    return mapped != nullptr;
+}
+
 void download(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes) {
     flush_all();
     if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
@@ -9073,6 +9141,12 @@ void suspend() {
     for (PendingDownload &p : g_pending) {
         release(p.buffer, wgpuBufferRelease);
         p = PendingDownload{};
+    }
+    for (std::uint32_t slot = 0; slot < kLateSlots; ++slot) {
+        LateCopy &l = g_late_copy[slot];
+        if (l.count) late_fetch(slot, nullptr);
+        release(l.buffer, wgpuBufferRelease);
+        l.buffer = nullptr;
     }
     for (TripCopy &t : g_trip) {
         release(t.buffer, wgpuBufferRelease);

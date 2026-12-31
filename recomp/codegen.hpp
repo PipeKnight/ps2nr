@@ -27,6 +27,12 @@ struct CodegenOptions {
     std::uint32_t unit_bits = 14;
     std::set<std::uint32_t> probes;
     std::map<std::uint32_t, Toggle> toggles;
+    // --late-depth CODE,DATA,BYTES: the function at CODE is the only one that looks at the depth values the game reads back into DATA.
+    // It starts with a call of late_depth() (ps2/late_depth.hpp). CODE 0: none. With a fourth number, STEP, the game has two such places, the second one
+    // STEP bytes after the first (two views of a split screen, for example).
+    struct LateDepth {
+        std::uint32_t code{}, data{}, bytes{}, step{};
+    } late_depth;
     // Not 0: the translation becomes a loadable library of the runner (runtime/src/ee_live.cpp) and table.cpp exports its
     // ps2_ee_live_stamp() and ps2_ee_live_init() instead of register_generated_code().
     std::uint64_t live_stamp = 0;

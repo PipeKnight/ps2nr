@@ -141,7 +141,7 @@ std::map<std::uint32_t, Toggle> read_toggles(const std::string &path) {
 }
 
 int usage() {
-    std::fprintf(stderr, "usage: eerecomp <elf> [--entries file] [--modules dir] [--overlays dir] [--programs dir] [--probes file] [--toggles file] [--out dir] [--stats]\n");
+    std::fprintf(stderr, "usage: eerecomp <elf> [--entries file] [--modules dir] [--overlays dir] [--programs dir] [--probes file] [--toggles file] [--late-depth code,data,bytes[,step]] [--out dir] [--stats]\n");
     std::fprintf(stderr, "       eerecomp --live-image <captured.bin> --base <hex> --stamp <hex> --out <dir> [--entry <hex>]... [--expect-name <base_crc>] [--dense-checks]\n");
     return 2;
 }
@@ -219,6 +219,7 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
+    CodegenOptions::LateDepth late_depth;
     std::string elf_path = argv[1], entries_path, out, probes_path, toggles_path, modules_dir, overlays_dir, programs_dir;
     bool stats = false;
     for (int i = 2; i < argc; ++i) {
@@ -228,6 +229,18 @@ int main(int argc, char **argv) {
         else if (arg == "--out" && i + 1 < argc) out = argv[++i];
         else if (arg == "--probes" && i + 1 < argc) probes_path = argv[++i];
         else if (arg == "--toggles" && i + 1 < argc) toggles_path = argv[++i];
+        else if (arg == "--late-depth" && i + 1 < argc) {  // three or four hexadecimal numbers
+            char more = 0;
+            int end = 0;
+            const char *text = argv[++i];
+            const bool read = std::sscanf(text, "%x,%x,%x%n", &late_depth.code, &late_depth.data, &late_depth.bytes, &end) == 3 &&
+                              (!text[end] || (std::sscanf(text + end, ",%x%c", &late_depth.step, &more) == 1 && late_depth.step >= late_depth.bytes && late_depth.step % 16 == 0));
+            if (!read || !late_depth.code || late_depth.code % 4 ||
+                late_depth.data % 16 || !late_depth.bytes || late_depth.bytes % 16 || late_depth.bytes > 0x200) {
+                std::fprintf(stderr, "--late-depth wants code,data,bytes[,step]\n");
+                return 2;
+            }
+        }
         else if (arg == "--modules" && i + 1 < argc) modules_dir = argv[++i];
         else if (arg == "--overlays" && i + 1 < argc) overlays_dir = argv[++i];
         else if (arg == "--programs" && i + 1 < argc) programs_dir = argv[++i];
@@ -394,6 +407,7 @@ int main(int argc, char **argv) {
         if (!out.empty()) {
             CodegenOptions options;
             options.output = out;
+            options.late_depth = late_depth;
             if (!probes_path.empty())
                 for (std::uint32_t a : read_entries(probes_path).main) options.probes.insert(a);
             if (!toggles_path.empty()) options.toggles = read_toggles(toggles_path);

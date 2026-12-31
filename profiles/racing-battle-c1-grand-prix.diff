@@ -587,7 +587,7 @@
  #endif
  
  #include "ps2/hitch.hpp"
-@@ -1318,7 +1319,7 @@
+@@ -1367,7 +1368,7 @@
      State &s = g_state;
      ++g_writes[reg & 127u];
      constexpr std::uint64_t kVertexRegs = (1ull << 0x01) | (1ull << 0x02) | (1ull << 0x03) | (1ull << 0x04) | (1ull << 0x05) | (1ull << 0x0A) | (1ull << 0x0C) | (1ull << 0x0D);
@@ -596,7 +596,7 @@
      if (gsseq() && !snapshot::speculating()) [[unlikely]] {
          static std::uint64_t n = 0, start = std::strtoull(gsseq(), nullptr, 10);
          if (++n >= start && n < start + 100000) std::fprintf(stderr, "[gs] w %02X %016llX\n", reg, static_cast<unsigned long long>(value));
-@@ -1652,6 +1653,267 @@
+@@ -1701,6 +1702,267 @@
      return triplets * 3u;
  }
  
@@ -864,7 +864,7 @@
  // `count` qwords of PACKED data in a row, the first for descriptor `reg` of `regs` (`nreg` of them): the same writes in the same order as
  // write_packed for each one, but one call for the run instead of one per qword. On the God of War ship (about 53,000 small triangles a
  // frame, nine qwords each) the calls, the trace check and the reloads around them took about 0.3 ms of the drawing thread a frame.
-@@ -1667,10 +1929,16 @@
+@@ -1716,10 +1978,16 @@
          return;
      }
      std::uint32_t k = 0;
@@ -1014,7 +1014,7 @@
  void local_copy(const State &s);
 --- a/runtime/src/gs/gs.hpp
 +++ b/runtime/src/gs/gs.hpp
-@@ -68,6 +68,25 @@
+@@ -69,6 +69,25 @@
  // no rectangle was ever set (vif.cpp FQC). PS2_TRACE_DOWNLOADS=1 prints each download's size and what the game read of it.
  int download_left();
  void write_packed(std::uint32_t reg, const Reg128 &q);

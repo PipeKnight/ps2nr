@@ -282,6 +282,18 @@ card  @seconds=900 PS2_SCALE=2 PS2_TEST_SCALE_FAIL=live:shader ps2scaletransitio
 card  ps2texnamestest
 card  ps2blitlookstest {root}/runtime/src/gs/gpu/blit.wgsl
 card  @seconds=900 tests/depth_trip.py --runtime {runtime}
+card  @seconds=900 PS2_LATE_DEPTH=test ps2latedepthtest
+card  @seconds=900 PS2_LATE_DEPTH=test PS2_SCALE=4 ps2latedepthtest
+card  @seconds=900 PS2_LATE_DEPTH=test ps2latedepthviewstest
+card  @seconds=900 PS2_LATE_DEPTH=test PS2_SCALE=4 ps2latedepthviewstest
+card  @seconds=900 PS2_LATE_DEPTH=test ps2latesuntest wrc1
+card  @seconds=900 PS2_LATE_DEPTH=test PS2_SCALE=4 ps2latesuntest wrc1
+card  @seconds=900 PS2_LATE_DEPTH=test ps2latesuntest wrc2
+card  @seconds=900 PS2_LATE_DEPTH=test PS2_SCALE=4 ps2latesuntest wrc2
+card  @seconds=900 PS2_LATE_DEPTH=test ps2latecounttest
+card  @seconds=900 PS2_LATE_DEPTH=test PS2_SCALE=4 ps2latecounttest
+card  @seconds=900 PS2_LATE_DEPTH=0 ps2latedepthviewstest
+card  @seconds=900 PS2_LATE_DEPTH_AGE=1 ps2latedepthviewstest
 card  @seconds=900 tests/scale_cover.py --runtime {runtime}
 card  tests/texture_share.py --runtime {runtime}
 card  tests/clut_loads.py --runtime {runtime}

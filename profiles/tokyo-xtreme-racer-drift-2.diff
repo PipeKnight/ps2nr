@@ -270,7 +270,7 @@
          set(has_strips, "STRIPS", strips && !g_split ? 1.0 : 0.0);  // (the plain programs get false and TILE rows)
          set(has_split, "SPLIT", strips && g_split ? 1.0 : 0.0);       // the strip programs of split tiles (PS2_GPU_STRIPS=2)
          set(has_strips, "ROWS", strips ? 2.0 : static_cast<double>(tile));
-@@ -8143,6 +8167,44 @@
+@@ -8211,6 +8235,44 @@
      }
  }
  
@@ -315,7 +315,7 @@
  bool attach_surface(const SurfaceTarget &target) {
      if (g_mode != Mode::primary || !g_device) return false;
      post::drain();
-@@ -8314,6 +8376,7 @@
+@@ -8382,6 +8444,7 @@
      g_blit_group = wgpuDeviceCreateBindGroup(g_device, &bd);
  #ifdef _WIN32
      if (g_blit && g_blit_group) prime_startup_uploads();
@@ -529,7 +529,7 @@
  @compute @workgroup_size(64)
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -1108,6 +1108,65 @@
+@@ -1157,6 +1157,65 @@
      return !every || (ps2::frame_count() + 3) % every < 5;
  }
  
@@ -595,7 +595,7 @@
  // PS2_FULL_PICTURE (full_picture.hpp). Only the thread that draws uses it.
  static FullPicture g_full_picture;
  static std::vector<std::uint32_t> g_full_pixels[FullPicture::kSlots], g_full_field[FullPicture::kSlots];  // the same store when the software renderer makes the pictures
-@@ -1228,7 +1287,7 @@
+@@ -1277,7 +1336,7 @@
      const std::uint32_t prim = static_cast<std::uint32_t>(s.prim) & 7u;
      const int needed = prim == 0 ? 1 : (prim == 1 || prim == 2 || prim == 6) ? 2 : prim == 7 ? 1 : 3;
      if (s.count < needed) return;
@@ -964,7 +964,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1305,6 +1308,8 @@
+@@ -1334,6 +1337,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest

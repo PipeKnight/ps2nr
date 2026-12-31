@@ -663,7 +663,7 @@
  // line it is about is ignored, the rest still counts.
 --- a/runtime/src/dispatch.cpp
 +++ b/runtime/src/dispatch.cpp
-@@ -5,6 +5,7 @@
+@@ -6,6 +6,7 @@
  #include "ps2/generated.hpp"
  #include "ps2/snapshot.hpp"
  #include "ps2/os.hpp"
@@ -671,7 +671,7 @@
  #include "ps2/system.hpp"
  #include "dispatch_cache.hpp"
  
-@@ -584,12 +585,17 @@
+@@ -585,12 +586,17 @@
      std::uint32_t lo = 0, hi = 0;
  };
  InterpRange g_forced;
@@ -689,7 +689,7 @@
      InterpRange r;
      if (const char *s = std::getenv("PS2_INTERP_RANGE"); s && *s) {
          if (std::string(s) == "all") r = {true, 0, 0xFFFFFFFFu};
-@@ -602,8 +608,11 @@
+@@ -603,8 +609,11 @@
  #endif
  }
  
@@ -703,7 +703,7 @@
  
  bool async_for_misses() {
  #ifdef __EMSCRIPTEN__
-@@ -687,7 +696,7 @@
+@@ -688,7 +697,7 @@
      const std::uint32_t pc = c.pc;
      if (pc & kUnwind) return;
      if (pc == kHandlerReturn || pc == kIdle) return;
@@ -712,7 +712,7 @@
      const UnitInfo *u = unit_for(pc);
      const std::uint16_t id = u ? u->entries[(pc - u->base) >> 2] : 0;
      if (!id) {
-@@ -711,7 +720,13 @@
+@@ -712,7 +721,13 @@
  #endif
              // Only platforms without a first tier retain synchronous compilation.
              if constexpr (ee::tier1::supported) break;

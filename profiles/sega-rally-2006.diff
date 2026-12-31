@@ -19,7 +19,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1305,6 +1308,8 @@
+@@ -1334,6 +1337,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -188,12 +188,12 @@
          prepare_unit_soft_spans(end);
  
          std::ostringstream head;
--        head << "#include \"units.hpp\"\n\nnamespace gen {\n\nusing namespace ps2;\n\n";
-+        head << "#include \"units.hpp\"\n#include \"ps2/wide.hpp\"\n\nnamespace gen {\n\nusing namespace ps2;\n\n";
+-        head << "#include \"units.hpp\"\n";
++        head << "#include \"units.hpp\"\n#include \"ps2/wide.hpp\"\n";
+         if (options_.late_depth.code && in_unit(options_.late_depth.code)) head << "#include \"ps2/late_depth.hpp\"\n";
+         head << "\nnamespace gen {\n\nusing namespace ps2;\n\n";
          head << "const std::uint16_t " << table_name(u) << "[" << (layout_.size() / 4) << "] = {";
-         std::vector<std::uint16_t> dense(layout_.size() / 4, 0);
-         for (const auto &[a, id] : ids_[u]) dense[(a - base_) >> 2] = id;
-@@ -1290,6 +1290,17 @@
+@@ -1297,6 +1297,17 @@
  
      std::string bcv(const Insn &i) { return std::format("{}.w[{}]", vf(i.ft()), i.bc()); }
  
@@ -211,7 +211,7 @@
      void simple(const Insn &i, bool in_slot = false) {
          const std::uint32_t rs = i.rs(), rt = i.rt(), rd = i.rd(), sa = i.sa();
          const std::uint32_t fsf = (i.word >> 21) & 3u, ftf = (i.word >> 23) & 3u;
-@@ -1403,7 +1414,7 @@
+@@ -1410,7 +1421,7 @@
                  case Sh: line(std::format("st16({}, static_cast<std::uint16_t>({}));", address(i), w(rt))); break;
                  case Sw: line(std::format("st32({}, {});", address(i), w(rt))); break;
                  case Sd: line(std::format("st64({}, {});", address(i), d(rt))); break;
@@ -220,7 +220,7 @@
                  default: break;
                  }
              }
-@@ -1421,7 +1432,11 @@
+@@ -1428,7 +1439,11 @@
          case Lw: if (rt) line(std::format("set32(c.r[{}], ld32({}));", rt, address(i))); else line(std::format("(void)ld32({});", address(i))); break;
          case Lwu: if (rt) line(std::format("c.r[{}].d[0] = ld32({});", rt, address(i))); else line(std::format("(void)ld32({});", address(i))); break;
          case Ld: if (rt) line(std::format("c.r[{}].d[0] = ld64({});", rt, address(i))); else line(std::format("(void)ld64({});", address(i))); break;
@@ -235,7 +235,7 @@
              else line(std::format("{{ Reg128 scratch; ld128({} & ~15u, scratch); }}", address(i)));
 --- a/runtime/src/ee_live.cpp
 +++ b/runtime/src/ee_live.cpp
-@@ -59,7 +59,7 @@
+@@ -60,7 +60,7 @@
  
  // The headers the generated code includes, embedded in the runner (cmake/embed.cmake) so the library is compiled against exactly the
  // layouts this runner has, whatever sits next to it.
@@ -244,7 +244,7 @@
  
  namespace lb = ::ps2::live;
  namespace fs = std::filesystem;
-@@ -663,7 +663,7 @@
+@@ -665,7 +665,7 @@
      fs::create_directories(src, error);
      {
          std::lock_guard lock(g->prep_mutex);
@@ -253,7 +253,7 @@
              b.why = "cannot write into " + ps2::os::utf8(g->cache);
              return b;
          }
-@@ -2196,7 +2196,7 @@
+@@ -2198,7 +2198,7 @@
      // The stamp says which libraries this runner may load: the translator, the headers, the flags and the program they were made for.
      std::uint64_t h = 0xCBF29CE484222325ull;
      h = lb::fnv(h, kGeneratorVersion, std::strlen(kGeneratorVersion));
@@ -771,7 +771,7 @@
  @compute @workgroup_size(64)
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -287,6 +287,8 @@
+@@ -288,6 +288,8 @@
  // where the GIF scan does not see it (REGLIST, PATH1 on the vector thread) then keeps the FIFO reading as full (download_left).
  struct ShadowDownload {
      bool active = false;
@@ -780,7 +780,7 @@
      std::uint32_t w = 0, h = 0, psm = 0;
      std::uint64_t qwords = 0;  // the rectangle's size, a last part-filled quadword counted
      std::uint32_t reads = 0;   // read_image calls since (PS2_TRACE_DOWNLOADS)
-@@ -360,7 +362,10 @@
+@@ -402,7 +404,10 @@
      // A download started ahead lands before the game's next read of the cache (read_image); when none can be started (every slot waits) the
      // rectangle is read now: ignoring that left the emulation's copy of it as it was, and the cached answer with it (issue #135, the bottom
      // half of Code: Veronica X's blurred picture stayed at the effect's first frame).
@@ -792,7 +792,7 @@
          g_transfer_stale = true;
          g_stale_first = first;
          g_stale_bytes = end - first;
-@@ -2194,6 +2199,23 @@
+@@ -2458,6 +2463,23 @@
      const std::uint32_t kind = static_cast<std::uint32_t>(key.buf >> 24) & 0x3Fu;
      if ((kind == PSMZ32 || kind == PSMZ16 || kind == PSMZ16S) && trip::arm(key, data, qwords)) return;
      trip::touch(data, bytes);  // a download into memory a depth trip still holds: that one is made right first
@@ -816,7 +816,7 @@
      // A depth buffer is always read as it is now: a game that reads its depth and writes it back (Digital Devil Saga does it in
      // every frame) would otherwise put the depth of the frame before back and draw against it (lights that are tested against
      // the ceiling go missing while the camera moves).
-@@ -2678,7 +2700,7 @@
+@@ -2946,7 +2968,7 @@
      // single message that took longer than the limit (docs/hitches.md). The picture's lines are printed when it is handed to the screen.
      static double busy[16] = {};
      static std::uint32_t messages[16] = {}, last_frame = 0;
@@ -825,8 +825,8 @@
      const bool hitch_on = hitch::on();
      trip::serve_all();
      for (std::uint32_t n = 1; queue::render().peek(h, payload); ++n) {
-@@ -2686,11 +2708,14 @@
-         if (!(n & 7u) && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() > budget_ms) return Rendered::busy;
+@@ -2957,11 +2979,14 @@
+ #endif
          bool presented = false;
          hitch::Clock::time_point step_start{};
 +        // A picture can contain thousands of small GIF messages. Keep every
@@ -842,7 +842,7 @@
          }
          switch (h.type) {
          case queue::kGif: gif::render(static_cast<int>(h.arg0), payload, h.arg1); break;
-@@ -2762,7 +2787,10 @@
+@@ -3039,7 +3064,10 @@
              busy[kind] += ms;
              ++messages[kind];
              if (h.type == queue::kVblank) last_frame = h.arg0;
@@ -854,7 +854,7 @@
                  std::fprintf(stderr, "[hitch] window thread: one message of kind %u (arg %u, %u bytes) took %.1f ms (its CPU time %.1f ms), around frame %u\n", h.type, h.arg0, h.arg1, ms,
                               hitch::thread_cpu_ms() - step_cpu, last_frame);
              if (presented) {
-@@ -2790,7 +2818,7 @@
+@@ -3067,7 +3095,7 @@
                      std::fprintf(stderr, "\n");
                  }
                  for (unsigned k = 0; k < 16; ++k) busy[k] = 0, messages[k] = 0;
@@ -1219,9 +1219,9 @@
  void download(std::uint8_t *memory, std::uint32_t offset = 0, std::uint32_t bytes = kMemorySize);
 -bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial);
 +bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial, bool depth_probe);
- bool finish_download(std::uint32_t serial);
- // The depth round trip: trip_save copies graphics memory offset..offset+bytes (every sample) into one of
- // kTripSlots copies, trip_restore puts it back in place of the upload under way (false, and nothing done, unless that upload has had
+ // Late depth values (gs.cpp): late_copy takes up to four pages of graphics memory as they are at this point of the drawing order and does not
+ // wait; late_fetch waits for them and puts them into `memory` at their places. One copy at a time in each slot.
+ constexpr std::uint32_t kLatePages = 4, kLateSlots = 8;  // two reads a picture, four pictures
 --- /dev/null
 +++ b/tests/perspective_filter.cpp
 @@ -0,0 +1,107 @@
