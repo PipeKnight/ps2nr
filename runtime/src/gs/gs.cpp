@@ -531,8 +531,7 @@ void swizzle_tables(std::vector<std::uint32_t> &out) {
 
 // The base pointer (in 256-byte blocks) and buffer width of mip levels 0 to 6 (GS User's Manual: TEX0, TEX1 MTBA, MIPTBP1/2; docs/mipmap.md).
 // MIPTBP1 holds levels 1 to 3 and MIPTBP2 levels 4 to 6, each as a 14-bit base pointer and a 6-bit width, 20 bits a level.
-// With MTBA = 1 the chip works out levels 1 to 3 itself; the rule used here (each level right after the one before, the buffer width halved)
-// is the natural packing and a guess in its details: the manual's restrictions on that mode are not checked.
+// TEX1's MTBA bit needs nothing here: a write to TEX0 has put the addresses into MIPTBP1 by then (auto_miptbp1), unless the game wrote its own after it.
 void mip_levels(const Context &c, std::uint32_t bp[7], std::uint32_t bw[7]) {
     bp[0] = static_cast<std::uint32_t>(c.tex0) & 0x3FFFu;
     bw[0] = static_cast<std::uint32_t>(c.tex0 >> 14) & 0x3Fu;
@@ -542,15 +541,28 @@ void mip_levels(const Context &c, std::uint32_t bp[7], std::uint32_t bw[7]) {
         bp[n] = static_cast<std::uint32_t>(r >> shift) & 0x3FFFu;
         bw[n] = static_cast<std::uint32_t>(r >> (shift + 14)) & 0x3Fu;
     }
+}
+
+// What a write to TEX0 does while TEX1's MTBA bit is set: the chip works out the places of levels 1 to 3 and keeps them in MIPTBP1, as if the
+// game had written them. A write to TEX1 does not do it, and a write to MIPTBP1 afterwards wins: Tokyo Xtreme Racer 3 sets the bit and then
+// names the places itself, and with the places worked out again for every draw its distant street lamps read a part of another texture.
+// The rule was measured on a console by TellowKrinkle, F0bes and refractionpcsx2 (github.com/PCSX2/pcsx2/discussions/5604): the levels follow
+// level 0 one after another, the texture counts as square (TH is ignored) and its rows as TW wide (TBW is ignored), every level starts at a
+// block, MXL and MMIN do not matter, a texture narrower than 32 and the depth formats leave MIPTBP1 as it is. What a write to TEX2 does is not
+// known there (it changes the format and the palette of TEX0); it leaves MIPTBP1 alone here.
+void auto_miptbp1(Context &c) {
     if (!((c.tex1 >> 9) & 1u)) return;
-    const std::uint32_t psm = static_cast<std::uint32_t>(c.tex0 >> 20) & 0x3Fu;
-    const std::uint32_t tw = std::min<std::uint32_t>(static_cast<std::uint32_t>(c.tex0 >> 26) & 0xFu, 10u), th = std::min<std::uint32_t>(static_cast<std::uint32_t>(c.tex0 >> 30) & 0xFu, 10u);
+    const std::uint32_t psm = static_cast<std::uint32_t>(c.tex0 >> 20) & 0x3Fu, tw = static_cast<std::uint32_t>(c.tex0 >> 26) & 0xFu;
+    if (tw < 5 || tw > 10 || (psm & 0x30u) == 0x30u) return;
+    std::uint32_t bp = static_cast<std::uint32_t>(c.tex0) & 0x3FFFu;
+    std::uint64_t r = 0;
     for (std::uint32_t n = 1; n <= 3; ++n) {
-        const std::uint32_t w = 1u << (tw > n - 1 ? tw - (n - 1) : 0u), h = 1u << (th > n - 1 ? th - (n - 1) : 0u);
-        const std::uint32_t bytes = w * h * bits_per_pixel(psm) / 8u;
-        bp[n] = (bp[n - 1] + std::max(1u, (bytes + 255u) / 256u)) & 0x3FFFu;
-        bw[n] = std::max(1u, bw[n - 1] / 2u);
+        const std::uint32_t above = 1u << (tw - (n - 1)), bytes = above * above * bits_per_pixel(psm) / 8u;
+        bp = (bp + std::max(1u, (bytes + 255u) / 256u)) & 0x3FFFu;
+        const std::uint32_t width = std::max(1u, (above / 2u) / 64u);
+        r |= static_cast<std::uint64_t>(bp | (width << 14)) << ((n - 1) * 20);
     }
+    c.miptbp1 = r;
 }
 
 std::uint32_t address32(std::uint32_t bp, std::uint32_t bw, std::uint32_t x, std::uint32_t y) {
@@ -1199,6 +1211,7 @@ void write(std::uint32_t reg, std::uint64_t value) {
                       static_cast<std::uint32_t>(value >> 32), static_cast<std::uint8_t>(s.fog >> 56), true); break;
     case 0x06: case 0x07:
         s.ctx[reg - 6].tex0 = value;
+        auto_miptbp1(s.ctx[reg - 6]);
         load_clut(value);
         break;
     case 0x08: case 0x09: s.ctx[reg - 8].clamp = value; break;
@@ -2792,6 +2805,10 @@ void render_state(ps2::state::Stream &s) {
         g_transfer.cbp = ((g_clut_cbp[0] + 1) & 0x7FFFu) | ((g_clut_cbp[1] + 1) & 0x7FFFu) << 16;
     }
     s.pod(g_state);
+    // A state saved before MIPTBP1 was filled by TEX0 writes (auto_miptbp1): work the places out once. Places that are there stay, they may be the game's own.
+    if (s.loading() && !s.transient())
+        for (Context &c : g_state.ctx)
+            if (!c.miptbp1) auto_miptbp1(c);
     if (!s.transient()) ++g_setup_generation;
     s.pod(g_pmode);
     s.pod(g_smode1);

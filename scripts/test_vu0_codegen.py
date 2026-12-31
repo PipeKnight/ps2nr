@@ -5,6 +5,7 @@ No disc or graphics dependency. Runs real generated code through the runtime's
 unit registry, cache, fallback and full-state verifier, including code replacement.
 """
 import ast
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 from pathlib import Path
@@ -472,6 +473,15 @@ def run(args, **kw):
         sys.exit(result.stdout + result.stderr)
     return result
 
+def build(flags, sources, out):
+    """Compiles the sources several at a time, then links them: in one call the compiler takes them one after the other."""
+    objects = [f'{out}-{n}.o' for n in range(len(sources))]
+    with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+        for done in [pool.submit(run, base + flags + ['-c', str(source), '-o', name]) for source, name in zip(sources, objects)]:
+            done.result()
+    run(base + flags + objects + ['-o', str(out)])
+
+
 with tempfile.TemporaryDirectory(prefix='vu0-codegen-') as tmp:
     tmp = Path(tmp)
     (tmp / 'cases.h').write_text(fixtures['CASES_H'])
@@ -482,8 +492,7 @@ with tempfile.TemporaryDirectory(prefix='vu0-codegen-') as tmp:
     base = [CXX, '-std=c++20', '-O1', '-I.', '-Iruntime/include', '-Iruntime/src', '-I' + str(tmp), '-DCALL_PROGRAMS=%d' % CALL_PROGRAMS]
     run(base + [str(tmp / 'generator.cpp'), '-o', str(tmp / 'generator')])
     run([str(tmp / 'generator'), str(tmp)])
-    run(base + [str(tmp / 'driver.cpp'), 'runtime/src/vu_micro.cpp', 'runtime/src/vu_jit_web.cpp']
-        + [str(p) for p in sorted(tmp.glob('vu1_*.cpp'))] + ['-o', str(tmp / 'check')])
+    build([], [tmp / 'driver.cpp', 'runtime/src/vu_micro.cpp', 'runtime/src/vu_jit_web.cpp', *sorted(tmp.glob('vu1_*.cpp'))], tmp / 'check')
     record = tmp / 'recorded-vu0'
     environment = {k: v for k, v in os.environ.items() if k not in ('PS2_VU0_INTERPRET', 'PS2_VU0_VERIFY', 'PS2_VU0_RECORD', 'PS2_VU0_STATS')}
     environment['PS2_VU0_RECORD'] = str(record)
@@ -512,12 +521,12 @@ with tempfile.TemporaryDirectory(prefix='vu0-codegen-') as tmp:
     live_ext = '.dll' if sys.platform == 'win32' else ('.dylib' if sys.platform == 'darwin' else '.so')
     live_lib = tmp / ('live_vu0' + live_ext)
     live_flags = ['-shared'] + ([] if sys.platform == 'win32' else ['-fPIC'])
-    run(base + live_flags + [str(p) for p in sorted((tmp / 'live-vu0').glob('vu1_*.cpp'))] + ['-o', str(live_lib)])
+    build(live_flags, sorted((tmp / 'live-vu0').glob('vu1_*.cpp')), live_lib)
     live_run = run([str(tmp / 'check'), 'live', str(live_lib)], env=environment)
     print(live_run.stdout, end='')
     # The same for a live library whose program has a poll loop (it calls vu0_yield through the runner's table).
     poll_lib = tmp / ('live_poll' + live_ext)
-    run(base + live_flags + [str(p) for p in sorted((tmp / 'live-poll').glob('vu1_*.cpp'))] + ['-o', str(poll_lib)])
+    build(live_flags, sorted((tmp / 'live-poll').glob('vu1_*.cpp')), poll_lib)
     poll_run = run([str(tmp / 'check'), 'live-poll', str(poll_lib)], env=environment)
     print(poll_run.stdout, end='')
 

@@ -1496,14 +1496,22 @@ fn edge_at(ax: f32, ay: f32, bx: f32, by: f32, qx: f32, qy: f32) -> f32 {
     return select(w, -w, swap);
 }
 
-// The pixel a line reaches after k of its steps, halves away from zero. Exact, in sixteenths of a pixel, and the same as line_at in
-// raster.cpp: a line that starts on half a pixel is decided by a tie at every pixel, and with floats (the card's division is not
-// exact) some steps fell short of the tie, met a pixel twice and left the next one out, a dotted line.
-fn line_at(start: f32, end: f32, k: i32, steps: i32) -> i32 {
+// The pixel a line reaches after k pixels along its longer side, halves upwards, also left of the picture and above it; `length` is the
+// longer side in sixteenths of a pixel. Whole numbers only, and the same as line_at in raster.cpp: a line that starts on half a pixel is decided by a tie at every
+// pixel, and with floats (the card's division is not exact) some steps fell short of the tie and left a pixel out, a dotted line.
+fn line_at(start: f32, end: f32, k: i32, length: i32) -> i32 {
     let a = i32(start * 16.0);
-    let parts = 16 * max(steps, 1);
-    let whole = a * max(steps, 1) + (i32(end * 16.0) - a) * k;
-    return sign(whole) * ((2 * abs(whole) + parts) / (2 * parts));
+    let b = i32(end * 16.0);
+    let size = max(length, 1);
+    let moved = abs(b - a) * k;
+    let way = select(1, -1, b < a);
+    let whole = 16 * size;
+    // start / 16 + moved / length, as a whole number and a fraction of 16 * length
+    let part = (a & 15) * size + way * 16 * (moved % size);
+    let down = select(select(0, 1, part >= whole), -1, part < 0);
+    let at = (a >> 4u) + way * (moved / size) + down;
+    let rest = 2 * (part - down * whole);
+    return at + select(0, 1, rest >= whole);
 }
 
 fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
@@ -1706,36 +1714,28 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             let y0 = fat(p + 5u);
             let x1 = fat(p + 6u);
             let y1 = fat(p + 7u);
-            let steps = i32(data[p + 8u]);
-            let count = max(steps, 1);
+            let count = i32(data[p + 8u]);
+            let size = max(abs(x1 - x0), abs(y1 - y0));  // the longer side in pixels, the console's sixteenths included
+            let length = i32(size * 16.0);
             var guess = 0;
             if (abs(x1 - x0) >= abs(y1 - y0)) {
-                if (x1 != x0) {
-                    guess = i32(round((px - x0) / (x1 - x0) * f32(steps)));
-                }
+                guess = i32(round(select(x0 - f32(x), f32(x) - x0, x1 >= x0)));
             } else {
-                guess = i32(round((py - y0) / (y1 - y0) * f32(steps)));
+                guess = i32(round(select(y0 - f32(y), f32(y) - y0, y1 >= y0)));
             }
             var hit = -1;
             for (var k = guess - 1; k <= guess + 1; k = k + 1) {
                 if (k < 0 || k >= count || hit >= 0) {
                     continue;
                 }
-                var t = 0.0;
-                if (steps != 0) {
-                    t = f32(k) / f32(steps);
-                }
-                if (line_at(x0, x1, k, steps) == x && line_at(y0, y1, k, steps) == y) {
+                if (line_at(x0, x1, k, length) == x && line_at(y0, y1, k, length) == y) {
                     hit = k;
                 }
             }
             if (hit < 0) {
                 return;
             }
-            var t = 0.0;
-            if (steps != 0) {
-                t = f32(hit) / f32(steps);
-            }
+            let t = f32(hit) / size;
             let lz = z_at(p, fat(p + 25u) * t);
             if (!early(s, x, y, k, lz)) {
                 return;

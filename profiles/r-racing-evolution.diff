@@ -2956,7 +2956,7 @@
  #include "ps2/wide.hpp"
  #include "decode_index.hpp"
  #include "gpu.hpp"
-@@ -1227,6 +1229,13 @@
+@@ -1228,6 +1230,13 @@
  // (and float rounding for triangles). Whole texture when it cannot be said: lines/points, region repeat, mixed/zero Q, non-finite/huge coords,
  // or upscaled triangles (at g_scale > 1, clamped sub-pixel samples on upright rectangle halves can evaluate slightly outside the triangle's
  // three corners, which on a minified large texture can exceed the fixed 2-texel margin).
@@ -2970,7 +2970,7 @@
  bool read_rect(const std::uint32_t *rec, const std::uint32_t *setup, int &u0, int &v0, int &u1, int &v1) {
      const int tw = tex_axis_extent((setup[7] >> 24) & 3u, setup[15] & 0xFFu, setup[18]);
      const int th = tex_axis_extent((setup[7] >> 26) & 3u, setup[15] >> 8, setup[19]);
-@@ -1234,7 +1243,7 @@
+@@ -1235,7 +1244,7 @@
      u1 = tw - 1;
      v1 = th - 1;
      const std::uint32_t kind = rec[1] & kKindMask;
@@ -2979,7 +2979,7 @@
      if (kind != 1u || !(setup[0] & 16u)) return false;
      // Wrap mode 3 (region repeat) reads (u & MINU) | MAXU, which need not lie between the corners of the sprite: no rectangle (repeat_range works out its words instead).
      if (region_repeat(setup)) return false;
-@@ -3662,7 +3671,8 @@
+@@ -3663,7 +3672,8 @@
  
  // An older PS2_GS_SHADER can read the other side of a level transition. Keep every level for those experiments.
  void shader_mip_span(const std::uint32_t *mip, const std::uint32_t *rec, std::uint32_t top, std::uint32_t &lo, std::uint32_t &hi) {
@@ -2989,7 +2989,7 @@
      lo = 0;
      hi = top;
  }
-@@ -5188,7 +5198,16 @@
+@@ -5189,7 +5199,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
  
@@ -3006,7 +3006,7 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -5797,6 +5816,7 @@
+@@ -5798,6 +5817,7 @@
  bool texel_rect(const std::uint32_t *setup, const Vertex *v, int count, std::uint32_t prim, bool fst, int rect[4]) {
      const int tw = 1 << (setup[15] & 0xFFu), th = 1 << (setup[15] >> 8);
      float u0, v0, u1, v1;
@@ -3014,7 +3014,7 @@
      if (!texel_extent(setup, v, count, prim, fst, u0, v0, u1, v1)) return false;
      const auto axis = [](std::uint32_t mode, float lo, float hi, int size, std::uint32_t clamp, int &a, int &b) {
          if (!(lo >= -1e8f && hi <= 1e8f)) return false;
-@@ -6156,9 +6176,19 @@
+@@ -6157,9 +6177,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
  
@@ -3036,7 +3036,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -6245,7 +6275,7 @@
+@@ -6246,7 +6276,7 @@
                             os::env("PS2_GPU_LIMIT_READBACK") != "0";
  #endif
          if (software && !software_ok)
@@ -3045,7 +3045,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6593,10 +6623,11 @@
+@@ -6594,10 +6624,11 @@
  #endif
      }
  #endif
@@ -3059,7 +3059,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6604,7 +6635,7 @@
+@@ -6605,7 +6636,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -3068,7 +3068,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -6805,6 +6836,14 @@
+@@ -6806,6 +6837,14 @@
      // a shader loaded with PS2_GS_SHADER may lack the later constants; TILE, EXPLICIT_FMA, SHARP, EDGE_CLAMP and HAS_MIP are listed only when it declares them
      const bool has_tile = shader_text.empty() || shader_text.find("override TILE") != std::string::npos;
      const bool has_fma = shader_text.empty() || shader_text.find("override EXPLICIT_FMA") != std::string::npos;
@@ -3083,7 +3083,7 @@
      const bool has_mip = shader_text.empty() || shader_text.find("override HAS_MIP") != std::string::npos;
      const bool has_sharp = shader_text.empty() || shader_text.find("override SHARP") != std::string::npos;
      const bool has_edges = shader_text.empty() || shader_text.find("override EDGE_CLAMP") != std::string::npos;
-@@ -6834,7 +6873,7 @@
+@@ -6835,7 +6874,7 @@
          cd.compute.module = module;
          cd.compute.entryPoint = view(kEntryPoints[entry]);
          // a shader loaded with PS2_GS_SHADER may lack the later constants; each is listed only when the shader declares it
@@ -3092,7 +3092,7 @@
          std::size_t count = 0;
          const auto set = [&](bool declared, const char *key, double value) {
              if (!declared) return;
-@@ -6849,6 +6888,8 @@
+@@ -6850,6 +6889,8 @@
          set(has_sharp, "SHARP", static_cast<double>(sharp));
          set(has_edges, "EDGE_CLAMP", edges ? 1.0 : 0.0);
          set(has_mip, "HAS_MIP", mip ? 1.0 : 0.0);
@@ -3101,7 +3101,7 @@
          set(has_strips, "STRIPS", strips && !g_split ? 1.0 : 0.0);  // (the plain programs get false and TILE rows)
          set(has_split, "SPLIT", strips && g_split ? 1.0 : 0.0);       // the strip programs of split tiles (PS2_GPU_STRIPS=2)
          set(has_strips, "ROWS", strips ? 2.0 : static_cast<double>(tile));
-@@ -7829,6 +7870,7 @@
+@@ -7831,6 +7872,7 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -3205,7 +3205,7 @@
              if (i == 0u) {
                  t = c;
              } else {
-@@ -1513,6 +1569,7 @@
+@@ -1521,6 +1577,7 @@
      let kind = data[p + 1u] & 0xFFu;
      upscaled_source = (data[p + 1u] & 0x100u) != 0u;
      self_tex = (data[p + 1u] & 0x200u) != 0u;
@@ -3213,7 +3213,7 @@
      var at: Attr;
      sharp_sprite = false;
      switch kind {
-@@ -1619,6 +1676,7 @@
+@@ -1627,6 +1684,7 @@
                  t.y = floor(t.y * 256.0 + 0.5) / 256.0;
              }
              t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
@@ -3221,7 +3221,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
          }
          case 1u {
-@@ -1659,7 +1717,14 @@
+@@ -1667,7 +1725,14 @@
              let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
              let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
              // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
@@ -3248,7 +3248,7 @@
  @compute @workgroup_size(64)
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -838,7 +838,10 @@
+@@ -850,7 +850,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -3579,102 +3579,6 @@
 +};
 +
 +}  // namespace start_hint
---- a/runtime/include/ps2/vu_ops.hpp
-+++ b/runtime/include/ps2/vu_ops.hpp
-@@ -1552,6 +1552,25 @@
-     }
- };
- 
-+// Compiled VU0 programs with no flag readers or FSSET can postpone MAC
-+// packing until exit. Every site contributes sticky bits, including the
-+// maximum magnitude that exact VU0 arithmetic can produce.
-+struct FlagPipeExact : FlagPipeV {
-+    v4u overflow{};
-+    template <unsigned D>
-+    PS2_VU_INLINE void record(v4u v) {
-+        v = written<D>(v);
-+        fv[0] = v;
-+        fn = 1;
-+        add_sticky(v);
-+        overflow |= (v4u)((v & 0x7FFFFFFFu) == 0x7FFFFFFFu);
-+    }
-+    PS2_VU_INLINE void finish(Vu0Regs &r) const {
-+        FlagPipeV::finish(r);
-+        if (__builtin_reduce_or(overflow)) r.status |= 0x200u;
-+    }
-+};
-+
- template <std::uint32_t Mask = vu::kVu1Qwords - 1>
- PS2_VU_INLINE std::uint8_t *qword(std::uint8_t *mem, std::uint32_t index) { return mem + (index & Mask) * 16u; }
- PS2_VU_INLINE void set_vi(Vu0Regs &r, unsigned i, std::uint32_t v) {
---- a/recomp/vurecomp_gen.cpp
-+++ b/recomp/vurecomp_gen.cpp
-@@ -79,12 +79,13 @@
- // site (one whose flags can reach a way out) keeps its result as the last one. With both, a dead site (one whose MAC nobody can
- // see) still adds its result to the sticky status bits, which the program leaves too (stick()). Both are a template on kSticky
- // (generate()): with it false the sticky bits are left out, as they are already set.
--enum FlagMode { kFlagsEager, kFlagsLate, kFlagsEnd };
-+enum FlagMode { kFlagsEager, kFlagsLate, kFlagsEnd, kFlagsExactEnd };
- 
- Upper upper(std::uint32_t hi, bool flags_live, bool exact = false, FlagMode mode = kFlagsEager) {
-     Upper u;
-     const bool late_flags = mode != kFlagsEager;
-     const auto set_flags = [&](const std::string &value, unsigned d) {
-+        if (mode == kFlagsExactEnd) return std::format("fl.record<{}u>({}); ", d, value);
-         // a dead site: only the sticky bits (the eager form, the reference of the tests, keeps the MAC and the low status bits)
-         if (!flags_live)
-             return late_flags ? std::format("fl.stick<{}u, kSticky>({}); ", d, value)
-@@ -1093,7 +1094,9 @@
-     // the sticky bits (FlagPipeV::push_last, stick).
-     const bool end_flags = !pipe_hop && p.unit != 0 && !any_flags && !any_status && !any_status_low && !g_eager_flags;
-     const bool late_flags = !pipe_hop && ((p.unit != 0 && any_flags && !any_status && !g_eager_flags) || end_flags);
--    const FlagMode flag_mode = end_flags ? kFlagsEnd : late_flags ? kFlagsLate : kFlagsEager;
-+    // A dynamic call can roll back to the saved registers. Keep its original path.
-+    const bool exact_end = p.unit == 0 && !dyn && !any_flags && !g_eager_flags;
-+    const FlagMode flag_mode = exact_end ? kFlagsExactEnd : end_flags ? kFlagsEnd : late_flags ? kFlagsLate : kFlagsEager;
-     // With FlagPipeV the body is a template on kSticky, and the function the table calls runs it with kSticky false when the status
-     // it starts with already has the sticky zero and sign bits (0xC0): the sticky bits of a FlagPipeV program only go from 0 to 1
-     // (it has no FSSET), and its sticky overflow bit is never set (vu_ops.hpp), so the sticky work would change nothing. That is
-@@ -1103,7 +1106,7 @@
-     std::string init_qp;
-     if (any_exit && any_q_pipe) init_qp += "    fl.q_ready = fl.t + start.q_wait;\n";
-     if (any_exit && any_p_pipe) init_qp += "    fl.p_ready = fl.t + start.p_wait;\n";
--    std::string o = head + std::string(late_flags ? "    FlagPipeV fl;\n" : "    FlagPipe fl;\n") + std::string("    fl.start(r);\n    bool pend = false, pendj = false, ending = false;\n    std::uint32_t jpc = 0;\n    (void)pend;\n    (void)pendj;\n    (void)ending;\n    (void)jpc;\n") +
-+    std::string o = head + std::string(exact_end ? "    FlagPipeExact fl;\n" : late_flags ? "    FlagPipeV fl;\n" : "    FlagPipe fl;\n") + std::string("    fl.start(r);\n    bool pend = false, pendj = false, ending = false;\n    std::uint32_t jpc = 0;\n    (void)pend;\n    (void)pendj;\n    (void)ending;\n    (void)jpc;\n") +
-                     (moved ? std::format("    auto &start = {};\n    auto &packet = start.packet;\n    (void)packet;\n    const std::uint32_t start_pc = start.pc;\n    (void)start_pc;\n    fl.t = start.cycle;\n{}    const std::uint32_t sh = (start_pc - {}u) & {}u;\n    (void)sh;\n{}",
-                                          lazy ? "*start_p" : "vu::entry()", init_qp, p.entry & kMask, kMask,
-                                          any_constant ? "    const std::uint8_t *const code = start.code;\n" : "")
-@@ -1407,8 +1410,10 @@
-         }
-         std::string stop;
-         if (p.unit == 0) {
--            stop = std::format("if (steps >= 1000000u) {{ std::fprintf(stderr, \"[vu0] program at 0x{:04X} did not end\\n\"); return; }} ", p.entry);
--            stop += "if (!(steps & 255u) && vu::stopped()) return; ++steps; ";
-+            const char *finish = exact_end ? "fl.finish(r); " : "";
-+            stop = std::format("if (steps >= 1000000u) {{ {}std::fprintf(stderr, \"[vu0] program at 0x{:04X} did not end\\n\"); return; }} ", finish, p.entry);
-+            stop += exact_end ? "if (!(steps & 255u) && vu::stopped()) { fl.finish(r); return; } ++steps; "
-+                              : "if (!(steps & 255u) && vu::stopped()) return; ++steps; ";
-         }
-         const auto edge = [&](std::uint32_t to) -> std::string {
-             const auto *e = plan.edge(pc, to);
-@@ -1540,7 +1545,7 @@
-     // A FlagPipeV program with a flag site: its body becomes a template on kSticky (see above), the copy with kSticky true is called
-     // through a cold function of its own (_c), so the copy that runs stays as small as the body was without the sticky work.
-     const bool sticky_split = late_flags && o.find(", kSticky>(") != std::string::npos;
--    if (late_flags) {
-+    if (late_flags || exact_end) {
-         // every way out: the end of the program, a hop to the interpreter (an unknown jump, an unsupported instruction, code
-         // outside the program) leaves the MAC and status in the registers
-         replace_all(o, "vu::interpret(", "fl.finish(r); vu::interpret(");
-@@ -1623,7 +1628,7 @@
- // 32: VU1 programs read their float constants (pairs with the I bit) from the code memory; their key does not hold them (#310).
- // 33: the EFU uses integer arithmetic and can run under the body's rounding mode.
- // 34: the processor rounds toward zero and flushes tiny results, so no result is cleaned any more; Q stays in a vector register.
--const char *const kGeneratorVersion = "vurecomp 34";
-+const char *const kGeneratorVersion = "vurecomp 34 vu0-exit-1";
- 
- // The key a program is built and found under, worked out from its code: VU0 keeps program_key (the address counts), VU1 has program_key_moved
- // (the same code at any address is one program). A recording of the old kind (VU1, its name holds a key that counted the address) is a
 --- a/scripts/port.sh
 +++ b/scripts/port.sh
 @@ -292,6 +292,7 @@

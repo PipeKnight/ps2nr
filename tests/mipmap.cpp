@@ -7,6 +7,7 @@
 #include "gs/gpu/gpu.hpp"
 #include "gs/lod.hpp"
 #include "gs/raster.hpp"
+#include "ps2/state.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -79,7 +80,57 @@ State make_state(const Case &c) {
             r |= (std::uint64_t{kLevelBp[n]} << shift) | (std::uint64_t{1} << (shift + 14));
         }
     }
+    if (c.mtba) {  // the chip works the places out when TEX0 is written, so they come from a real write
+        const State kept = g_state;
+        write(0x34, 0);
+        write(0x14, x.tex1);
+        write(0x06, x.tex0);
+        x.miptbp1 = g_state.ctx[0].miptbp1;
+        g_state = kept;
+    }
     return s;
+}
+
+// MIPTBP1 after writes to TEX1 (MTBA), TEX0 and MIPTBP1 in several orders. The expected places are the ones measured on a console
+// (github.com/PCSX2/pcsx2/discussions/5604): offsets from level 0 in blocks of 256 bytes.
+void check_addresses() {
+    const State kept = g_state;
+    const auto tex0 = [](std::uint32_t bp, std::uint32_t tbw, std::uint32_t psm, std::uint32_t tw, std::uint32_t th) {
+        return bp | (std::uint64_t{tbw} << 14) | (std::uint64_t{psm} << 20) | (std::uint64_t{tw} << 26) | (std::uint64_t{th} << 30);
+    };
+    const auto places = [](std::uint32_t a, std::uint32_t b, std::uint32_t c, std::uint32_t w) {
+        return (a | (std::uint64_t{w} << 14)) | ((b | (std::uint64_t{w} << 14)) << 20) | ((c | (std::uint64_t{w} << 14)) << 40);
+    };
+    const auto expect = [](const char *name, std::uint64_t got, std::uint64_t want) {
+        if (got != want) ++failed;
+        std::printf("%s %-44s MIPTBP1 %015llX\n", got == want ? "ok  " : "FAIL", name, static_cast<unsigned long long>(got));
+    };
+    constexpr std::uint64_t on = 1u << 9 | 3u << 2, own = 0x2C2002C200B040ull;
+    for (std::uint32_t n = 0; n < 2; ++n) {  // both contexts
+        const std::uint64_t &r = g_state.ctx[n].miptbp1;
+        write(0x34 + n, own);
+        write(0x14 + n, 0);
+        write(0x06 + n, tex0(0, 4, PSMCT32, 7, 7));
+        expect("MTBA 0: TEX0 leaves it alone", r, own);
+        write(0x14 + n, on);
+        expect("TEX1 alone leaves it alone", r, own);
+        write(0x06 + n, tex0(0, 4, PSMCT32, 7, 7));
+        expect("128x128, 32 bits, TBW 4", r, places(256, 320, 336, 1));
+        write(0x06 + n, tex0(0, 2, PSMCT32, 7, 6));
+        expect("128x64, 32 bits: counts as square", r, places(256, 320, 336, 1));
+        write(0x06 + n, tex0(0, 1, PSMCT32, 6, 7));
+        expect("64x128, 32 bits: counts as square", r, places(64, 80, 84, 1));
+        write(0x06 + n, tex0(0, 1, PSMT4, 5, 5));
+        expect("32x32, 4 bits: every level at a block", r, places(2, 3, 4, 1));
+        write(0x34 + n, own);
+        expect("the game's own places win", r, own);
+        write(0x06 + n, tex0(0, 1, PSMCT32, 4, 4));
+        expect("16 wide: left alone", r, own);
+        write(0x06 + n, tex0(0, 2, PSMZ32, 7, 7));
+        expect("depth format: left alone", r, own);
+    }
+    g_state = kept;
+    ++g_setup_generation;
 }
 
 constexpr float kQFar = 1.0f / 64.0f;
@@ -226,6 +277,74 @@ void check_agree(const Case &c) {
     std::printf("%s %-44s drawn %d, software and chip differ on %d\n", ok ? "ok  " : "FAIL", c.name, drawn, off);
 }
 
+// The same rule in pictures: the bit is set and the colour of the triangle says which place level n was read from. Levels lie at the places
+// the chip works out (kLevelBp) and, in other colours, at places a game could name itself.
+void check_places() {
+    constexpr std::uint32_t kOwn = 0x1800;
+    const auto own_colour = [](int n) { return 0x80402000u + static_cast<std::uint32_t>(n) * 0x101010u; };
+    const State kept = g_state;
+    write_levels(false);
+    for (int n = 1; n <= 3; ++n)
+        for (std::uint32_t y = 0; y < 32; ++y)
+            for (std::uint32_t x = 0; x < 64; ++x) write_pixel(PSMCT32, kOwn + static_cast<std::uint32_t>(n) * 0x80, 1, x, y, own_colour(n));
+    std::uint64_t own = 0;
+    for (std::uint32_t n = 1; n <= 3; ++n) own |= ((kOwn + n * 0x80) | (std::uint64_t{1} << 14)) << ((n - 1) * 20);
+    enum Way { chip_last, own_last, bit_last, saved, old_save };
+    const char *const names[] = {"own places, then TEX0: the chip's", "TEX0, then own places: the game's", "TEX0, own places, then the bit: the game's",
+                                 "own places after a quick save", "a save from before MIPTBP1 was filled"};
+    for (int way = chip_last; way <= old_save; ++way) {
+        int wrong[2] = {};
+        for (std::uint32_t context = 0; context < 2; ++context)
+            for (std::uint32_t th = 5; th <= 6; ++th)  // 64 x 32 and 64 x 64: both count as square
+                for (int level = 1; level <= 3; ++level) {
+                    const Case c{names[way], 1, 3, 0, 2, 1, 0, level * 16, false};
+                    clear_frame();
+                    g_state = State{};
+                    State &s = g_state;
+                    const State base = make_state(c);
+                    s.prim = base.prim | (context << 9), s.prmodecont = 1;
+                    s.ctx[context].frame = base.ctx[0].frame, s.ctx[context].zbuf = base.ctx[0].zbuf;
+                    s.ctx[context].scissor = base.ctx[0].scissor, s.ctx[context].test = base.ctx[0].test;
+                    const std::uint64_t tex0 = (base.ctx[0].tex0 & ~(std::uint64_t{0xF} << 30)) | (std::uint64_t{th} << 30), bit = tex1_of(c);
+                    const auto set = [&](unsigned reg, std::uint64_t value) { write(static_cast<std::uint8_t>(reg + context), value); };
+                    if (way == chip_last) set(0x34, own), set(0x14, bit), set(0x06, tex0);
+                    else if (way == bit_last) set(0x14, 0), set(0x06, tex0), set(0x34, own), set(0x14, bit);
+                    else set(0x14, bit), set(0x06, tex0), set(0x34, own);
+                    if (way == old_save) s.ctx[context].miptbp1 = 0;  // what an older version left there
+                    if (way >= saved) {
+                        ps2::state::Writer w;
+                        ps2::gs::state(w);
+                        g_state = State{};
+                        ps2::state::Reader r(w.out.data(), w.out.size());
+                        ps2::gs::state(r);
+                    }
+                    Vertex v[3];
+                    make_vertices(v, 1.0f);
+                    ++g_setup_generation;
+                    if (have_gpu) {
+                        std::vector<std::uint32_t> words(kMemorySize / 4), clut(512, 0);
+                        std::memcpy(words.data(), memory(), kMemorySize);
+                        gpu::write_state(words, 1, clut);
+                        gpu::draw(g_state, v, 3);
+                    }
+                    raster::draw(g_state, v, 3);
+                    const std::uint32_t want = way == chip_last || way == old_save ? level_colour(level) : own_colour(level);
+                    wrong[0] += read_pixel(PSMCT32, 0, 4, 4, 4) != want;
+                    if (have_gpu) {
+                        std::vector<std::uint8_t> mem(kMemorySize);
+                        gpu::download(mem.data(), 0, kMemorySize);
+                        std::uint32_t got;
+                        std::memcpy(&got, mem.data() + address32(0, 4, 4, 4), 4);
+                        wrong[1] += got != want;
+                    }
+                }
+        if (wrong[0] || wrong[1]) ++failed;
+        std::printf("%s %-44s wrong: software %d, chip %s of 12\n", wrong[0] || wrong[1] ? "FAIL" : "ok  ", names[way], wrong[0], have_gpu ? std::to_string(wrong[1]).c_str() : "-");
+    }
+    g_state = kept;
+    ++g_setup_generation;
+}
+
 void set_env(const char *name, const char *value) {
 #ifdef _WIN32
     _putenv_s(name, value);
@@ -244,6 +363,8 @@ int main(int argc, char **argv) {
     init();
     have_gpu = gpu::mode() == gpu::Mode::primary;
     std::printf("mipmap test: %s\n", have_gpu ? "software reference and chip" : "software reference only (no graphics adapter)");
+    check_addresses();
+    check_places();
     //                 name                                       lcm mxl mmag mmin mtba l  k16  explicit
     check_levels({"LCM 0, nearest level, MXL 6", 0, 6, 0, 2, 0, 0, 0, true});
     check_levels({"LCM 0, nearest level, MXL 3 caps it", 0, 3, 0, 2, 0, 0, 0, true});
@@ -254,7 +375,7 @@ int main(int argc, char **argv) {
     check_levels({"LCM 0, MXL 0: level 0 only", 0, 0, 0, 2, 0, 0, 0, true});
     check_levels({"LCM 0, blend between levels, MXL 6", 0, 6, 0, 3, 0, 0, 0, true});
     check_levels({"LCM 0, blend between levels, MXL 2", 0, 2, 0, 3, 0, 0, 0, true});
-    check_levels({"MTBA: levels 1-3 found without MIPTBP1", 0, 3, 0, 2, 1, 0, 0, false});
+    check_levels({"MTBA: levels 1-3 found by the TEX0 write", 0, 3, 0, 2, 1, 0, 0, false});
     // A continuous log2 picks level 1 on both sides. The GS still reads level 2 until mantissa bin 124.
     check_levels({"LCM 0, K -121/16, last bin at level 2", 0, 3, 0, 4, 0, 0, -121, true}, 0x1.f6p-10f, 24);
     check_levels({"LCM 0, K -121/16, first bin at level 1", 0, 3, 0, 4, 0, 0, -121, true}, 0x1.f8p-10f, 23);

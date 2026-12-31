@@ -1581,7 +1581,7 @@
  // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/recomp/vurecomp_gen.cpp
 +++ b/recomp/vurecomp_gen.cpp
-@@ -229,6 +229,12 @@
+@@ -230,6 +230,12 @@
          const auto vf0_operand = [&](bool second) { return second ? ((src == Vec || src == Bc) && !ft) : !fs; };
          // (vf00 as one of the two registers makes every lane constant, so the lanes written do not matter here.)
          const bool constant_lanes = vf0_operand(false) || vf0_operand(true);
@@ -1594,12 +1594,12 @@
          if (constant_lanes && kind != Add && kind != Madd) {
              std::string &constant = vf0_operand(true) ? nb : ns;
              constant = std::format("vopaque({})", constant);
-@@ -1623,7 +1629,7 @@
+@@ -1628,7 +1634,7 @@
  // 32: VU1 programs read their float constants (pairs with the I bit) from the code memory; their key does not hold them (#310).
  // 33: the EFU uses integer arithmetic and can run under the body's rounding mode.
  // 34: the processor rounds toward zero and flushes tiny results, so no result is cleaned any more; Q stays in a vector register.
--const char *const kGeneratorVersion = "vurecomp 34";
-+const char *const kGeneratorVersion = "vurecomp 34 guard";
+-const char *const kGeneratorVersion = "vurecomp 35";
++const char *const kGeneratorVersion = "vurecomp 35 guard";
  
  // The key a program is built and found under, worked out from its code: VU0 keeps program_key (the address counts), VU1 has program_key_moved
  // (the same code at any address is one program). A recording of the old kind (VU1, its name holds a key that counted the address) is a
@@ -1626,7 +1626,7 @@
  inline float mul_cut(float a, float b) {
 --- a/runtime/include/ps2/vu_ops.hpp
 +++ b/runtime/include/ps2/vu_ops.hpp
-@@ -1860,6 +1860,19 @@
+@@ -1879,6 +1879,19 @@
  #define PS2_VU_DAZ 0
  #endif
  
@@ -1733,7 +1733,7 @@
  #include "tiles.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/hitch.hpp"
-@@ -3525,10 +3525,10 @@
+@@ -3526,10 +3526,10 @@
      const bool big = prims > kDecodePrims, cache = g_dec_on && !hw::enabled();
      if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
      ++g_dec_batch;
@@ -1745,7 +1745,7 @@
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
          if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
-@@ -5188,7 +5188,16 @@
+@@ -5189,7 +5189,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
  
@@ -1762,7 +1762,7 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -6156,9 +6165,19 @@
+@@ -6157,9 +6166,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
  
@@ -1784,7 +1784,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -6245,7 +6264,7 @@
+@@ -6246,7 +6265,7 @@
                             os::env("PS2_GPU_LIMIT_READBACK") != "0";
  #endif
          if (software && !software_ok)
@@ -1793,7 +1793,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6593,10 +6612,11 @@
+@@ -6594,10 +6613,11 @@
  #endif
      }
  #endif
@@ -1807,7 +1807,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6604,7 +6624,7 @@
+@@ -6605,7 +6625,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -1816,7 +1816,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -7829,6 +7849,7 @@
+@@ -7831,6 +7851,7 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -1824,7 +1824,7 @@
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      wt::Scope s(wt::kWait);
-@@ -7853,6 +7874,52 @@
+@@ -7855,6 +7876,52 @@
      }
  }
  
@@ -1877,7 +1877,7 @@
  void download(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes) {
      flush_all();
      if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
-@@ -8809,6 +8876,7 @@
+@@ -8811,6 +8878,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t size = 0, order = 0;
      std::uint32_t width = 0, height = 0;
@@ -1885,7 +1885,7 @@
      bool busy = false, ready = false;
  #ifdef _WIN32
      WGPUSubmissionIndex submitted = 0;
-@@ -8817,7 +8885,8 @@
+@@ -8819,7 +8887,8 @@
  Copy g_copies[3];
  std::uint64_t g_copy_order = 0;
  
@@ -1895,7 +1895,7 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
-@@ -8885,6 +8954,7 @@
+@@ -8887,6 +8956,7 @@
              std::memcpy(rgba.data(), mapped, bytes);
              width = newest->width;
              height = newest->height;
@@ -1903,7 +1903,7 @@
          }
          // Device polling on the submit thread can complete another mapping.
          // Join it before inspecting the ring. This does not wait for GPU idle.
-@@ -8926,6 +8996,7 @@
+@@ -8928,6 +8998,7 @@
          slot->order = ++g_copy_order;
          slot->width = src.width * g_scale;
          slot->height = src.height * g_scale;
@@ -1911,7 +1911,7 @@
          WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
          cb.mode = WGPUCallbackMode_AllowProcessEvents;
          cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void *copy, void *) {
-@@ -8982,6 +9053,9 @@
+@@ -8984,6 +9055,9 @@
          release(p.buffer, wgpuBufferRelease);
          p = PendingDownload{};
      }
@@ -2037,7 +2037,7 @@
      if (!g_transfer_stale) return;
      g_transfer_stale = false;
      if (!gpu::finish_download(g_transfer_serial)) gpu::download(g_memory, g_stale_first, g_stale_bytes);
-@@ -838,12 +876,16 @@
+@@ -850,12 +888,16 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -2055,7 +2055,7 @@
      g_seen_ranges.clear();
      g_transfer_stale = false;
  #endif
-@@ -869,6 +911,7 @@
+@@ -881,6 +923,7 @@
  }
  
  void reset() {
@@ -2063,7 +2063,7 @@
      g_shadow = DownloadKey{};
      g_shadow_download = ShadowDownload{};
      {
-@@ -2035,6 +2078,86 @@
+@@ -2048,6 +2091,86 @@
  #endif
  }
  
@@ -2150,7 +2150,7 @@
  void read_image(std::uint8_t *data, std::uint32_t qwords) {
      DownloadKey key = g_shadow;
      key.qwords = qwords;
-@@ -2072,6 +2195,8 @@
+@@ -2085,6 +2208,8 @@
              return;
          }
      }
@@ -2159,7 +2159,7 @@
      const std::uint32_t seen = g_downloads.load();
      const std::uintptr_t target = reinterpret_cast<std::uintptr_t>(data);
      queue::post(queue::kDownload, qwords, 0, &target, sizeof target);
-@@ -2091,7 +2216,9 @@
+@@ -2104,7 +2229,9 @@
              std::fprintf(stderr, "[gs] download %ux%u psm %02X: %llu qwords, read %u in %u reads (frame %llu)\n", d.w, d.h, d.psm,
                           static_cast<unsigned long long>(d.qwords), g_shadow.offset / 16, d.reads,
                           static_cast<unsigned long long>(frames_run()));
@@ -2169,7 +2169,7 @@
          d = ShadowDownload{};
          const std::uint32_t xdir = static_cast<std::uint32_t>(value & 3u);
          if (xdir == 0u || xdir == 2u) {
-@@ -2317,7 +2444,19 @@
+@@ -2330,7 +2457,19 @@
  #endif
  }
  
@@ -2190,7 +2190,7 @@
  
  bool present() { return present(display_regs()); }
  
-@@ -2414,6 +2553,8 @@
+@@ -2427,6 +2566,8 @@
  
  bool copy_frame(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
      if (backend_on()) return display(r, rgba, width, height);  // its fields are put together already
@@ -2199,7 +2199,7 @@
      static std::vector<std::uint32_t> previous;
      bool got = false;
  #ifdef PS2_GPU
-@@ -2426,17 +2567,42 @@
+@@ -2439,17 +2580,42 @@
          if (!w || !h || w > 2048 || h > 2048) return false;
          const gpu::DisplaySource src{(static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu, static_cast<std::uint32_t>(fb >> 15) & 0x1Fu,
                                       static_cast<std::uint32_t>(fb >> 32) & 0x7FFu, static_cast<std::uint32_t>(fb >> 43) & 0x7FFu, w, h, (r.smode2 & 3u) == 3u, display_overlay(r.pmode, r.smode2, r.dispfb[0], r.display[0], r.display[1])};
@@ -2245,7 +2245,7 @@
      for (std::size_t i = 0; i < rgba.size(); ++i) {
          const std::uint32_t c = rgba[i];
          if (blend) rgba[i] = (c & previous[i]) + (((c ^ previous[i]) & 0xFEFEFEFEu) >> 1);
-@@ -2580,6 +2746,14 @@
+@@ -2593,6 +2759,14 @@
              queue::notify(g_downloads);
              break;
          }
@@ -2260,7 +2260,7 @@
          case queue::kDownloadTrip: {
  #ifdef PS2_GPU
              trip::Payload p;
-@@ -2767,6 +2941,7 @@
+@@ -2780,6 +2954,7 @@
              g_download_cache_count.store(0, std::memory_order_relaxed);
          }
  #ifdef PS2_GPU
@@ -2268,7 +2268,7 @@
          g_seen_ranges.clear();
          g_transfer_stale = false;
  #endif
-@@ -3006,12 +3181,16 @@
+@@ -3023,12 +3198,16 @@
  static bool g_renderer_ok = false;
  
  static void serve_renderer(bool other) {
@@ -2285,7 +2285,7 @@
  #ifdef PS2_GPU
      trip::resolve([](const trip::Armed &) { return true; });  // a depth download that only the old renderer holds
  #endif
-@@ -3057,3 +3236,21 @@
+@@ -3074,3 +3253,21 @@
  }
  
  }

@@ -860,6 +860,9 @@ See [LICENSE](LICENSE). The VLC
 tables of the MPEG decoder are adapted from Jean-Philip Desjardins's
 [Play! Framework](https://github.com/jpd002/Play--Framework/tree/587f278917acc0026bf5fc34b39f995fc26bd015/src/mpeg2).
 The game SDK includes the [BSD 2-clause notice](runtime/src/ipu/NOTICE) for these tables.
+The rule for the mipmap addresses that the console works out itself comes from
+[measurements on a console](https://github.com/PCSX2/pcsx2/discussions/5604) by TellowKrinkle, F0bes and
+refractionpcsx2 (findings only, no code).
 wgpu-native, SDL2 and the build tools are downloaded from their own release pages, not shipped.
 PCSX2's patch files are downloaded to your PC when you ask for them, not shipped.
 

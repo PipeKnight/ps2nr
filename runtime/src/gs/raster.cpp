@@ -553,12 +553,16 @@ void sprite(const Setup &s, const Vertex *v) {
     }
 }
 
-// The pixel a line reaches after k of its steps, halves away from zero; start and end in sixteenths of a pixel. Exact, and the same as
-// line_at in gs.wgsl: a line that starts on half a pixel is decided by a tie at every pixel.
-int line_at(int start, int end, int k, int steps) {
-    const int parts = 16 * std::max(steps, 1), whole = start * std::max(steps, 1) + (end - start) * k;
-    const int distance = (2 * std::abs(whole) + parts) / (2 * parts);
-    return whole < 0 ? -distance : distance;
+// The pixel a line reaches after k pixels along its longer side, halves upwards, also left of the picture and above it; start and end
+// in sixteenths of a pixel, `length` the longer side in sixteenths. Whole numbers only, and the same as line_at in gs.wgsl: a line that starts on half a pixel is decided by
+// a tie at every pixel.
+int line_at(int start, int end, int k, int length) {
+    const int size = std::max(length, 1), moved = std::abs(end - start) * k;
+    // start / 16 + moved / length, as a whole number and a fraction of 16 * length
+    const int part = (start & 15) * size + (end < start ? -16 : 16) * (moved % size), whole = 16 * size;
+    const int down = part < 0 ? -1 : part >= whole ? 1 : 0;
+    const int at = (start >> 4) + (end < start ? -(moved / size) : moved / size) + down, rest = part - down * whole;
+    return at + (2 * rest >= whole);
 }
 
 void line(const Setup &s, const Vertex *v) {
@@ -566,19 +570,26 @@ void line(const Setup &s, const Vertex *v) {
     // last (the loop below does the same), and here the first is the last. A report for Ace Combat 04 (no disc here, not checked) says
     // it draws twenty such lines over its briefing's "NOW LOADING" screen, which came out as five white dots.
     if (v[0].x == v[1].x && v[0].y == v[1].y) return;
-    const float x0 = (static_cast<float>(v[0].x) - static_cast<float>(s.ofx)) / 16.0f, y0 = (static_cast<float>(v[0].y) - static_cast<float>(s.ofy)) / 16.0f;
-    const float x1 = (static_cast<float>(v[1].x) - static_cast<float>(s.ofx)) / 16.0f, y1 = (static_cast<float>(v[1].y) - static_cast<float>(s.ofy)) / 16.0f;
     Attr a = attr_of(s, v[0]), b = attr_of(s, v[1]);
     if (!s.iip) a = Attr{b.r, b.g, b.b, b.a, a.s, a.t, a.q, a.f, a.z};
     const auto sixteenths = [](auto at, auto offset) { return static_cast<int>(at) - static_cast<int>(offset); };
-    const int steps = static_cast<int>(std::max(std::fabs(x1 - x0), std::fabs(y1 - y0)));
-    for (int i = 0; i < std::max(steps, 1); ++i) {
-        const float t = steps ? static_cast<float>(i) / static_cast<float>(steps) : 0.0f;
-        plot(s, line_at(sixteenths(v[0].x, s.ofx), sixteenths(v[1].x, s.ofx), i, steps), line_at(sixteenths(v[0].y, s.ofy), sixteenths(v[1].y, s.ofy), i, steps),
-             lerp3(a, b, b, 1.0f - t, t, 0.0f));
+    // One pixel at a time along the longer side, up to the pixel of the end, which belongs to the next line. The steps were once a whole
+    // number of parts of the line: on a line of 20.6 pixels each was a little longer than a pixel, and one pixel stayed empty.
+    const int ax = sixteenths(v[0].x, s.ofx), ay = sixteenths(v[0].y, s.ofy), bx = sixteenths(v[1].x, s.ofx), by = sixteenths(v[1].y, s.ofy);
+    const int length = std::max(std::abs(bx - ax), std::abs(by - ay)), steps = line_steps(ax, ay, bx, by);
+    for (int i = 0; i < steps; ++i) {
+        const float t = static_cast<float>(i) / (static_cast<float>(length) / 16.0f);
+        plot(s, line_at(ax, bx, i, length), line_at(ay, by, i, length), lerp3(a, b, b, 1.0f - t, t, 0.0f));
     }
 }
 
+}
+
+// How many pixels a line has: from the pixel of its start up to the one of its end, which is left out; at least one.
+int line_steps(int ax, int ay, int bx, int by) {
+    const bool across = std::abs(bx - ax) >= std::abs(by - ay);
+    const int from = across ? ax : ay, to = across ? bx : by;
+    return std::max(std::abs(line_at(to, to, 0, 1) - line_at(from, from, 0, 1)), 1);
 }
 
 Probe g_probe;
