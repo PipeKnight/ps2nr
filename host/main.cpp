@@ -64,12 +64,10 @@
 #include <shellapi.h>
 #else
 #include <cerrno>
+#include <fcntl.h>
 #include <unistd.h>
 #ifdef __GLIBC__
 #include <execinfo.h>
-#endif
-#ifdef PS2_WINDOW
-#include <fcntl.h>
 #endif
 #endif
 
@@ -233,6 +231,8 @@ public:
         SetStdHandle(STD_ERROR_HANDLE, reinterpret_cast<HANDLE>(_get_osfhandle(err_fd_)));  // code that writes to the handle (wgpu-native) too
 #else
         if (pipe(fds) != 0) return false;
+        // no program started from here may keep an end: stop() waits until the last write end is closed, and the live translation's compilers held one
+        for (const int fd : fds) fcntl(fd, F_SETFD, FD_CLOEXEC);
         saved_ = dup(2);
         if (saved_ < 0) saved_ = open("/dev/null", O_WRONLY);
         if (dup2(fds[1], 2) < 0) return false;
@@ -486,8 +486,10 @@ void card_helper() {
 }
 
 void start_card_helper() {
-    if (pipe(g_card_wake) == 0) std::thread(card_helper).detach();
-    else g_card_wake[0] = g_card_wake[1] = -1;
+    if (pipe(g_card_wake) == 0) {
+        for (const int fd : g_card_wake) fcntl(fd, F_SETFD, FD_CLOEXEC);
+        std::thread(card_helper).detach();
+    } else g_card_wake[0] = g_card_wake[1] = -1;
 }
 #endif
 

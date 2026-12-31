@@ -791,7 +791,7 @@
  #include "ps2/hide_home.hpp"
  #include "ps2/os.hpp"
  #include "ps2/ppm.hpp"
-@@ -757,6 +758,7 @@
+@@ -759,6 +760,7 @@
  #endif
  
  int main(int argc, char **argv) {
