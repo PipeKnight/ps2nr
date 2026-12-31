@@ -42,9 +42,12 @@ int g_checks = 0, g_failed = 0;
 
 // One pass of the window's input code, then the frame boundary the emulation would reach: the host's pad state only goes on to the
 // console's ports when the emulation takes it over once per frame (latch_pads in runtime/src/system.cpp, since 2026-10-25).
+std::uint64_t g_test_frames = 0;
 void pump() {
+    pad_ports::frames = [] { return g_test_frames; };
     poll_input();
     ps2::latch_pads_now();
+    ++g_test_frames;
 }
 
 void check(bool ok, const char *format, ...) {
@@ -105,7 +108,7 @@ int SDLCALL on_rumble(void *user, Uint16 low, Uint16 high) {
     v.low = low;
     v.high = high;
     ++v.rumbles;
-    return 0;
+    return virtual_rumble_success();
 }
 
 void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
@@ -654,8 +657,10 @@ int main() {
         check(buttons(poll_state(0)) == (1u << 14), "plugged in again while running: A -> cross works");
         unplug(0);
         pump();
+        check((poll_state(0)[1] == 0xFF) == (pad_ports::kEmptyFrames != 0), "pulled out while A was held: PS2_PAD_EMPTY");
+        for (std::uint64_t i = 0; i <= pad_ports::kEmptyFrames; ++i) pump();
         const auto a = poll_state(0);
-        check(buttons(a) == 0 && a[7] == 0x80, "pulled out while A was held: no button stays stuck (%04X)", buttons(a));
+        check(a[1] != 0xFF && buttons(a) == 0 && a[7] == 0x80, "then the keyboard has the port: no button stays stuck (%04X)", buttons(a));
         plug(0);
         pump();
         axis(0, SDL_CONTROLLER_AXIS_LEFTX, -32768);
@@ -712,7 +717,7 @@ int main() {
             return bits;
         };
         const auto key = [](SDL_Scancode k, bool down) {  // SDL has no virtual keyboard: its table of held keys is written
-            const_cast<Uint8 *>(SDL_GetKeyboardState(nullptr))[k] = down;
+            tt_test_keys[k] = down;
             pump();
         };
         const auto keys_page = [&](int down) {  // Guide, up over Quit to Change keys, and `down` lines into the page
@@ -903,6 +908,17 @@ int main() {
 
     unplug(0);
     pump();
+    ps2::os::set_env("PS2_MULTITAP", "0");
+    ps2::iop::sio2::read_switches();
+    check(ps2::pad_count() == 2, "back to two ports");
+    if (const std::string list = ps2::os::env("PS2_PAD_LIST"); !list.empty()) return test_list(list);
+    if (const std::string guess = ps2::os::env("PS2_PAD_GUESS"); guess != "0") {
+        const std::string profile = ps2::os::env("PS2_PAD_PROFILE");
+        test_unknown_pads(profile.empty() || profile == "classic");
+    }
+    test_ports();
+    test_key_layout();
+    test_start_hint();
     std::printf("pad test: %d checks, %d failed\n", g_checks, g_failed);
     SDL_Quit();
     return g_failed ? 1 : 0;
