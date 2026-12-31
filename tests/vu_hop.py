@@ -352,7 +352,7 @@ bool active() { return false; }
 void note_call(std::uint64_t, int) {}
 std::vector<Program> take() { g_ready = false; return g_new; }
 std::vector<Program> take_vu0() { return {}; }
-void unknown(std::uint64_t key, std::uint32_t, const std::uint8_t *) { g_unknown.insert(key); }
+bool unknown(std::uint64_t key, std::uint32_t, const std::uint8_t *) { return g_unknown.insert(key).second; }
 void unknown_vu0(std::uint64_t, std::uint32_t, const std::uint8_t *) {}
 }
 }

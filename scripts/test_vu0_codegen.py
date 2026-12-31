@@ -236,7 +236,7 @@ namespace vu::live {
 std::atomic<bool> g_ready{false}, g_ready_vu0{false}; bool active() { return false; }
 void note_call(std::uint64_t, int) {} std::vector<Program> take() { return {}; }
 std::vector<Program> take_vu0() { return {}; }
-void unknown(std::uint64_t, std::uint32_t, const std::uint8_t *) {}
+bool unknown(std::uint64_t, std::uint32_t, const std::uint8_t *) { return false; }
 void unknown_vu0(std::uint64_t, std::uint32_t, const std::uint8_t *) {}
 }}
 '''

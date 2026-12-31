@@ -927,7 +927,7 @@
          }
          // The memory was set from the state before the patches went back, and the program's units were looked at then (machine_state):
          // a state from a build with other code patches had other words at the units' sample points, and those units stayed off.
-@@ -1821,6 +1881,7 @@
+@@ -1819,6 +1879,7 @@
      if (pad < 0 || pad >= kPads) return;
      std::lock_guard<std::mutex> hold(g_pad_lock);
      pad_init();

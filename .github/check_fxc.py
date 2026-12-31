@@ -10,11 +10,11 @@ def planner(source):
 
 
 def check(planners):
-    assert len(planners) == 2 and sorted(map(len, planners.values())) == [4, 17]
+    assert len(planners) == 2 and sorted(map(len, planners.values())) == [5, 16]
     with tempfile.TemporaryDirectory() as tmp:
         for body, games in planners.items():
             background = "background.plan(" in body
-            assert background == (len(games) == 4)
+            assert background == (len(games) == 5)
             code = FIXTURE + body + TEST.replace("HAS_WORKER", str(background).lower())
             exe = Path(tmp) / "check"
             subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-x", "c++",

@@ -1297,15 +1297,12 @@ void boot(std::uint32_t entry, const std::vector<std::string> &args) {
 //   PS2_PRIO=a,b,c     thread priority (-2 to 2) of the same three
 //   PS2_CORES=1        every 3 s: on which logical processors each thread was, from samples taken once per frame or work item
 #ifdef _WIN32
-extern "C" {
-void *__stdcall GetCurrentThread(void);
-void *__stdcall GetCurrentProcess(void);
-unsigned long __stdcall SetThreadIdealProcessor(void *, unsigned long);
-unsigned long long __stdcall SetThreadAffinityMask(void *, unsigned long long);
-int __stdcall SetThreadPriority(void *, int);
-int __stdcall SetThreadInformation(void *, int, void *, unsigned long);
-int __stdcall SetProcessInformation(void *, int, void *, unsigned long);
-unsigned long __stdcall GetCurrentProcessorNumber(void);
+// windows.h comes with live_build.hpp. SetThreadInformation and SetProcessInformation are looked up by name: older headers do not declare them, and
+// Microsoft's declare them with other types than llvm-mingw's, so one declaration here cannot suit both.
+using SetInformation = BOOL(WINAPI *)(HANDLE, int, void *, DWORD);
+static SetInformation set_information(const char *name) {
+    const HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+    return kernel ? reinterpret_cast<SetInformation>(reinterpret_cast<void *>(GetProcAddress(kernel, name))) : nullptr;
 }
 #endif
 
@@ -1340,9 +1337,10 @@ void thread_tune(Who who) {
     };
     if (!os::env("PS2_QOS").empty()) {
         Throttling t{1, 1, 0};  // control EXECUTION_SPEED, state 0: never throttle
-        static const bool process = SetProcessInformation(GetCurrentProcess(), 4, &t, sizeof t) != 0;  // ProcessPowerThrottling
-        (void)process;
-        SetThreadInformation(GetCurrentThread(), 4, &t, sizeof t);  // ThreadPowerThrottling
+        static const SetInformation process = set_information("SetProcessInformation"), thread = set_information("SetThreadInformation");
+        static const bool told = process && process(GetCurrentProcess(), 4, &t, sizeof t);  // ProcessPowerThrottling
+        (void)told;
+        if (thread) thread(GetCurrentThread(), 4, &t, sizeof t);  // ThreadPowerThrottling
     }
     const std::string ideal = tune_item("PS2_IDEAL", static_cast<int>(who));
     if (!ideal.empty() && ideal != "-") SetThreadIdealProcessor(GetCurrentThread(), static_cast<unsigned long>(std::atoi(ideal.c_str())));
