@@ -2482,7 +2482,7 @@ void poll() {
             told = text;
             refresh_title();
             if (!g_menu.is_open() && text.find("F6") != std::string::npos) {
-                g_note_text = text.substr(text.find("| ") + 2);
+                g_note_text = "Wheel: " + text.substr(text.find("| ") + 2);
                 g_note_until = SDL_GetTicks() + 8000;
                 menu_paint(false);
             }
