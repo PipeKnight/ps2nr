@@ -47,6 +47,12 @@ bool move_replacing(const std::string &from, const std::string &to, std::string 
         const DWORD code = GetLastError();
         // ACCESS_DENIED stands for an open target, SHARING_VIOLATION for the same hold on the new file
         const bool busy = code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION || code == ERROR_ACCESS_DENIED;
+        // ... or for a target that no waiting helps with: the game would stand still for five seconds at every save
+        if (const DWORD kind = code == ERROR_ACCESS_DENIED ? GetFileAttributesW(target.c_str()) : INVALID_FILE_ATTRIBUTES;
+            kind != INVALID_FILE_ATTRIBUTES && (kind & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY))) {
+            if (why) *why = kind & FILE_ATTRIBUTE_DIRECTORY ? "a folder has this name" : "the file is read-only";
+            return false;
+        }
         if (!busy || std::chrono::steady_clock::now() - start >= std::chrono::seconds(5)) {
             if (why) *why = system_message(code);
             return false;
