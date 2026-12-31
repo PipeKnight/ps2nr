@@ -40,6 +40,8 @@ def window(keys, commands, driver="dummy", **more):
         check(run.returncode == 0 and "> end" in run.stderr, "the window part ends", f"exit code {run.returncode}: {run.stderr[-300:]}")
         check("SLOW" not in run.stderr, "nothing holds the window for half a second")
         samples = array.array("h")
+        global wheel_ini
+        wheel_ini = pathlib.Path(folder, "wheel.ini").read_text() if pathlib.Path(folder, "wheel.ini").exists() else ""
         if raw.exists():
             samples.frombytes(raw.read_bytes()[: raw.stat().st_size // 4 * 4])
         return run.stderr, path.read_text(encoding="utf-8"), samples
@@ -112,6 +114,19 @@ if rows == 6:
     check(keys == START + "mix_headroom_db = 6\n" and "[menu] mix headroom 6 dB" in log, "headroom in the menu", keys)
     log, keys, _ = window(keys, to_headroom + "key:Left key:Left key:Left")
     check(keys == START + "mix_headroom_db = 12\n", "a restart takes it, and left of 0 is 12", keys)
+
+# the page "Steering wheel", with a virtual wheel: F6, asking for all lines, what wheel.ini gets
+turns = "".join(f"axis:{n}:{v} wait:1100 axis:{n}:0 wait:400 " for n, v in ((0, -32768), (0, 32767), (1, 32767), (2, 32767)))
+actions = {"PS2_PAD_PROFILE": "wheel", "PS2_WHEEL_ACTIONS": "up|Gear up|12;down|Gear down|11;look|Look back|10"}
+log, keys, _ = window(START, "wheel wait:50 key:F6 wait:50 key:Return wait:1300 " + turns + "button:3:1 wait:50 button:3:0 wait:400 key:Space wait:50 button:1:1 wait:50 button:1:0 wait:400 key:Escape key:Escape", **actions)
+lines = [line.split() for line in wheel_ini.splitlines()]
+check([(l[0], *l[2:]) for l in lines[1:]] == [("left", "a", "0", "0", "-32768"), ("right", "a", "0", "0", "32767"), ("gas", "a", "1", "0", "32767"), ("brake", "a", "2", "0", "32767"),
+                                             ("up", "b", "3", "0", "0"), ("look", "b", "1", "0", "0")], "all lines asked for, one left out", wheel_ini)
+check("the quick menu opens (key F6)" in log and "the quick menu closes (Esc)" in log and keys == START, "F6 opens the page, Esc twice ends it", log[-600:])
+log, _, _ = window(START, "wheel key:F6 wait:50 key:Return wait:100 key:F6 wait:50", **actions)
+check("the quick menu closes (its key)" in log and not wheel_ini, "F6 ends it while it asks, nothing is saved", log[-600:])
+log, _, _ = window(START, "wheel key:F6 wait:50")
+check("the quick menu opens" not in log, "F6 is no key of the program without the wheel layout")
 
 # switches of the environment win
 log, keys, _ = window(START, to_sound + "key:Down key:Down key:Down key:Right key:Down key:Return", PS2_AUDIO_STRETCH="0", SDL_AUDIO_DEVICE_NAME=DEVICE)

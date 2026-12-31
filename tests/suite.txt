@@ -247,6 +247,8 @@ port  @not-macos @seconds=2400 tests/run_ahead_elf.py
 
 # --- the player's window
 host  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ps2padtest
+host  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy PS2_PAD_PROFILE=wheel ps2padtest
+host  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy PS2_PAD_PROFILE=wheel PS2_WHEEL_ACTIONS=up|Up|10|100000;down|Down|9|100004;gas|Gas|15|100008;brake|Brake|16|10000c;clutch|Clutch|11;view|View|12;pause|Pause|4;ok|OK|15|menu;back|Back|14|menu;pad|Pad|5 ps2padtest
 host  ps2keymaptest
 host  ps2keymapwidescreentest
 host  ps2displaysettingstest

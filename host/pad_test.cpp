@@ -26,6 +26,9 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <cstring>
 #include <initializer_list>
 #include <string>
 #include <tuple>
@@ -175,100 +178,269 @@ constexpr Expect kButtons[] = {
 
 }
 
+// The page "Steering wheel" (wheel.hpp) with a virtual wheel of 2 axes, 14 buttons and a hat, and pedals with 3 axes. PS2_WHEEL_ACTIONS names the lines.
 int test_wheel() {
-    // Isolate calibration files from the player's profile.
-    auto file = std::filesystem::temp_directory_path() /
-        ("ps2padtest-" + std::to_string(SDL_GetPerformanceCounter()) + ".ini");
+    auto file = std::filesystem::temp_directory_path() / ("ps2padtest-" + std::to_string(SDL_GetPerformanceCounter()) + ".ini");  // not the player's
     wheel::load(file);
-    int wi = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_WHEEL, 2, 6, 0);
-    int pi = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_THROTTLE, 2, 0, 0);
+    int wi = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_WHEEL, 2, 14, 1);
+    int pi = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_THROTTLE, 3, 0, 0);
     auto *w = SDL_JoystickOpen(wi), *p = SDL_JoystickOpen(pi);
     if (!w || !p) { std::printf("Virtual device failure: %s\n", SDL_GetError()); return 1; }
-    auto move = [](SDL_Joystick *j, int index, int value) {
+    Uint32 now = 1000;
+    const auto move = [](SDL_Joystick *j, int index, int value) {
         SDL_JoystickSetVirtualAxis(j, index, static_cast<Sint16>(value));
         pump();
     };
-    auto key = [](SDL_Scancode code = SDL_SCANCODE_F6) {
-        SDL_Event e{};
-        e.type = SDL_KEYDOWN;
-        e.key.keysym.scancode = code;
-        SDL_PushEvent(&e);
+    const auto press = [&](int button, bool down) {
+        SDL_JoystickSetVirtualButton(w, button, down);
         pump();
     };
-    auto calibrate = [&]() {
-        key();
-        key();
-        move(w, 0, 32767); key();
-        move(w, 0, -32768); key();
-        move(w, 0, 0);
+    const auto hat = [&](int way) {
+        SDL_JoystickSetVirtualHat(w, 0, static_cast<Uint8>(way));
+        pump();
     };
+    const auto wait = [&](int ms) {
+        for (; ms > 0; ms -= 50) now += 50, wheel::tick(now);
+    };
+    const int count = static_cast<int>(wheel::actions().size());
+    const auto line = [&](int button, bool menu = false) {  // the line for a button of the console's pad
+        for (int i = wheel::kButtons; i < count; ++i)
+            if (wheel::actions()[i].button == button && (!menu || wheel::actions()[i].menu)) return i;
+        return -1;
+    };
+    const auto idle = [&] { move(p, 0, 32767), move(p, 1, -32768), move(p, 2, -32768), move(w, 0, 0), move(w, 1, 0), hat(0); };
+    static bool driving = false;
+    wheel::player_drives = [] { return driving; };
+    const auto drive = [](bool on) { driving = on; };
     pump();
     set_up_pad(0);
-    move(p, 0, 32767);
-    move(p, 1, -32768);
-    check(buttons(poll_state(0)) == 0, "unconfigured wheel is neutral");
-    calibrate();
-    move(p, 0, -32768); key();
-    move(p, 0, 32767);
-    move(p, 1, 32767); key();
-    for (int i = 0; i < 5; ++i) {
-        SDL_JoystickSetVirtualButton(w, i, 1); pump();
-        SDL_JoystickSetVirtualButton(w, i, 0); pump();
+    idle();
+    check(buttons(poll_state(0)) == 0 && !wheel::ready, "a wheel that is not set up does nothing");
+
+    // everything, one after the other
+    wheel::ask(0, true, now);
+    wait(500);
+    check(wheel::asking() && wheel::question.stage == wheel::Stage::rest, "first the hands go off");
+    wait(1000);
+    check(wheel::question.stage == wheel::Stage::move, "then it asks for the left lock");
+    move(w, 0, 12000), wait(300), move(w, 0, 20000), wait(300), move(w, 0, 32767), wait(400);
+    check(wheel::question.line == wheel::kLeft && wheel::question.stage == wheel::Stage::move, "a wheel on its way is not taken too early");
+    wait(700);
+    check(wheel::question.stage == wheel::Stage::release, "held left: taken");
+    wait(1000);
+    check(wheel::question.line == wheel::kLeft, "the next line waits until the wheel is let go");
+    move(w, 0, 0), wait(400);
+    check(wheel::question.line == wheel::kRight, "the right lock is next");
+    move(w, 0, 32767), wait(1200);
+    check(wheel::question.line == wheel::kRight && wheel::notice == "The other way, please", "left again is refused: %s", wheel::notice.c_str());
+    move(p, 1, 32767), move(w, 0, 0), wait(1200);
+    check(wheel::question.line == wheel::kRight && wheel::notice == "That is not the wheel's axis", "a pedal is refused: %s", wheel::notice.c_str());
+    move(p, 1, -32768), move(w, 0, -32768), wait(1200), move(w, 0, 0), wait(400);
+    check(wheel::question.line == wheel::kGas, "right taken, the accelerator is next");
+    move(p, 0, -32768), wait(1200), move(p, 0, 32767), wait(400);
+    move(p, 0, -32768), wait(1200);
+    check(wheel::question.line == wheel::kBrake && wheel::notice == "That is the accelerator", "the accelerator again is refused: %s", wheel::notice.c_str());
+    move(p, 0, 32767), wait(100), move(p, 1, 32767), wait(1200), move(p, 1, -32768), wait(400);
+    check(wheel::ready && wheel::question.line == wheel::kButtons, "steering and pedals are there, the buttons follow");
+    std::vector<int> made(count, -1);
+    int next = 0;
+    const int clutch = line(11);
+    for (int i = wheel::kButtons; i < count; ++i) {
+        const auto &a = wheel::actions()[i];
+        bool right = wheel::question.line == i;
+        const int way = a.button == 5 ? SDL_HAT_UP : a.button == 6 ? SDL_HAT_RIGHT : a.button == 7 ? SDL_HAT_DOWN : a.button == 8 ? SDL_HAT_LEFT : 0;
+        if (i == clutch) move(p, 2, 32767), wait(400), move(p, 2, -32768);
+        else if (way) hat(way), wait(100), hat(0);
+        else made[i] = next++, press(made[i], true), wait(100), press(made[i], false);
+        wait(400);
+        right = right && wheel::active.map[i].set() && wheel::active.map[i].kind == (i == clutch ? 'a' : way ? 'h' : 'b');
+        check(right, "%s: %s", a.label.c_str(), wheel::text(i).c_str());
     }
-    check(wheel::step < 0 && wheel::ready && !wheel::armed, "wizard saved, held brake disarms input");
-    move(p, 1, -32768);
+    check(!wheel::asking() && wheel::ready, "all %d lines are done: %s", count, wheel::notice.c_str());
+
+    // after a new start every line does its button, in menus and while driving
     wheel::load(file);
     pump();
-    check(wheel::armed && poll_state(0)[7] == 128, "reloaded calibration, center and idle");
+    check(wheel::ready && poll_state(0)[7] == 128 && wheel::armed, "read again after a new start, straight and released");
+    const auto expect = [&](int i, bool driving) {
+        const int button = wheel::button_now(wheel::actions()[i], driving);
+        return button ? 1u << (button - 1) : 0u;
+    };
+    for (int i = 0; i < count; ++i)  // the game's controller menu as it is at first
+        if (const auto &a = wheel::actions()[i]; a.place) {
+            const std::uint32_t number = static_cast<std::uint32_t>(a.button);
+            std::memcpy(&ps2::g_ram[a.place], &number, 4);
+        }
+    for (const bool driving : {false, true}) {
+        drive(driving);
+        for (int i = wheel::kButtons; i < count; ++i) {
+            const auto &b = wheel::active.map[i];
+            const auto set = [&](bool on) {
+                if (b.kind == 'a') move(p, b.index, on ? 32767 : -32768);
+                else if (b.kind == 'h') hat(on ? b.index & 15 : 0);
+                else press(b.index, on);
+            };
+            set(true);
+            const unsigned got = buttons(poll_state(0));
+            set(false);
+            check(got == expect(i, driving), "%s %s: %04X", driving ? "driving," : "menu,", wheel::actions()[i].label.c_str(), got);
+        }
+    }
+    drive(false);
+    // the game's own controller menu, when its places are known: gas on R2, brake on L2, gear up on Circle
+    int up = -1;
+    for (int i = wheel::kButtons; i < count; ++i)
+        if (wheel::actions()[i].place && wheel::actions()[i].button == 10) up = i;
+    if (up >= 0) {
+        const auto table = [](int i, std::uint32_t v) { std::memcpy(&ps2::g_ram[wheel::actions()[i].place], &v, 4); };
+        for (int i = 0; i < count; ++i)
+            if (wheel::actions()[i].place) table(i, static_cast<std::uint32_t>(wheel::actions()[i].button));
+        table(wheel::kGas, 10), table(wheel::kBrake, 9), table(up, 14);
+        drive(true);
+        move(p, 0, 0), press(wheel::active.map[up].index, true);
+        auto a = poll_state(0);
+        check(buttons(a) == ((1u << 9) | (1u << 13)) && a[20] > 20 && a[20] < 140 && !a[15], "driving with a changed KEY CONFIG: gas on R2 half (%d), gear up on Circle", a[20]);
+        drive(false), pump(), a = poll_state(0);
+        check(buttons(a) == ((1u << 14) | (1u << 9)), "in a menu they are Cross and R2: %04X", buttons(a));
+        press(wheel::active.map[up].index, false), move(p, 0, 32767);
+        for (int i = 0; i < count; ++i)
+            if (wheel::actions()[i].place) table(i, static_cast<std::uint32_t>(wheel::actions()[i].button));
+    }
+
+    // a single line, an empty one, the same button twice, stopping
+    const int pause = line(4), first = line(12);
+    wheel::clear(pause);
+    press(made[pause], true);
+    check(!buttons(poll_state(0)) && wheel::text(pause) == "-", "an emptied line does nothing");
+    press(made[pause], false);
+    wheel::ask(pause, false, now), wait(1200), press(made[first], true), wait(100), press(made[first], false), wait(400);
+    check(!wheel::asking() && wheel::active.twin(pause) == first && wheel::text(pause).find("also: ") != std::string::npos, "the same button twice is said: %s", wheel::text(pause).c_str());
+    wheel::ask(pause, false, now), wait(1200), press(made[pause], true), wait(100), press(made[pause], false), wait(400);
+    check(wheel::active.twin(pause) < 0, "and another one puts it right");
+    const auto before = wheel::active.map[pause];
+    wheel::ask(pause, false, now), wait(1200), wheel::skip(now);
+    check(!wheel::asking() && wheel::active.map[pause].same(before), "left as it is");
+    wheel::ask(0, true, now), wait(1200), wheel::stop();
+    check(!wheel::asking() && wheel::ready, "stopped: the old setting stays");
+    pump(), poll_state(0);
+
+    // steering
     move(w, 0, 600);
     check(poll_state(0)[7] == 128, "dead zone");
     move(w, 0, 32767);
     check(poll_state(0)[7] == 0, "inverted steering left");
     move(w, 0, -32768);
     check(poll_state(0)[7] == 255, "inverted steering right");
+    {
+        // PS2_PAD_WHEEL_CURVE: a game that ignores <dead> steps and raises the rest to <power> gets back the position of the wheel.
+        // PS2_PAD_WHEEL_CURVE_BAD=1: the window code has to refuse the value and pass the wheel on unchanged.
+        double dead = 0, power = 1;
+        const char *spec = SDL_getenv("PS2_PAD_WHEEL_CURVE");
+        if (spec && !SDL_getenv("PS2_PAD_WHEEL_CURVE_BAD")) std::sscanf(spec, "%lf,%lf", &dead, &power);
+        double worst = 0;
+        int last = 256, back = 0, centre = 0;
+        for (int raw = -32768; raw <= 32767; raw += 257) {  // this wheel is set up the wrong way round: right is negative
+            move(w, 0, raw);
+            const int x = poll_state(0)[7];
+            if (x > last) ++back;
+            last = x;
+            const double turn = std::clamp((std::abs(raw) / 32767.5 - 0.03) / 0.97, 0.0, 1.0), stick = std::abs(x - 128) / (x > 128 ? 127.0 : 128.0);
+            const double game = std::pow(std::max(0.0, stick - dead / 127) / (1 - dead / 127), power);
+            worst = std::max(worst, std::abs(game - turn));
+            if (turn == 0 && x != 128) ++centre;
+        }
+        check(worst < 0.02, "steering in the game follows the wheel (dead %g, power %g), largest difference %.3f of full lock", dead, power, worst);
+        check(back == 0 && centre == 0, "steering never goes back and rests at the centre");
+    }
     move(w, 0, 0);
-    move(p, 0, 0);
-    move(p, 1, 0);
+    // pedals. PS2_PAD_PEDAL_STICK: in this game they move the right stick
+    if (const char *spec = SDL_getenv("PS2_PAD_PEDAL_STICK")) {
+        int r[4] = {};
+        check(std::sscanf(spec, "%d-%d,%d-%d", &r[0], &r[1], &r[2], &r[3]) == 4, "readable range");
+        const auto half = [&](int i) { return r[i] + 123 * (r[i + 1] - r[i]) / 254.0; };
+        move(p, 0, 0);
+        auto a = poll_state(0);
+        check(!buttons(a) && std::abs(a[6] - half(0)) <= 1, "half throttle: no button, stick at %d", a[6]);
+        press(made[line(15)], true);
+        a = poll_state(0);
+        check(buttons(a) == 0x4000 && a[15] == 255 && std::abs(a[6] - 128) <= 1, "digital Cross wins over the pedal");
+        press(made[line(15)], false);
+        move(p, 1, 0);
+        a = poll_state(0);
+        check(!buttons(a) && std::abs(a[6] - half(2)) <= 1, "both half: the stick brakes at %d", a[6]);
+        move(p, 0, -32768), move(p, 1, 32767);
+        a = poll_state(0);
+        check(buttons(a) == 0x4000 && a[6] == r[3], "both down: Cross, and the stick brakes at %d", a[6]);
+        move(p, 1, -32768);
+        a = poll_state(0);
+        check(!buttons(a) && a[6] == r[1], "full throttle: stick at %d", a[6]);
+        move(p, 0, 32767);
+        a = poll_state(0);
+        check(!buttons(a) && std::abs(a[6] - 128) <= 1, "released pedals");
+        wheel::close();
+        std::filesystem::remove(file);
+        std::printf("wheel test: %d checks, %d failed\n", g_checks, g_failed);
+        return g_failed != 0;
+    }
+    int gas_low = 1, gas_high = 255, brake_low = 1, brake_high = 255;
+    if (const char *range = SDL_getenv("PS2_PAD_PEDAL_RANGE"); range && !SDL_getenv("PS2_PAD_PEDAL_RANGE_BAD"))
+        check(std::sscanf(range, "%d-%d,%d-%d", &gas_low, &gas_high, &brake_low, &brake_high) == 4, "test pedal range");
+    // the middle of each virtual pedal gives raw pressure 124
+    const int gas_mid = gas_low + static_cast<int>((gas_high - gas_low) * (123.0 / 254.0) + 0.5);
+    const int brake_mid = brake_low + static_cast<int>((brake_high - brake_low) * (123.0 / 254.0) + 0.5);
+    move(p, 0, 0), move(p, 1, 0);
     auto a = poll_state(0);
-    check(a[1] == 0x79 && buttons(a) == 0xc000 && a[15] == 124 && a[16] == 124 &&
-          !a[19] && !a[20], "simultaneous half pressure, no L2/R2: %d %d", a[15], a[16]);
-    SDL_JoystickSetVirtualButton(w, 3, 1); pump();
-    check(poll_state(0)[15] == 255 && poll_state(0)[16] == 124, "digital Cross wins over pedal");
-    SDL_JoystickSetVirtualButton(w, 3, 0); pump();
-    check(poll_state(0)[15] == 124, "analog pressure resumes");
-    move(p, 0, -32768);
-    move(p, 1, 32767);
-    check(poll_state(0)[15] == 255 && poll_state(0)[16] == 255, "full pedal pressure");
-    move(p, 0, 32767);
-    move(p, 1, -32768);
+    check(a[1] == 0x79 && buttons(a) == 0xc000 && a[15] == gas_mid && a[16] == brake_mid && !a[19] && !a[20], "both pedals half, no L2 or R2: %d %d", a[15], a[16]);
+    if (const int choose = line(15); choose >= 0) {
+        press(made[choose], true);
+        check(poll_state(0)[15] == 255 && poll_state(0)[16] == brake_mid, "the button for Cross wins over the pedal");
+        press(made[choose], false);
+        check(poll_state(0)[15] == gas_mid, "then the pedal's pressure is back");
+    }
+    move(p, 0, -32768), move(p, 1, 32767);
+    check(poll_state(0)[15] == gas_high && poll_state(0)[16] == brake_high, "full pedal pressure");
+    move(p, 0, 32767), move(p, 1, -32768);
     a = poll_state(0);
     check(!buttons(a) && !a[15] && !a[16], "released pedals");
-    for (int i = 0; i < 5; ++i) {
-        const int bits[] = {10,11,13,14,3};
-        SDL_JoystickSetVirtualButton(w, i, 1); pump();
-        check(buttons(poll_state(0)) == (1 << bits[i]), "wheel button %d", i);
-        SDL_JoystickSetVirtualButton(w, i, 0); pump();
+
+    // a file of the version before
+    wheel::load(file);
+    {
+        const auto &m = wheel::active.map;
+        std::ofstream old(file);
+        old << "wheel-v1 3 100\n";
+        for (int i = 0; i < 4; ++i) old << m[i].id << ' ' << m[i].index << ' ' << m[i].idle << ' ' << m[i].end << '\n';
+        for (int i = 0; i < 5; ++i) old << (i == 2 ? "-" : m[0].id) << ' ' << (i == 2 ? -1 : i) << " 0 0\n";
     }
-    key(); key(); key();
-    check(wheel::step == 1, "reject stationary axis");
-    key(SDL_SCANCODE_ESCAPE);
-    check(wheel::step == -1 && wheel::ready, "cancel keeps calibration");
+    wheel::load(file);
+    pump(), poll_state(0);
+    constexpr int bits[] = {10, 11, -1, 14, 3};
+    for (int i = 0; i < 5; ++i) {
+        press(i, true);
+        const unsigned got = buttons(poll_state(0));
+        press(i, false);
+        if (i != 3 || line(15) >= 0) check(got == (bits[i] < 0 ? 0u : 1u << bits[i]), "wheel.ini of the version before, button %d: %04X", i + 1, got);
+    }
+
     move(p, 0, -32768);
     SDL_JoystickClose(p);
-    SDL_JoystickDetachVirtual(pi); pump();
-    check(!buttons(poll_state(0)) && !wheel::armed, "unplugging pedals releases throttle");
-    calibrate();
-    move(w, 1, 32767); key();
-    move(w, 1, -32768); key();
-    for (int i = 0; i < 5; ++i) key();
-    move(w, 1, 0);
+    SDL_JoystickDetachVirtual(pi), pump();
+    check(!buttons(poll_state(0)) && !wheel::armed, "unplugging the pedals releases the accelerator");
+    // both pedals on one axis of the wheel, everything else left out
+    wheel::ask(0, true, now), wait(1200);
+    move(w, 0, 32767), wait(1200), move(w, 0, 0), wait(400), move(w, 0, -32768), wait(1200), move(w, 0, 0), wait(400);
+    move(w, 1, 32767), wait(1200), move(w, 1, 0), wait(400), move(w, 1, -32768), wait(1200), move(w, 1, 0), wait(400);
+    while (wheel::asking()) wheel::skip(now);
+    pump(), poll_state(0);
     move(w, 1, 32767);
-    check(buttons(poll_state(0)) == 0x4000 && poll_state(0)[15] == 255, "combined throttle");
+    check(wheel::ready && buttons(poll_state(0)) == 0x4000 && poll_state(0)[15] == gas_high, "one axis for both pedals: accelerator");
     move(w, 1, -32768);
-    check(buttons(poll_state(0)) == 0x8000 && poll_state(0)[16] == 255, "combined brake");
+    check(buttons(poll_state(0)) == 0x8000 && poll_state(0)[16] == brake_high, "one axis for both pedals: brake");
     SDL_JoystickClose(w);
-    SDL_JoystickDetachVirtual(wi); pump();
-    check(!buttons(poll_state(0)) && poll_state(0)[7] == 128, "wheel unplug neutral");
+    SDL_JoystickDetachVirtual(wi), pump();
+    check(!buttons(poll_state(0)) && poll_state(0)[7] == 128, "wheel unplugged: nothing pressed, straight");
+    wheel::ask(0, true, now);
+    check(!wheel::asking() && !wheel::notice.empty(), "without a wheel: %s", wheel::notice.c_str());
     wheel::close();
     std::filesystem::remove(file);
     SDL_Quit();

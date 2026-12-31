@@ -69,7 +69,9 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <bit>
 #include <mutex>
 #include <chrono>
 #include <cmath>
@@ -1016,6 +1018,8 @@ bool pad_bind_pressed(SDL_GameController *pad, const keymap::PadBind &bind, std:
 void poll_port(int port) {
     static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
     const bool racing = triggers || (port == 0 && wheel::enabled());
+    // the buttons that brake and accelerator press: with a wheel its table can name others (wheel.hpp)
+    const std::array<std::uint16_t, 2> pedal_bits = port == 0 && wheel::enabled() ? wheel::pedal_buttons() : racing ? std::array<std::uint16_t, 2>{kSquare, kCross} : std::array<std::uint16_t, 2>{kL2, kR2};
     static std::uint16_t shifted[4] = {};
     static Uint32 select_since[4] = {}, select_tap_until[4] = {};
     static bool select_combo[4] = {};
@@ -1082,7 +1086,7 @@ void poll_port(int port) {
         if (shifted[port] & kR1) pressed |= kR2;
         pressed |= keyboard;
 
-        const auto brake = racing ? kSquare : kL2, gas = racing ? kCross : kR2;
+        const auto [brake, gas] = pedal_bits;
         std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
         if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
             pressed |= brake;
@@ -1096,7 +1100,7 @@ void poll_port(int port) {
         stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
     }
     if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
-    if (g_menu.is_open() || wheel::step >= 0) g_block_input[port] = true;
+    if (g_menu.is_open()) g_block_input[port] = true;
     if (g_block_input[port]) {
         if (!pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
         pressed = 0;
@@ -1119,10 +1123,14 @@ void poll_port(int port) {
             if (pressed & (1u << i)) names += std::string(" ") + kNames[i];
         std::fprintf(stderr, "[pad] frame %llu port %d buttons %04X%s, left stick %u %u, right stick %u %u, l2 %u r2 %u\n",
                      static_cast<unsigned long long>(ps2::frames_run()), port + 1, pressed, names.empty() ? " none" : names.c_str(), lx, ly, rx, ry,
-                     pressed & (racing ? kSquare : kL2) ? l2 : 0, pressed & (racing ? kCross : kR2) ? r2 : 0);
+                     pressed & pedal_bits[0] ? l2 : 0, pressed & pedal_bits[1] ? r2 : 0);
     }
-    ps2::set_pad_pressure(racing ? 15 : 8, l2, port);
-    ps2::set_pad_pressure(racing ? 14 : 9, r2, port);
+    static std::array<std::uint16_t, 2> pressed_by[4];
+    for (int i = 0; i < 2; ++i)
+        if (pressed_by[port][i] && pressed_by[port][i] != pedal_bits[i]) ps2::set_pad_pressure(std::countr_zero(pressed_by[port][i]), 0xFF, port);  // it is a plain button again
+    pressed_by[port] = pedal_bits;
+    ps2::set_pad_pressure(std::countr_zero(pedal_bits[0]), l2, port);
+    ps2::set_pad_pressure(std::countr_zero(pedal_bits[1]), r2, port);
     ps2::set_pad_buttons(pressed, port);
     ps2::set_pad_axis(0, rx, port);
     ps2::set_pad_axis(1, ry, port);
@@ -1330,6 +1338,11 @@ void menu_paint(bool show_again = true) {
                                       keymap::pad_row_refusal(a).empty() ? keymap::pad_bind_name(g_keys.pad_inputs[a]) : "-"});
             v.key_note = g_key_note;
         }
+        if (g_menu.on_wheel_page()) {
+            for (int i = 0; i < static_cast<int>(wheel::actions().size()); ++i) v.wheel_rows.push_back({wheel::actions()[static_cast<std::size_t>(i)].label, wheel::text(i)});
+            v.wheel_note = wheel::notice;
+            if (wheel::asking()) v.wheel_prompt = wheel::prompt();
+        }
         v.volume = g_keys.volume;
         v.headroom_db = g_keys.headroom_db;
         v.mute = g_keys.mute;
@@ -1405,6 +1418,7 @@ void open_menu(const char *why) {
         const std::string pack = ps2::os::env("PS2_TEX_PACK");
         g_menu.set_tex_pack_row(!pack.empty() && pack != "0");
     }
+    g_menu.set_wheel_row(wheel::enabled());
     g_menu.set_tex_pack_usable(ps2::tex_pack_loaded());
     g_menu.set_key_rows(keymap::kChangeableCount);
     g_menu.set_input_mode(static_cast<int>(g_keys.input_mode));
@@ -1423,6 +1437,7 @@ void open_menu(const char *why) {
 
 void close_menu(const char *why) {
     if (!g_menu.is_open()) return;
+    wheel::stop();
     if (g_menu_scale) {
         g_auto_scale.enabled = g_auto_lowered = false;
         g_requested_scale = g_menu_scale;
@@ -1682,6 +1697,13 @@ void set_volume(int percent) {
     if (g_beep_on) g_beep_request = kBeepVolumeKind;  // the game waits and is silent: this is how loud it is now
 }
 
+// "Steering wheel" of F1, also on F6: what wheel, pedals and buttons do in this game (wheel.hpp)
+void show_wheel_page() {
+    const int rows = static_cast<int>(wheel::actions().size());
+    wheel::notice = wheel::devices.empty() ? "No wheel is plugged in" : wheel::ready ? "" : "Start with \"Ask for all\"";
+    g_menu.show_wheel(rows, wheel::ready ? 0 : rows);
+}
+
 // what an entry does; step is -1 or 1 for left and right (Enter and a click go forward)
 void menu_command(quickmenu::Command c, int step) {
     using quickmenu::Command;
@@ -1776,6 +1798,15 @@ void menu_command(quickmenu::Command c, int step) {
         break;
     }
     case Command::fullscreen: toggle_fullscreen(); break;
+    case Command::wheel:
+        show_wheel_page();
+        break;
+    case Command::wheel_line:
+        wheel::ask(g_menu.wheel_line(), false, SDL_GetTicks());
+        break;
+    case Command::wheel_all:
+        wheel::ask(0, true, SDL_GetTicks());
+        break;
     case Command::change_keys:
         g_menu.set_input_mode(static_cast<int>(g_keys.input_mode));
         refresh_controllers();
@@ -1942,9 +1973,36 @@ bool menu_pointer_volume(bool dragging) {
     return true;
 }
 
+// The keys of the page "Steering wheel". While it asks, everything is the page's: a click must not choose another line.
+bool wheel_page_event(const SDL_Event &e) {
+    if (!wheel::enabled() || g_menu.capturing()) return false;
+    if (e.type != SDL_KEYDOWN || e.key.repeat) return wheel::asking() && (e.type == SDL_KEYDOWN || e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEMOTION || e.type == SDL_MOUSEWHEEL);
+    const SDL_Scancode k = e.key.keysym.scancode;
+    const bool page = g_menu.is_open() && g_menu.on_wheel_page();
+    if (k == SDL_SCANCODE_F6 && !page) {
+        open_menu("key F6");
+        show_wheel_page();
+    } else if (page && (k == SDL_SCANCODE_F6 || is_menu_key(k))) {
+        close_menu("its key");
+        return true;
+    } else if (wheel::asking()) {
+        if (k == SDL_SCANCODE_ESCAPE) wheel::stop();
+        else if (k == SDL_SCANCODE_SPACE) wheel::skip(SDL_GetTicks());
+        else return true;
+        if (wheel::asking()) g_menu.highlight_wheel(wheel::question.line);
+    } else if (page && k == SDL_SCANCODE_DELETE) {
+        wheel::clear(g_menu.wheel_line());
+    } else {
+        return false;
+    }
+    menu_paint();
+    return true;
+}
+
 // Keys, buttons and the mouse for the menu. True when the event was the menu's (while it is open every key and button is).
 bool menu_event(const SDL_Event &e) {
     using quickmenu::Command;
+    if (wheel_page_event(e)) return true;
     if (!g_menu.is_open()) {
         if (e.type == SDL_KEYDOWN && !e.key.repeat && is_menu_key(e.key.keysym.scancode)) {
             open_menu((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode)).c_str());
@@ -2146,7 +2204,7 @@ void poll() {
                 std::fprintf(stderr, "[qa] focus lost\n");
             }
         }
-        if (ra::event(e, g_menu.is_open() || wheel::step >= 0)) continue;
+        if (ra::event(e, g_menu.is_open())) continue;
         if (wheel_force::event(e, g_window, g_menu.is_open())) continue;
         if (e.type == SDL_QUIT) {
             ps2::flush_memory_card();  // right away: a save made a moment ago must not wait for the emulation to wind down
@@ -2158,7 +2216,7 @@ void poll() {
             sound_device_event(e.adevice);
             continue;
         }
-        if (wheel::event(e, g_window)) continue;
+        if (wheel::event(e)) continue;
         if (menu_event(e)) continue;
         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
         // F1 the quick menu (menu_event), F5 quick save, F8 quick load, F9 "something is wrong here" (the game's own buttons: keys.ini,
@@ -2217,6 +2275,22 @@ void poll() {
     window_stage("reading the controllers");
     const auto after_events = ps2::hitch::on() ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
     for (int port = 0; port < ps2::pad_count(); ++port) poll_port(port);
+    if (wheel::enabled() && g_window) {
+        if (g_menu.is_open() && g_menu.on_wheel_page() && wheel::tick(SDL_GetTicks())) {
+            if (wheel::asking()) g_menu.highlight_wheel(wheel::question.line);
+            menu_paint();
+        }
+        static std::string told;
+        if (const std::string text = wheel::title(); text != told) {  // the title says it; full screen has none, so what has to be done also stands over the picture
+            told = text;
+            refresh_title();
+            if (!g_menu.is_open() && text.find("F6") != std::string::npos) {
+                g_note_text = text.substr(text.find("| ") + 2);
+                g_note_until = SDL_GetTicks() + 8000;
+                menu_paint(false);
+            }
+        }
+    }
     show_notice();
     if (!g_menu.is_open()) {
         auto msg = ra::notice();

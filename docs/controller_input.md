@@ -41,6 +41,26 @@ Confirming puts back the bindings the active mode uses (`Keyboard + Mouse`: the 
 
 ---
 
+## Steering Wheel
+
+A program started with `PS2_PAD_PROFILE=wheel` has the entry **Steering wheel** in the Quick Menu, also on **`F6`**. The page has a line for each action: steering left and right, accelerator, brake, then the buttons. It shows what each line uses now and how far it is pressed.
+
+- **Ask for all, one after the other** goes through the lines; `Enter` on a line asks for that one. The question stands in the picture. Steering and pedals are taken when they are held still for a moment, buttons when they are pressed. Buttons, the directions of a hat and further pedals (a clutch) count.
+- `Space` leaves a line as it is, `Delete` empties it, `Esc` stops.
+- The page says when something is used twice, refuses the steering as a pedal, and tells when the wheel is not plugged in.
+
+The choices are in `wheel.ini` beside `keys.ini`. A `wheel.ini` of the released versions is read and written anew with the first change.
+
+Without more information the lines have the names of the console's buttons. A game names them in one table, `PS2_WHEEL_ACTIONS`:
+
+```
+PS2_WHEEL_ACTIONS=up|Gear up|12;down|Gear down|11;look|Look back|10;accept|Accept (menus)|15|menu
+```
+
+Each part is `word|label|button|where`. The numbers of the buttons and what `where` can be are explained at the top of `host/wheel.hpp`. `menu` and places in memory need a profile that knows when the player drives (`wheel::player_drives`).
+
+---
+
 ## `keys.ini` Schema
 
 All input settings are stored in `keys.ini` alongside existing video and mouse options. Legacy `keys.ini` files without the new keys remain fully compatible and fall back to defaults.
@@ -100,4 +120,5 @@ Test targets in `CMakeLists.txt`:
 
 - `ps2keymaptest` (`tests/keymap_input_mode.cpp`) — `keys.ini` `input_mode`, `controller_port1_*`, and `pad_*` binding tests (requires `PS2_GENERATED` and SDL2).
 - `ps2quickmenuinputtest` (`tests/quickmenu_input_test.cpp`) — Quick Menu controls page, 3-second countdown capture, Restore Defaults popup, and K+M vs controller isolation tests (requires `PS2_GENERATED` and SDL2).
+- `PS2_PAD_PROFILE=wheel ps2padtest` — the steering wheel page with a virtual wheel and pedals: every line asked for, refusals, a new start, driving and menus, a `wheel.ini` of the released versions, unplugging.
 - `ps2padtest` (`host/pad_test.cpp`) — virtual controllers through the window's code: remapping, both modes, two controllers of the same model unplugged and plugged in again.

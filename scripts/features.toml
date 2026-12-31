@@ -41,6 +41,13 @@ with = "a wheel the system knows"
 genre = "racing"
 
 [[feature]]
+id = "controls.wheel-page"
+name = "Steering wheel page in F1 and on F6: every wheel, pedal and button is asked for in the picture"
+found = ["host/wheel.hpp", "PS2_WHEEL_ACTIONS"]
+test = "ps2padtest"
+genre = "racing"
+
+[[feature]]
 id = "controls.pedals"
 name = "Accelerator and brake on the triggers, face buttons stay free"
 found = ["host/wheel.hpp", "PS2_PAD_PROFILE"]

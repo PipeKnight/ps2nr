@@ -372,7 +372,7 @@ void pictures(const std::string &folder) {
 
 // ---- the window's own code. Commands: key:<SDL key name>, held:<the same, as a key that repeats>, pad:<SDL button name>, bar:<percent> (press on the volume's
 // bar), drag:<percent>, up, row:<n> (click it), removed, added (the device that plays, SDL's events), away (another window comes to the front), front (ours
-// again), wait:<ms>
+// again), wait:<ms>, wheel (plug a virtual wheel in: 3 axes, 4 buttons), axis:<n>:<value>, button:<n>:<0 or 1>
 
 void push(SDL_Event e) {
     SDL_PushEvent(&e);
@@ -455,6 +455,13 @@ int window(int count, char **commands) {
                 SDL_HideWindow(SDL_GetWindowFromID(1));
                 SDL_ShowWindow(SDL_GetWindowFromID(1));
             }
+            poll_input();
+        } else if (c == "wheel" || c.starts_with("axis:") || c.starts_with("button:")) {
+            static SDL_Joystick *wheel = nullptr;
+            const int n = std::atoi(what.c_str()), value = std::atoi(what.c_str() + what.find(':') + 1);
+            if (c == "wheel") wheel = SDL_JoystickOpen(SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_WHEEL, 3, 4, 0));
+            else if (c.starts_with("axis:")) SDL_JoystickSetVirtualAxis(wheel, n, static_cast<Sint16>(value));
+            else SDL_JoystickSetVirtualButton(wheel, n, static_cast<Uint8>(value));
             poll_input();
         } else if (c.starts_with("wait:")) {
             const Uint32 until = started + static_cast<Uint32>(std::atoi(what.c_str()));
