@@ -1,13 +1,3 @@
---- a/CMakeLists.txt
-+++ b/CMakeLists.txt
-@@ -1306,6 +1306,7 @@
-         endif()
-         # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
-         add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
-+        target_compile_definitions(ps2padtest PRIVATE TT_PAD_TEST)
-         target_include_directories(ps2padtest PRIVATE runtime/src)
-         target_link_libraries(ps2padtest PRIVATE ps2runtime SDL2::SDL2)
-         # the keys.ini widescreen line, no game and no window needed: ninja -C build/native-<game> ps2keymapwidescreentest
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
 @@ -25,7 +25,7 @@
@@ -143,261 +133,19 @@
  void restore_default_inputs(Config &config, std::vector<int> &changed) {
      changed.clear();
      const Config d = defaults();
---- /dev/null
-+++ b/host/pad_guess.hpp
-@@ -0,0 +1,218 @@
-+#pragma once
-+// Controllers for which SDL knows no button layout, for example an 8BitDo pad in its D-input mode on Windows. They used to be ignored. Now such a
-+// pad gets the usual layout for its number of buttons, axes and hats. It takes a port only when a button on it is pressed: many other devices
-+// also call themselves joysticks and must not take the first player's place. PS2_PAD_GUESS=0 turns it off.
-+#include <SDL.h>
-+#include "ps2/os.hpp"
-+#include <algorithm>
-+#include <cstdio>
-+#include <cstdlib>
-+#include <string>
-+#include <vector>
-+
-+namespace pad_guess {
-+struct Waiting {
-+    SDL_JoystickID id;
-+    SDL_Joystick *handle;
-+};
-+inline std::vector<Waiting> waiting;
-+
-+// The name for a message on the screen, whose font has ASCII only. Windows calls most such pads "Controller with 6 axes and 24 buttons".
-+inline std::string label(int vendor, const char *name) {
-+    if (vendor == 0x2DC8) return "8BitDo controller";
-+    std::string out;
-+    for (const char *c = name ? name : ""; *c && out.size() < 32; ++c)
-+        if (*c >= 32 && *c < 127) out += *c;
-+    return out.empty() ? "Unknown controller" : out;
-+}
-+
-+inline std::string label(SDL_Joystick *j) { return label(SDL_JoystickGetVendor(j), SDL_JoystickName(j)); }
-+
-+// Wheels, flight sticks and the like: made for playing, but no pad.
-+inline bool is_other(SDL_JoystickType type) { return type >= SDL_JOYSTICK_TYPE_WHEEL && type <= SDL_JOYSTICK_TYPE_THROTTLE; }
-+
-+inline bool is_pad(SDL_Joystick *j) {
-+    switch (SDL_JoystickGetType(j)) {
-+    case SDL_JOYSTICK_TYPE_WHEEL: case SDL_JOYSTICK_TYPE_FLIGHT_STICK: case SDL_JOYSTICK_TYPE_THROTTLE: case SDL_JOYSTICK_TYPE_DANCE_PAD:
-+    case SDL_JOYSTICK_TYPE_GUITAR: case SDL_JOYSTICK_TYPE_DRUM_KIT: return false;
-+    default: return SDL_JoystickNumButtons(j) >= 8 && (SDL_JoystickNumAxes(j) >= 2 || SDL_JoystickNumHats(j) >= 1);
-+    }
-+}
-+
-+// A trigger rests at one end of its axis, a stick in the middle.
-+inline bool rests_at_end(SDL_Joystick *j, int axis) {
-+    Sint16 first = 0;
-+    const Sint16 now = SDL_JoystickGetAxis(j, axis);
-+    return (SDL_JoystickGetAxisInitialState(j, axis, &first) ? std::min(first, now) : now) < -24000;
-+}
-+
-+inline std::string layout(SDL_Joystick *j) {
-+    const int buttons = SDL_JoystickNumButtons(j), axes = SDL_JoystickNumAxes(j), hats = SDL_JoystickNumHats(j);
-+    const bool pad_buttons = !hats && buttons >= 16;  // the d-pad as buttons 12 to 15
-+    std::string out;
-+    auto bind = [&](const char *what, const std::string &where) { out += std::string(what) + ":" + where + ","; };
-+    auto row = [&](std::initializer_list<const char *> names) {
-+        int n = 0;
-+        for (const char *name : names) {
-+            if (*name && n < buttons) bind(name, "b" + std::to_string(n));
-+            ++n;
-+        }
-+    };
-+    // Which axes are what. If nothing tells the two usual places of the right stick apart, both count: the unused one stays in the middle.
-+    std::string left, right;
-+    auto analog = [&](int l, int r) { left = "a" + std::to_string(l), right = "a" + std::to_string(r); };
-+    auto stick = [&](int x, int y) { bind("rightx", "a" + std::to_string(x)), bind("righty", "a" + std::to_string(y)); };
-+    if (axes >= 2) bind("leftx", "a0"), bind("lefty", "a1");
-+    if (axes >= 6) {
-+        const bool end[4] = {rests_at_end(j, 2), rests_at_end(j, 3), rests_at_end(j, 4), rests_at_end(j, 5)};
-+        if (end[0] && end[3] && !end[1] && !end[2]) analog(2, 5), stick(3, 4);
-+        else if (end[1] && end[2] && !end[0] && !end[3]) analog(3, 4), stick(2, 5);
-+        else if (end[2] && end[3] && !end[0] && !end[1]) analog(5, 4), stick(2, 3);  // brake and accelerator
-+        else stick(2, 5), stick(3, 4);
-+    } else if (axes == 5) {
-+        stick(3, 4), left = "+a2", right = "-a2";  // both triggers on one axis
-+    } else if (axes == 4) {
-+        stick(2, 3);
-+    }
-+    const char *l2 = left.empty() ? "lefttrigger" : "", *r2 = right.empty() ? "righttrigger" : "";
-+    if (buttons >= 15 && !pad_buttons)  // the order of the HID standard, with the never built C and Z buttons at 2 and 5
-+        row({"a", "b", "", "x", "y", "", "leftshoulder", "rightshoulder", l2, r2, "back", "start", "guide", "leftstick", "rightstick"});
-+    else if (buttons >= 12)  // most pads for DirectInput, after the PlayStation's
-+        row({"x", "a", "b", "y", "leftshoulder", "rightshoulder", l2, r2, "back", "start", "leftstick", "rightstick", pad_buttons ? "" : "guide"});
-+    else  // as on the Xbox
-+        row({"a", "b", "x", "y", "leftshoulder", "rightshoulder", "back", "start", "leftstick", "rightstick"});
-+    if (!left.empty()) bind("lefttrigger", left), bind("righttrigger", right);
-+    if (hats) bind("dpup", "h0.1"), bind("dpright", "h0.2"), bind("dpdown", "h0.4"), bind("dpleft", "h0.8");
-+    else if (pad_buttons) bind("dpup", "b12"), bind("dpdown", "b13"), bind("dpleft", "b14"), bind("dpright", "b15");
-+    else if (axes >= 2 && axes < 4) bind("dpleft", "-a0"), bind("dpright", "+a0"), bind("dpup", "-a1"), bind("dpdown", "+a1");  // no stick, only a d-pad
-+    return out;
-+}
-+
-+// The community's list of layouts, https://github.com/mdqinc/SDL_GameControllerDB, whose path PS2_PAD_LIST gives. It is asked only about devices
-+// that SDL does not know: a pad that works keeps the layout it has. PS2_PAD_LIST_PLATFORM asks for the entries of another system, for tests.
-+struct Entry {
-+    int rank;  // 0 the same device and version, 1 another version, 2 another connection (USB, Bluetooth)
-+    std::string name, map;
-+};
-+
-+// The layout without the buttons, axes and hats that this device does not have; nothing if too little is left to play.
-+inline std::string fitted(SDL_Joystick *j, const std::string &map) {
-+    std::string out;
-+    bool cross = false, steer = false;
-+    for (std::size_t at = 0; at < map.size();) {
-+        const std::size_t end = std::min(map.find(',', at), map.size()), colon = map.find(':', at);
-+        if (colon < end) {
-+            std::size_t v = colon + 1;
-+            if (v < end && (map[v] == '+' || map[v] == '-')) ++v;
-+            const char kind = v < end ? map[v] : ' ';
-+            const bool number = v + 1 < end && map[v + 1] >= '0' && map[v + 1] <= '9';
-+            const int n = number ? std::atoi(map.c_str() + v + 1) : 0;
-+            const bool lacks = number && ((kind == 'b' && n >= SDL_JoystickNumButtons(j)) || (kind == 'a' && n >= SDL_JoystickNumAxes(j)) || (kind == 'h' && n >= SDL_JoystickNumHats(j)));
-+            if (!lacks) {
-+                const std::string what = map.substr(at, colon - at);
-+                cross |= what == "a";
-+                steer |= what == "leftx" || what == "dpleft";
-+                out += map.substr(at, end - at) + ",";
-+            }
-+        }
-+        at = end + 1;
-+    }
-+    return cross && steer ? out : std::string();
-+}
-+
-+inline std::vector<Entry> entries(SDL_Joystick *j) {
-+    std::vector<Entry> found;
-+    const std::string path = ps2::os::env("PS2_PAD_LIST");
-+    const int vendor = SDL_JoystickGetVendor(j), product = SDL_JoystickGetProduct(j);
-+    if (path.empty() || !vendor || !product) return found;
-+    std::FILE *f = ps2::os::open(path, "rb");
-+    if (!f) {
-+        std::fprintf(stderr, "[pad] cannot read the list of layouts %s\n", path.c_str());
-+        return found;
-+    }
-+    std::string platform = ps2::os::env("PS2_PAD_LIST_PLATFORM");
-+    platform = "platform:" + (platform.empty() ? std::string(SDL_GetPlatform()) : platform) + ",";
-+    // A device number in the list: connection, checksum, vendor, 0, product, 0, version, driver; two bytes each, the low one first
-+    auto swapped = [](int v) {
-+        char s[5];
-+        std::snprintf(s, sizeof s, "%02x%02x", v & 255, v >> 8 & 255);
-+        return std::string(s);
-+    };
-+    char guid[33] = {};
-+    SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(j), guid, sizeof(guid));
-+    const std::string own = guid, device = swapped(vendor) + "0000" + swapped(product) + "0000";
-+    char line[2048];
-+    while (std::fgets(line, sizeof line, f)) {
-+        std::string s = line;
-+        if (s.size() < 40 || s[0] == '#' || s.compare(8, 16, device) || s.find(platform) == std::string::npos) continue;
-+        const std::size_t a = s.find(','), b = s.find(',', a + 1);
-+        if (a != 32 || b == std::string::npos) continue;
-+        while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
-+        Entry e{s.compare(0, 4, own, 0, 4) ? 2 : s.compare(24, 4, own, 24, 4) ? 1 : 0, s.substr(a + 1, b - a - 1), s.substr(b + 1)};
-+        e.map.erase(e.map.find(platform));
-+        e.map = fitted(j, e.map);
-+        if (!e.map.empty()) found.push_back(std::move(e));
-+    }
-+    std::fclose(f);
-+    std::stable_sort(found.begin(), found.end(), [](const Entry &a, const Entry &b) { return a.rank < b.rank; });
-+    return found;
-+}
-+
-+// A new device without a layout: true if the list has one for it, which SDL knows then.
-+inline bool from_list(int device, std::string &name) {
-+    SDL_Joystick *j = SDL_JoystickOpen(device);
-+    if (!j) return false;
-+    char guid[33] = {};
-+    SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(j), guid, sizeof(guid));
-+    bool known = false;
-+    for (const Entry &e : entries(j)) {
-+        if (SDL_GameControllerAddMapping((std::string(guid) + "," + e.name + "," + e.map).c_str()) < 0 || !SDL_IsGameController(device)) continue;
-+        name = e.name;
-+        known = true;
-+        break;
-+    }
-+    SDL_JoystickClose(j);
-+    return known;
-+}
-+
-+// A new device without a layout. True if it is a pad that now waits for its first button.
-+inline bool offer(int device) {
-+    const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(device);
-+    for (const Waiting &w : waiting)
-+        if (w.id == id) return false;
-+    SDL_Joystick *j = SDL_JoystickOpen(device);
-+    if (!j) return false;
-+    if (!is_pad(j)) {
-+        SDL_JoystickClose(j);
-+        return false;
-+    }
-+    waiting.push_back({id, j});
-+    return true;
-+}
-+
-+inline void forget(SDL_JoystickID id) {
-+    for (std::size_t i = 0; i < waiting.size(); ++i)
-+        if (waiting[i].id == id) {
-+            SDL_JoystickClose(waiting[i].handle);
-+            waiting.erase(waiting.begin() + static_cast<std::ptrdiff_t>(i));
-+            return;
-+        }
-+}
-+
-+// The first button of a waiting pad: gives SDL the layout. Returns the device's number for SDL_GameControllerOpen, or -1.
-+inline int accept(SDL_JoystickID id, std::string &name, std::string &map) {
-+    for (const Waiting &w : waiting) {
-+        if (w.id != id) continue;
-+        char guid[33] = {};
-+        SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(w.handle), guid, sizeof(guid));
-+        name = label(w.handle);
-+        map = layout(w.handle);
-+        std::string plain = name;
-+        std::replace(plain.begin(), plain.end(), ',', ' ');
-+        if (SDL_GameControllerAddMapping((std::string(guid) + "," + plain + "," + map).c_str()) < 0) return -1;
-+        for (int i = 0; i < SDL_NumJoysticks(); ++i)
-+            if (SDL_JoystickGetDeviceInstanceID(i) == id) return SDL_IsGameController(i) ? i : -1;
-+    }
-+    return -1;
-+}
-+}  // namespace pad_guess
 --- a/host/pad_test.cpp
 +++ b/host/pad_test.cpp
-@@ -21,6 +21,8 @@
+@@ -21,8 +21,8 @@
  #include "ps2/os.hpp"
  #include "wheel.hpp"
  #include "../tests/released_wheel.hpp"
-+#include "start_hint.hpp"
+-#include "pad_ports.hpp"
+ #include "start_hint.hpp"
 +#include "pad_ports.hpp"
  
  #include <algorithm>
  #include <cmath>
-@@ -42,9 +44,12 @@
- 
- // One pass of the window's input code, then the frame boundary the emulation would reach: the host's pad state only goes on to the
- // console's ports when the emulation takes it over once per frame (latch_pads in runtime/src/system.cpp, since 2026-10-25).
-+std::uint64_t g_test_frames = 0;
- void pump() {
-+    pad_ports::frames = [] { return g_test_frames; };
-     poll_input();
-     ps2::latch_pads_now();
-+    ++g_test_frames;
- }
- 
- void check(bool ok, const char *format, ...) {
-@@ -105,7 +110,7 @@
-     v.low = low;
-     v.high = high;
-     ++v.rumbles;
--    return 0;
-+    return virtual_rumble_success();
- }
- 
- void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
-@@ -475,6 +480,434 @@
+@@ -480,6 +480,67 @@
      return g_failed ? 1 : 0;
  }
  
@@ -462,294 +210,31 @@
 +    return g_failed != 0;
 +}
 +
-+SDL_Joystick *plug_unknown(int axes, int buttons, int hats, std::initializer_list<int> triggers, SDL_JoystickType type);
-+void unplug_unknown(SDL_Joystick *j);
-+
-+// Which port a controller gets when it comes back, and what the game sees meanwhile (host/pad_ports.hpp).
-+void test_ports() {
-+    std::printf("controllers that come back\n");
-+    using pad_ports::Mark;
-+    SDL_JoystickGUID one{}, two{};
-+    one.data[0] = 1, two.data[0] = 2;
-+    const auto like = [](const Mark &a, const Mark &b) { return pad_ports::likeness(a, b); };
-+    check(!like({}, {}) && !like({true, one, "", ""}, {true, two, "", ""}), "another model is another controller");
-+    check(like({true, one, "s1", ""}, {true, two, "s1", ""}), "the same serial by cable and by radio: the same controller");
-+    check(!like({true, one, "s1", "p"}, {true, one, "s2", "p"}), "two of one model with their own serials are told apart");
-+    check(like({true, one, "s", "p1"}, {true, one, "s", "p1"}) > like({true, one, "s", "p1"}, {true, one, "s", "p2"}), "a serial that all have: the socket decides");
-+    check(!like({true, one, "", "p"}, {true, two, "", "p"}), "another model in the same socket is another controller");
-+
-+    const auto on = [](int port) { return exchange(port, {0x01, 0x42, 0x00, 0x00, 0x00})[1] != 0xFF; };
-+    const auto drives = [](int n, int port) {  // Circle on controller n arrives in this port and in no other
-+        button(n, SDL_CONTROLLER_BUTTON_B, true);
-+        const bool here = buttons(poll_state(port)) == (1u << 13), there = buttons(poll_state(1 - port)) == (1u << 13);
-+        button(n, SDL_CONTROLLER_BUTTON_B, false);
-+        return here && !there;
-+    };
-+    const auto in = [](int n) { plug(n), pump(); };
-+    const auto out = [](int n) { unplug(n), pump(); };
-+    const auto later = [] { for (std::uint64_t i = 0; i <= pad_ports::kEmptyFrames; ++i) pump(); };
-+    const auto key = [](SDL_Scancode code) {
-+        SDL_Event e{};
-+        e.type = SDL_KEYDOWN;
-+        e.key.keysym.scancode = code;
-+        SDL_PushEvent(&e);
-+        pump();
-+    };
-+    const auto swap = [&] {  // quick menu, Change keys, the last line above "Restore"
-+        key(SDL_SCANCODE_F1);
-+        for (SDL_Scancode k : {SDL_SCANCODE_UP, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN, SDL_SCANCODE_UP, SDL_SCANCODE_UP, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN}) key(k);
-+        key(SDL_SCANCODE_F1);
-+        pump();
-+    };
-+    in(0), in(1);
-+    set_up_pad(1);
-+    check(drives(0, 0) && drives(1, 1), "A is player 1, B player 2");
-+    out(1), out(0);
-+    check(on(0) == !pad_ports::kEmptyFrames && !on(1), "both pulled out: port 1 follows PS2_PAD_EMPTY, port 2 is empty");
-+    in(1);
-+    check(drives(1, 1), "B comes back first and is player 2 again");
-+    in(0);
-+    check(on(0) && drives(0, 0) && drives(1, 1), "A comes back and is player 1 again");
-+    out(0);
-+    check(on(0) == !pad_ports::kEmptyFrames && on(1), "A pulled out: port 1 follows PS2_PAD_EMPTY, port 2 is not disturbed");
-+    in(0);
-+    check(on(0) && drives(0, 0), "A back at once: port 1 has it again");
-+    unplug(0), plug(0), pump();
-+    check(on(0), "a break shorter than one picture is not shown to the game");
-+    drives(0, 0), out(0), later();
+ SDL_Joystick *plug_unknown(int axes, int buttons, int hats, std::initializer_list<int> triggers, SDL_JoystickType type);
+ void unplug_unknown(SDL_Joystick *j);
+ 
+@@ -535,12 +596,12 @@
+     unplug(0), plug(0), pump();
+     check(on(0), "a break shorter than one picture is not shown to the game");
+     drives(0, 0), out(0), later();
+-    tt_test_keys[SDL_SCANCODE_RETURN] = 1, pump();
+-    check(buttons(poll_state(0)) == 0x4000, "a moment later the keyboard has port 1");
+-    tt_test_keys[SDL_SCANCODE_RETURN] = 0, pump();
 +    tt_test_keys[SDL_SCANCODE_Z] = 1, pump();
 +    check(buttons(poll_state(0)) == 0x1000, "a moment later the keyboard has port 1");
 +    tt_test_keys[SDL_SCANCODE_Z] = 0, pump();
-+    in(0), drives(0, 0);
+     in(0), drives(0, 0);
+-    tt_test_keys[SDL_SCANCODE_RETURN] = 1, pump();
+-    tt_test_keys[SDL_SCANCODE_RETURN] = 0, pump();
 +    tt_test_keys[SDL_SCANCODE_Z] = 1, pump();
 +    tt_test_keys[SDL_SCANCODE_Z] = 0, pump();
-+    out(0);
-+    check(on(0), "player 1 used the keyboard last: a controller that goes to sleep does not empty the port");
-+    in(0), drives(0, 0);
-+    key(SDL_SCANCODE_F1);
-+    unplug(0);
-+    for (std::uint64_t i = 0; i < 2 * pad_ports::kEmptyFrames; ++i) poll_input();  // no frame of the game
-+    key(SDL_SCANCODE_F1);
-+    check(on(0) == !pad_ports::kEmptyFrames, "unplugging in the quick menu honours PS2_PAD_EMPTY");
-+    later();
-+    check(on(0), "and then the keyboard");
-+    in(0), swap();
-+    check(drives(0, 1) && drives(1, 0), "swapped in the quick menu: A is player 2, B player 1");
-+    out(1), out(0), in(0), in(1);
-+    check(drives(0, 1) && drives(1, 0), "both come back to the ports that the player chose");
-+    out(1), later(), swap();
-+    check(on(0) && !on(1) && drives(0, 0), "alone with A, swapped: A is player 1");
-+    out(0), later(), in(1);
-+    check(drives(1, 1), "B had port 2 last");
-+    in(0);
-+    check(drives(0, 0), "A had port 1 last");
-+    out(1);
-+    if (ps2::os::env("PS2_PAD_GUESS") != "0") {
-+        const auto join = [] {  // a pad without a layout takes its port with its first button
-+            SDL_Joystick *j = plug_unknown(6, 24, 1, {}, SDL_JOYSTICK_TYPE_UNKNOWN);
-+            SDL_JoystickSetVirtualButton(j, 0, SDL_PRESSED), pump();
-+            SDL_JoystickSetVirtualButton(j, 0, SDL_RELEASED), pump();
-+            return j;
-+        };
-+        SDL_GameController *none[pad_ports::kMost] = {};
-+        SDL_Joystick *u = join();
-+        check(on(0) && on(1), "one without a layout is player 2");
-+        const SDL_JoystickGUID model = SDL_JoystickGetGUID(u);
-+        unplug_unknown(u), pump();
-+        check(!on(1) && pad_ports::missed(model, none, 2) && !pad_ports::missed(two, none, 2), "pulled out: its model is missed, another one is not");
-+        out(0), later();
-+        u = join();
-+        check(on(1), "back before player 1: player 2 again");
-+        unplug_unknown(u), pump();
-+    } else {
-+        out(0);
-+    }
-+    later();
-+}
-+
-+// Pads without a layout in SDL (host/pad_guess.hpp), as Windows shows them: a number of buttons, axes and hats, and no more.
-+SDL_Joystick *plug_unknown(int axes, int buttons, int hats, std::initializer_list<int> triggers, SDL_JoystickType type = SDL_JOYSTICK_TYPE_UNKNOWN) {
-+    SDL_VirtualJoystickDesc desc;
-+    SDL_zero(desc);
-+    desc.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
-+    desc.type = static_cast<Uint16>(type);
-+    desc.naxes = static_cast<Uint16>(axes);
-+    desc.nbuttons = static_cast<Uint16>(buttons);
-+    desc.nhats = static_cast<Uint16>(hats);
-+    desc.vendor_id = 0x2DC8;  // 8BitDo; the product number tells the cases of this test apart
-+    desc.product_id = static_cast<Uint16>(0x7000 + axes * 256 + buttons + static_cast<int>(triggers.size() ? *triggers.begin() : 0) * 32);
-+    desc.name = "Controller with some axes, buttons and a hat";
-+    const int device = SDL_JoystickAttachVirtualEx(&desc);
-+    SDL_Joystick *j = device >= 0 ? SDL_JoystickOpen(device) : nullptr;
-+    if (!j) return nullptr;
-+    for (int a : triggers) SDL_JoystickSetVirtualAxis(j, a, SDL_JOYSTICK_AXIS_MIN);
-+    pump();
-+    return j;
-+}
-+
-+void unplug_unknown(SDL_Joystick *j) {
-+    const SDL_JoystickID id = SDL_JoystickInstanceID(j);
-+    SDL_JoystickClose(j);
-+    for (int i = 0; i < SDL_NumJoysticks(); ++i)
-+        if (SDL_JoystickGetDeviceInstanceID(i) == id) {
-+            SDL_JoystickDetachVirtual(i);
-+            break;
-+        }
-+    pump();
-+}
-+
-+void test_unknown_pads(bool classic) {
-+    struct Case { const char *name; int axes, buttons, hats; std::initializer_list<int> triggers; int cross, circle, square, triangle, l1, r1, start, r2_axis, r2_button, stick_x; };
-+    const Case cases[] = {
-+        {"6 axes, 24 buttons, hat, triggers on 2 and 5 (8BitDo, D-input)", 6, 24, 1, {2, 5}, 0, 1, 3, 4, 6, 7, 11, 5, -1, 3},
-+        {"6 axes, 16 buttons, hat, triggers on 3 and 4", 6, 17, 1, {3, 4}, 0, 1, 3, 4, 6, 7, 11, 4, -1, 2},
-+        {"6 axes, 24 buttons, hat, only trigger buttons", 6, 25, 1, {}, 0, 1, 3, 4, 6, 7, 11, -1, 9, 3},
-+        {"4 axes, 12 buttons, hat", 4, 12, 1, {}, 1, 2, 0, 3, 4, 5, 9, -1, 7, 2},
-+        {"5 axes, 10 buttons, hat", 5, 10, 1, {}, 0, 1, 2, 3, 4, 5, 7, -1, -1, 3},
-+        {"2 axes, 10 buttons (d-pad only)", 2, 10, 0, {}, 0, 1, 2, 3, 4, 5, 7, -1, -1, -1},
-+    };
-+    for (const Case &c : cases) {
-+        std::printf("unknown pad: %s\n", c.name);
-+        SDL_Joystick *j = plug_unknown(c.axes, c.buttons, c.hats, c.triggers);
-+        check(j && !SDL_IsGameController(SDL_NumJoysticks() - 1), "SDL knows no layout for it");
-+        if (!j) continue;
-+        auto press = [&](int b, bool down) { SDL_JoystickSetVirtualButton(j, b, down ? SDL_PRESSED : SDL_RELEASED); pump(); };
-+        press(c.cross, true);
-+        check(buttons(poll_state(0)) == 0, "the first press only lets it join");
-+        press(c.cross, false);
-+        poll_state(0);
-+        const std::pair<int, int> map[] = {{c.cross, 14}, {c.circle, 13}, {c.square, 15}, {c.triangle, 12}, {c.l1, 10}, {c.r1, 11}, {c.start, 3}};
-+        for (const auto &[b, bit] : map) {
-+            press(b, true);
-+            check(buttons(poll_state(0)) == (1u << bit), "button %d: %04X, expected bit %d", b, buttons(poll_state(0)), bit);
-+            press(b, false);
-+        }
-+        if (c.hats) SDL_JoystickSetVirtualHat(j, 0, SDL_HAT_UP);
-+        else SDL_JoystickSetVirtualAxis(j, 1, SDL_JOYSTICK_AXIS_MIN);
-+        pump();
-+        check(buttons(poll_state(0)) & 0x10, "d-pad up: %04X", buttons(poll_state(0)));
-+        if (c.hats) SDL_JoystickSetVirtualHat(j, 0, SDL_HAT_CENTERED);
-+        else SDL_JoystickSetVirtualAxis(j, 1, 0);
-+        SDL_JoystickSetVirtualAxis(j, 0, SDL_JOYSTICK_AXIS_MIN);
-+        pump();
-+        check(poll_state(0)[7] < 8, "left stick to the left: %02X", poll_state(0)[7]);
-+        SDL_JoystickSetVirtualAxis(j, 0, 0);
-+        if (classic && c.stick_x >= 0) {
-+            SDL_JoystickSetVirtualAxis(j, c.stick_x, SDL_JOYSTICK_AXIS_MAX);
-+            pump();
-+            check(poll_state(0)[5] > 0xF0, "right stick to the right: %02X", poll_state(0)[5]);
-+            SDL_JoystickSetVirtualAxis(j, c.stick_x, 0);
-+        }
-+        if (classic && c.r2_axis >= 0) {
-+            SDL_JoystickSetVirtualAxis(j, c.r2_axis, 0);
-+            pump();
-+            const int half = poll_state(0)[20];
-+            check(half > 0x50 && half < 0xB0, "right trigger half pressed: R2 pressure %02X", half);
-+            SDL_JoystickSetVirtualAxis(j, c.r2_axis, SDL_JOYSTICK_AXIS_MIN);
-+        }
-+        pump();
-+        if (classic && c.r2_button >= 0) {
-+            press(c.r2_button, true);
-+            check(buttons(poll_state(0)) == (1u << 9), "right trigger button: %04X", buttons(poll_state(0)));
-+            press(c.r2_button, false);
-+        }
-+        unplug_unknown(j);
-+    }
-+    std::printf("devices that nobody touches\n");
-+    SDL_Joystick *phantom = plug_unknown(6, 32, 1, {}), *wheel_like = plug_unknown(4, 14, 1, {}, SDL_JOYSTICK_TYPE_WHEEL);
-+    plug(0);
-+    pump();
-+    button(0, SDL_CONTROLLER_BUTTON_A, true);
-+    check(buttons(poll_state(0)) == (1u << 14), "a known pad plugged in later is still player 1: %04X", buttons(poll_state(0)));
-+    button(0, SDL_CONTROLLER_BUTTON_A, false);
-+    check(exchange(1, {0x01, 0x42, 0x00, 0x00, 0x00})[1] == 0xFF, "port 2 is empty");
-+    unplug(0);
-+    unplug_unknown(wheel_like);
-+    unplug_unknown(phantom);
-+}
-+
-+// The list of layouts (PS2_PAD_LIST): every 8BitDo entry for Windows on a virtual pad with that product number, each button, hat and axis it
-+// names pressed alone. Virtual pads have a connection of their own, so this takes the way of an entry for another connection.
-+int test_list(const std::string &path) {
-+    std::FILE *f = ps2::os::open(path, "rb");
-+    check(f != nullptr, "the list can be read");
-+    if (!f) return 1;
-+    struct Target { const char *field; int bit; int at; bool low; };  // at: the byte of the answer that a stick moves
-+    const Target targets[] = {{"a", 14, 0, false}, {"b", 13, 0, false}, {"x", 15, 0, false}, {"y", 12, 0, false}, {"leftshoulder", 10, 0, false}, {"rightshoulder", 11, 0, false},
-+        {"leftstick", 1, 0, false}, {"rightstick", 2, 0, false}, {"start", 3, 0, false}, {"lefttrigger", 8, 0, false}, {"righttrigger", 9, 0, false}, {"dpup", 4, 0, false}, {"dpdown", 6, 0, false},
-+        {"dpleft", 7, 0, false}, {"dpright", 5, 0, false}, {"leftx", 0, 7, false}, {"lefty", 0, 8, false}, {"rightx", 0, 5, false}, {"righty", 0, 6, false}};
-+    char line[2048];
-+    int entries = 0, last = -1;
-+    while (std::fgets(line, sizeof line, f)) {
-+        const std::string s = line;
-+        if (s.size() < 40 || s.compare(8, 8, "c82d0000") || s.find("platform:Windows,") == std::string::npos) continue;
-+        const int product = static_cast<int>(std::strtol((s.substr(18, 2) + s.substr(16, 2)).c_str(), nullptr, 16));
-+        if (product == last) continue;
-+        last = product;
-+        ++entries;
-+        SDL_VirtualJoystickDesc desc;
-+        SDL_zero(desc);
-+        desc.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
-+        desc.naxes = 6;
-+        desc.nbuttons = 24;
-+        desc.nhats = 1;
-+        desc.vendor_id = 0x2DC8;
-+        desc.product_id = static_cast<Uint16>(product);
-+        desc.name = "Controller with some axes, buttons and a hat";
-+        const int device = SDL_JoystickAttachVirtualEx(&desc);
-+        SDL_Joystick *j = device >= 0 ? SDL_JoystickOpen(device) : nullptr;
-+        if (entries == 1) {  // two pads of one model at once, as when both are connected before the game starts
-+            desc.name = "The same model with another name";
-+            const int second = SDL_JoystickAttachVirtualEx(&desc);
-+            SDL_Joystick *k = second >= 0 ? SDL_JoystickOpen(second) : nullptr;
-+            pump();
-+            const std::size_t at = s.find(",a:b");
-+            const int cross = at == std::string::npos ? 0 : std::atoi(s.c_str() + at + 4);
-+            if (k) SDL_JoystickSetVirtualButton(k, cross, SDL_PRESSED);
-+            pump();
-+            check(buttons(exchange(0, {0x01, 0x42, 0x00, 0x00, 0x00})) == 0, "two pads of one model: the first one is still");
-+            check(buttons(exchange(1, {0x01, 0x42, 0x00, 0x00, 0x00})) == 0x4000, "two pads of one model: the second one joins too and presses cross");
-+            if (k) unplug_unknown(k);
-+        }
-+        pump();
-+        const std::string name = s.substr(33, s.find(',', 33) - 33);
-+        int right = 0, wrong = 0;
-+        std::string which;
-+        poll_state(0);
-+        for (const Target &t : targets) {
-+            const std::string key = std::string(",") + t.field + ":";
-+            const std::size_t at = s.find(key);
-+            if (at == std::string::npos) continue;
-+            std::string v = s.substr(at + key.size(), s.find(',', at + 1) - at - key.size());
-+            const char sign = v[0] == '+' || v[0] == '-' ? v[0] : ' ';
-+            if (sign != ' ') v.erase(0, 1);
-+            const int n = std::atoi(v.c_str() + 1), rest = t.at || sign != ' ' ? 0 : SDL_JOYSTICK_AXIS_MIN;
-+            auto set = [&](bool on) {
-+                if (v[0] == 'b') SDL_JoystickSetVirtualButton(j, n, on ? SDL_PRESSED : SDL_RELEASED);
-+                else if (v[0] == 'h') SDL_JoystickSetVirtualHat(j, n, static_cast<Uint8>(on ? std::atoi(v.c_str() + v.find('.') + 1) : SDL_HAT_CENTERED));
-+                else SDL_JoystickSetVirtualAxis(j, n, static_cast<Sint16>(on ? (sign == '-' ? SDL_JOYSTICK_AXIS_MIN : SDL_JOYSTICK_AXIS_MAX) : rest));
-+                pump();
-+            };
-+            if (v[0] == 'a' && rest) set(false);
-+            set(true);
-+            const auto a = poll_state(0);
-+            const bool ok = t.at ? a[t.at] > 0xF0 || a[t.at] < 0x10 : (buttons(a) >> t.bit & 1) != 0;
-+            set(false);
-+            if (v[0] == 'a' && rest) SDL_JoystickSetVirtualAxis(j, n, 0);
-+            pump();
-+            ok ? ++right : ++wrong;
-+            if (!ok) which += std::string(" ") + t.field;
-+        }
-+        check(j && right >= 8 && !wrong, "%04x %-24s %2d right, %d wrong%s", product, name.c_str(), right, wrong, which.c_str());
-+        if (j) unplug_unknown(j);
-+    }
-+    std::fclose(f);
-+    check(entries > 50, "%d entries tried", entries);
-+    std::printf("list test: %d checks, %d failed\n", g_checks, g_failed);
-+    SDL_Quit();
-+    return g_failed ? 1 : 0;
-+}
-+
+     out(0);
+     check(on(0), "player 1 used the keyboard last: a controller that goes to sleep does not empty the port");
+     in(0), drives(0, 0);
+@@ -768,6 +829,70 @@
+     return g_failed ? 1 : 0;
+ }
+ 
 +// the driving layout, and that it replaces the old default keys only where nobody has changed them
 +void test_key_layout() {
 +    using namespace keymap;
@@ -814,25 +299,10 @@
 +}
 +
 +// the note at the start that says how to leave the game
-+void test_start_hint() {
-+    const auto shown = [](int pictures, bool wanted, int menu_at, int other_until) {
-+        start_hint::Hint hint;
-+        int times = 0, first = 0;
-+        for (int i = 1; i <= pictures; ++i)
-+            if (hint.due(wanted, i == menu_at, i < other_until) && ++times == 1) first = i;
-+        return std::pair<int, int>{times, first};
-+    };
-+    const int n = start_hint::kPictures;
-+    check(shown(1000, true, 0, 0) == std::pair<int, int>{1, n}, "the start hint comes once, after the first second of pictures");
-+    check(shown(1000, true, 0, 700) == std::pair<int, int>{1, 700}, "it waits for another note to go");
-+    check(shown(1000, true, 10, 0).first == 0, "not after the player has opened the menu");
-+    check(shown(1000, false, 0, 0).first == 0, "PS2_START_HINT=0 leaves it out");
-+}
-+
- int main() {
-     std::setvbuf(stdout, nullptr, _IONBF, 0);
-     SDL_SetMainReady();
-@@ -490,6 +923,11 @@
+ void test_start_hint() {
+     const auto shown = [](int pictures, bool wanted, int menu_at, int other_until) {
+         start_hint::Hint hint;
+@@ -798,6 +923,11 @@
      ps2::iop::sio2::reset();
      if (wheel::enabled()) return test_wheel();
      pump();
@@ -844,7 +314,7 @@
  
      std::printf("port 1 with no controller (the keyboard drives it)\n");
      {
-@@ -498,6 +936,34 @@
+@@ -806,6 +936,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
  
@@ -879,48 +349,17 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -654,8 +1120,10 @@
-         check(buttons(poll_state(0)) == (1u << 14), "plugged in again while running: A -> cross works");
-         unplug(0);
-         pump();
-+        check((poll_state(0)[1] == 0xFF) == (pad_ports::kEmptyFrames != 0), "pulled out while A was held: PS2_PAD_EMPTY");
-+        for (std::uint64_t i = 0; i <= pad_ports::kEmptyFrames; ++i) pump();
-         const auto a = poll_state(0);
--        check(buttons(a) == 0 && a[7] == 0x80, "pulled out while A was held: no button stays stuck (%04X)", buttons(a));
-+        check(a[1] != 0xFF && buttons(a) == 0 && a[7] == 0x80, "then the keyboard has the port: no button stays stuck (%04X)", buttons(a));
-         plug(0);
-         pump();
-         axis(0, SDL_CONTROLLER_AXIS_LEFTX, -32768);
-@@ -712,7 +1180,7 @@
-             return bits;
-         };
-         const auto key = [](SDL_Scancode k, bool down) {  // SDL has no virtual keyboard: its table of held keys is written
--            const_cast<Uint8 *>(SDL_GetKeyboardState(nullptr))[k] = down;
-+            tt_test_keys[k] = down;
-             pump();
-         };
-         const auto keys_page = [&](int down) {  // Guide, up over Quit to Change keys, and `down` lines into the page
-@@ -903,6 +1371,17 @@
- 
-     unplug(0);
-     pump();
-+    ps2::os::set_env("PS2_MULTITAP", "0");
-+    ps2::iop::sio2::read_switches();
-+    check(ps2::pad_count() == 2, "back to two ports");
-+    if (const std::string list = ps2::os::env("PS2_PAD_LIST"); !list.empty()) return test_list(list);
-+    if (const std::string guess = ps2::os::env("PS2_PAD_GUESS"); guess != "0") {
-+        const std::string profile = ps2::os::env("PS2_PAD_PROFILE");
-+        test_unknown_pads(profile.empty() || profile == "classic");
-+    }
-+    test_ports();
+@@ -1222,6 +1380,7 @@
+         test_unknown_pads(profile.empty() || profile == "classic");
+     }
+     test_ports();
 +    test_key_layout();
-+    test_start_hint();
+     test_start_hint();
      std::printf("pad test: %d checks, %d failed\n", g_checks, g_failed);
      SDL_Quit();
-     return g_failed ? 1 : 0;
 --- a/host/window.cpp
 +++ b/host/window.cpp
-@@ -85,10 +85,13 @@
+@@ -85,12 +85,12 @@
  #include <vector>
  
  #include "keymap.hpp"
@@ -930,27 +369,12 @@
  #include "mic.hpp"
  #include "quickmenu.hpp"
  #include "slow_hint.hpp"
-+#include "start_hint.hpp"
+-#include "pad_guess.hpp"
+-#include "pad_ports.hpp"
+ #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
- #include "ps2/hitch.hpp"
-@@ -108,6 +111,15 @@
- #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
- #endif
- 
-+int virtual_rumble_success() {
-+    // sdl2-compat through 2.32.76 forwards the SDL2 int to SDL3 as a bool.
-+    // Returning 0 there leaves SDL3's cached motor state at zero, so it
-+    // suppresses the subsequent stop. Native SDL2 expects 0 on success.
-+    SDL_version v{};
-+    SDL_GetVersion(&v);
-+    return v.major == 2 && v.minor == 32 && v.patch >= 50 && v.patch <= 76 ? 1 : 0;
-+}
-+
- namespace {
- 
- enum Button : std::uint16_t {
-@@ -212,6 +224,7 @@
+@@ -224,6 +224,7 @@
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
  bool g_block_input[4] = {};
@@ -958,220 +382,7 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
-@@ -431,6 +444,7 @@
-         }
-         if (other_port > 0) {
-             std::swap(g_pads[0], g_pads[other_port]);
-+            std::swap(pad_ports::last[0], pad_ports::last[other_port]);
-             std::fprintf(stderr, "[pad] %s switched to port 1 (swapped with port %d)\n", dev.name.c_str(), other_port + 1);
-         } else {
-             if (g_pads[0]) {
-@@ -444,6 +458,7 @@
-                 std::fprintf(stderr, "[pad] cannot open controller %d: %s\n", dev.device_index, SDL_GetError());
-         }
-     }
-+    if (g_pads[0]) pad_ports::last[0] = pad_ports::mark(g_pads[0]);
-     g_keys.controller_port1_guid = dev.guid;
-     g_keys.controller_port1_name = dev.name;
-     if (persist) {
-@@ -493,24 +508,33 @@
-     bind_port1_controller(next, true);
- }
- 
--// a new controller takes the first free port, the second one plugs in player 2; with a multitap there are four
-+std::string g_pad_note;  // for the screen, shown by show_notice() as soon as there is a picture
-+
-+// a new controller takes the first free port, the second one plugs in player 2; one that comes back gets its old port (host/pad_ports.hpp)
- void open_pad(int device) {
--    // The pad test (host/pad_test.cpp) plugs virtual controllers in and expects them in the first ports: with PS2_PAD_NO_HARDWARE=1
--    // a real controller that is plugged in stays out, so it cannot take a port from the test's own pads.
-     if (pad_no_hardware() && !SDL_JoystickIsVirtual(device)) return;
-     if (wheel::enabled()) return;
-     const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(device);
-     for (SDL_GameController *pad : g_pads)
-         if (pad && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)) == id) return;
--    for (int port = 0; port < ps2::pad_count(); ++port)
--        if (!g_pads[port]) {
--            g_pads[port] = SDL_GameControllerOpen(device);
--            if (g_pads[port]) std::fprintf(stderr, "[pad] %s (%s) in port %d\n", or_unknown(SDL_GameControllerName(g_pads[port])), pad_kind(g_pads[port]), port + 1);
--            else std::fprintf(stderr, "[pad] cannot open controller %d: %s\n", device, SDL_GetError());
--            return;
--        }
--    std::fprintf(stderr, "[pad] %s is not used: %s have a controller\n", or_unknown(SDL_GameControllerNameForIndex(device)),
--                 ps2::pad_count() == 4 ? "the four ports" : "both ports");
-+    if (std::count(g_pads, g_pads + ps2::pad_count(), nullptr) == 0) {
-+        std::fprintf(stderr, "[pad] %s is not used: every port has a controller\n", or_unknown(SDL_GameControllerNameForIndex(device)));
-+        return;
-+    }
-+    SDL_GameController *pad = SDL_GameControllerOpen(device);
-+    if (!pad) {
-+        std::fprintf(stderr, "[pad] cannot open controller %d: %s\n", device, SDL_GetError());
-+        return;
-+    }
-+    const pad_ports::Mark mark = pad_ports::mark(pad);
-+    const int port = pad_ports::choose(mark, g_pads, ps2::pad_count());
-+    const bool back = pad_ports::likeness(mark, pad_ports::last[port]) > 0;
-+    g_pads[port] = pad;
-+    pad_ports::last[port] = mark;
-+    const std::string player = std::to_string(port + 1);
-+    std::fprintf(stderr, "[pad] %s (%s) in port %s%s\n", or_unknown(SDL_GameControllerName(pad)), pad_kind(pad), player.c_str(), back ? " again" : "");
-+    if (port > 0 && !g_pads[0]) g_pad_note = "This controller is player " + player + ". Change: F1, Change keys, Controllers";
-+    else if (back) g_pad_note = "Player " + player + "'s controller is back";
- }
- 
- void close_pad(SDL_JoystickID id) {
-@@ -520,14 +544,96 @@
-         std::fprintf(stderr, "[pad] %s unplugged from port %d\n", or_unknown(SDL_GameControllerName(pad)), port + 1);
-         SDL_GameControllerClose(pad);
-         pad = nullptr;
-+        g_pad_note = "Player " + std::to_string(port + 1) + "'s controller is gone" + (port ? "" : ". The keyboard works too");
-+        if (port == 0 && pad_ports::in_use) pad_ports::empty = true, pad_ports::empty_until = pad_ports::frames() + pad_ports::kEmptyFrames;
-+    }
-+}
-+
-+int pads_in() { return ps2::pad_count() - static_cast<int>(std::count(g_pads, g_pads + ps2::pad_count(), nullptr)); }
-+
-+// The players change controllers: each one goes to the next player who has one, with two controllers they swap. A single one goes on to the
-+// next port, so that it can be player 2 beside the keyboard, which is always player 1.
-+void change_ports() {
-+    const bool alone = pads_in() < 2;
-+    int hand = -1;  // the last port of the round; its controller is passed on from port to port
-+    for (int port = 0; port < ps2::pad_count(); ++port) {
-+        if (!alone && !g_pads[port]) continue;
-+        if (hand >= 0) {
-+            std::swap(g_pads[hand], g_pads[port]);
-+            std::swap(pad_ports::last[hand], pad_ports::last[port]);
-+        } else {
-+            hand = port;
-+        }
-+    }
-+    pad_ports::empty = false;
-+    // An explicit switch overrides the saved port-one choice for this session.
-+    g_keys.controller_port1_guid.clear();
-+    g_keys.controller_port1_name.clear();
-+    for (int port = 0; port < ps2::pad_count(); ++port) {
-+        g_block_input[port] = true;
-+        if (g_pads[port]) std::fprintf(stderr, "[pad] changed: %s in port %d\n", or_unknown(SDL_GameControllerName(g_pads[port])), port + 1);
-     }
- }
- 
-+// Whether the game sees a controller in the port. Port 1 always has one, for the keyboard, but for the moment after its controller is gone.
-+bool port_plugged(int port) {
-+    if (port > 0) return g_pads[port] != nullptr;
-+    if (pad_ports::empty && (g_pads[0] || pad_ports::frames() >= pad_ports::empty_until)) pad_ports::empty = false;
-+    return !pad_ports::empty;
-+}
-+
-+void offer_pad(int device) {
-+    if (wheel::enabled() || (pad_no_hardware() && !SDL_JoystickIsVirtual(device))) return;
-+    static const bool on = ps2::os::env("PS2_PAD_GUESS") != "0";
-+    const std::string name = or_unknown(SDL_JoystickNameForIndex(device));
-+    if (std::string listed; pad_guess::from_list(device, listed)) {
-+        std::fprintf(stderr, "[pad] %s: layout from the list of controllers, as %s\n", name.c_str(), listed.c_str());
-+        open_pad(device);
-+        // SDL knows the other pads of this model from now on, so nobody offers them any more: they join here. Not those that wait for a button
-+        for (int i = 0; i < SDL_NumJoysticks(); ++i) {
-+            const auto waits = [id = SDL_JoystickGetDeviceInstanceID(i)](const auto &w) { return w.id == id; };
-+            if (i != device && SDL_IsGameController(i) && std::none_of(pad_guess::waiting.begin(), pad_guess::waiting.end(), waits)) open_pad(i);
-+        }
-+        return;
-+    }
-+    if (on && pad_guess::offer(device)) {
-+        SDL_Joystick *j = pad_guess::waiting.back().handle;
-+        std::fprintf(stderr, "[pad] SDL knows no button layout for %s (%04x:%04x, %d axes, %d buttons, %d hats); it joins with its first button\n", name.c_str(),
-+                     SDL_JoystickGetVendor(j), SDL_JoystickGetProduct(j), SDL_JoystickNumAxes(j), SDL_JoystickNumButtons(j), SDL_JoystickNumHats(j));
-+        if (!g_pads[0] || pad_ports::missed(SDL_JoystickGetGUID(j), g_pads, ps2::pad_count())) g_pad_note = pad_guess::label(j) + ": press a button on it to play";
-+        return;
-+    }
-+    for (const auto &w : pad_guess::waiting)
-+        if (w.id == SDL_JoystickGetDeviceInstanceID(device)) return;
-+    std::fprintf(stderr, "[pad] %s is not used: SDL knows no button layout for it (docs/sound-pad.md: gamecontrollerdb.txt)\n", name.c_str());
-+    if (!g_pads[0] && (!on || pad_guess::is_other(SDL_JoystickGetDeviceType(device))))
-+        g_pad_note = pad_guess::label(SDL_JoystickGetDeviceVendor(device), SDL_JoystickNameForIndex(device)) + " cannot be used here: no known button layout";
-+}
-+
-+void join_pad(SDL_JoystickID id) {
-+    if (pad_guess::waiting.empty()) return;
-+    std::string name, map;
-+    const int device = pad_guess::accept(id, name, map);
-+    if (device < 0) return;
-+    open_pad(device);
-+    for (int port = 0; port < ps2::pad_count(); ++port)
-+        if (g_pads[port] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_pads[port])) == id) {
-+            std::fprintf(stderr, "[pad] layout by its shape: %s\n", map.c_str());
-+            g_block_input[port] = true;  // the button that says "here I am" is not for the game
-+            g_pad_note = name + " is player " + std::to_string(port + 1) + ". Wrong buttons? F1, Change keys";
-+            pad_guess::forget(id);
-+            return;
-+        }
-+    g_pad_note = name + " is not used: every port has a controller";
-+}
-+
- // --- PS2_PAD_SCRIPT: virtual controllers, to test without hardware ---
- //
- // PS2_PAD_SCRIPT=<file> plugs in virtual game controllers (SDL's virtual joysticks, which go through the same game controller
- // code as a real pad) and plays a sequence on them, one step per line, at a video frame of the game:
- //   <frame> plug <n>                          plugs in virtual controller n (0 to 3)
-+//   <frame> unknown <n>                       plugs in one that SDL knows no layout for: 6 axes, 24 buttons and a hat. The names of the
-+//                                             buttons below then stand for its buttons 0 to 14 (a 0, b 1, dpup 11, which is Start)
- //   <frame> unplug <n>                        pulls it out again
- //   <frame> button <n> <name> <frames>        holds a button: a b x y back guide start leftstick rightstick leftshoulder
- //                                             rightshoulder dpup dpdown dpleft dpright
-@@ -565,7 +671,7 @@
-         std::fprintf(stderr, "[pad] frame %llu virtual controller %d rumbles: low %u high %u\n", static_cast<unsigned long long>(ps2::frames_run()), n, low, high);
-     v.low = low;
-     v.high = high;
--    return 0;
-+    return virtual_rumble_success();
- }
- 
- Sint16 raw_axis(int control, int value) {
-@@ -596,7 +702,10 @@
-         step.pad = pad;
-         const std::string w = what;
-         bool ok = fields >= 3 && pad >= 0 && pad < 4;
--        if (ok && (w == "plug" || w == "unplug")) step.kind = w == "plug" ? Step::kPlug : Step::kUnplug;
-+        if (ok && (w == "plug" || w == "unknown" || w == "unplug")) {
-+            step.kind = w == "unplug" ? Step::kUnplug : Step::kPlug;
-+            step.control = w == "unknown";
-+        }
-         else if (ok && w == "button" && std::sscanf(line, "%*u %*s %*d %*s %llu", &frames) == 1) {
-             step.kind = Step::kButton;
-             step.control = SDL_GameControllerGetButtonFromString(name);
-@@ -619,7 +728,7 @@
-     std::fprintf(stderr, "[pad] playing %zu steps from %s on virtual controllers\n", g_script.size(), path.c_str());
- }
- 
--void plug_virtual(int n, bool on) {
-+void plug_virtual(int n, bool on, bool unknown = false) {
-     VirtualPad &v = g_virtual[n];
-     if (on == (v.joystick != nullptr)) return;
-     if (!on) {
-@@ -644,6 +753,14 @@
-     desc.name = kNames[n];
-     desc.userdata = reinterpret_cast<void *>(static_cast<std::intptr_t>(n));
-     desc.Rumble = virtual_rumble;
-+    if (unknown) {  // as Windows shows an 8BitDo pad in its D-input mode
-+        desc.type = SDL_JOYSTICK_TYPE_UNKNOWN;
-+        desc.naxes = 6;
-+        desc.nbuttons = 24;
-+        desc.nhats = 1;
-+        desc.vendor_id = 0x2DC8;
-+        desc.product_id = 0x7FFF;
-+    }
-     const int device = SDL_JoystickAttachVirtualEx(&desc);
-     v.joystick = device >= 0 ? SDL_JoystickOpen(device) : nullptr;
-     if (!v.joystick) {
-@@ -679,7 +796,7 @@
-     for (; g_next_step < g_script.size() && g_script[g_next_step].frame <= now; ++g_next_step) {
-         const Step &s = g_script[g_next_step];
-         if (s.kind == Step::kPlug || s.kind == Step::kUnplug) {
--            plug_virtual(s.pad, s.kind == Step::kPlug);
-+            plug_virtual(s.pad, s.kind == Step::kPlug, s.control == 1);
-             continue;
-         }
-         SDL_Joystick *j = g_virtual[s.pad].joystick;
-@@ -731,6 +848,13 @@
+@@ -847,6 +848,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -1185,19 +396,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -931,7 +1055,11 @@
- void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
-     if (ra::editing()) return;
-     static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
-+#ifdef TT_PAD_TEST
-+    const Uint8 *keys = tt_test_keys;
-+#else
-     const Uint8 *keys = SDL_GetKeyboardState(nullptr);
-+#endif
-     // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
-     const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
-     const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
-@@ -1018,6 +1146,30 @@
+@@ -1138,6 +1146,30 @@
      }
  }
  
@@ -1228,35 +427,7 @@
  void poll_port(int port) {
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
-@@ -1026,18 +1178,22 @@
-     static std::uint16_t shifted[4] = {};
-     static Uint32 select_since[4] = {}, select_tap_until[4] = {};
-     static bool select_combo[4] = {};
--    static bool plugged[4] = {};
-+    static bool plugged[4] = {true};
-     SDL_GameController *pad = g_pads[port];
--    if (port > 0 && plugged[port] != (pad != nullptr)) {
--        plugged[port] = pad != nullptr;
--        ps2::set_pad_connected(port, plugged[port]);
-+    if (const bool now = port_plugged(port); plugged[port] != now) {
-+        plugged[port] = now;
-+        ps2::set_pad_connected(port, now);
-+        if (port == 0) std::fprintf(stderr, "[pad] frame %llu: port 1 is %s\n", static_cast<unsigned long long>(ps2::frames_run()), now ? "plugged in" : "empty");
-     }
-     std::uint16_t pressed = 0;
-     std::uint8_t l2 = 0xFF, r2 = 0xFF;
-     std::uint8_t lx = 0x80, ly = 0x80, rx = 0x80, ry = 0x80;
-     const bool use_kb = (port == 0 && g_keys.input_mode == keymap::InputMode::KeyboardMouse);
-     const bool use_pad = pad != nullptr;
--    if (use_kb) read_keyboard(pressed, lx, ly, rx, ry);
-+    if (use_kb || (port == 0 && !use_pad)) read_keyboard(pressed, lx, ly, rx, ry);
-+    const auto pushed = [](std::uint8_t v) { return v < 0x50 || v > 0xB0; };
-+    const auto active = [&] { return pressed || pushed(lx) || pushed(ly) || pushed(rx) || pushed(ry); };
-+    const bool keyboard_active = active();
-     if (!use_pad) {
-         shifted[port] = 0;
-         select_since[port] = select_tap_until[port] = 0;
-@@ -1093,21 +1249,29 @@
+@@ -1217,11 +1249,11 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -1270,12 +441,12 @@
          }
          const bool pad_steers = lx == 0x80;  // no key steers
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
-         if (pad_steers && !(port == 0 && wheel::enabled())) lx = analog_feel::steer(lx);
+@@ -1229,10 +1261,17 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
+     if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
 -    if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
 -    if (g_menu.is_open()) g_block_input[port] = true;
-+    if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
 +    if (port == 0 && wheel::enabled()) {
 +        // A button is always full pressure. Scale only the analog values written by the pedals.
 +        std::uint8_t brake = 0, gas = 0;
@@ -1291,84 +462,7 @@
          pressed = 0;
          lx = ly = rx = ry = 0x80;
          l2 = r2 = 0xFF;
-@@ -1831,6 +1995,13 @@
-         std::fprintf(stderr, "[menu] input mode: %s\n", keymap::input_mode_name(g_keys.input_mode));
-         break;
-     }
-+    case Command::ports_swap: {
-+        change_ports();
-+        const int port = static_cast<int>(std::find_if(g_pads, g_pads + ps2::pad_count(), [](auto *pad) { return pad; }) - g_pads) + 1;
-+        g_key_note = pads_in() > 1 ? "The players have changed controllers." : pads_in() == 0 ? "" :
-+                     "The controller is player " + std::to_string(port) + (port > 1 ? ", the keyboard player 1." : ".");
-+        break;
-+    }
-     case Command::controller_device:
-         cycle_controller_port1(step);
-         g_key_note = g_controllers.empty() ? "No controllers detected." : ("Controller: " + g_keys.controller_port1_name);
-@@ -2145,6 +2316,12 @@
- }
- 
- void show_notice() {
-+    if (!g_pad_note.empty() && g_window && !g_menu.is_open()) {
-+        g_note_text = std::move(g_pad_note);
-+        g_pad_note.clear();
-+        g_note_until = SDL_GetTicks() + 6000;
-+        menu_paint(false);
-+    }
-     ps2::QuickNotice n;
-     if (ps2::quick_notice(n)) {
-         if (n.kind == 5) {  // the choice stays for the next start
-@@ -2181,6 +2358,40 @@
-         g_note_until = SDL_GetTicks() + 10000;
-         menu_paint(false);
-     }
-+#ifdef PS2_GPU
-+    // No usable graphics card: say so for 12 s in all. Another note may stand in between; then this one comes back.
-+    // Its last moment counts too, although the note is already cleared above: otherwise some time is always left and it never goes.
-+    static Uint32 card_shown = 0, card_seen = 0;
-+    static bool card_up = false;
-+    if (card_shown < 12000 && ps2::gs::gpu::g_no_card.load() && g_window) {
-+#if defined(_WIN32)
-+        static const std::string card_note = "No graphics card with Direct3D 12 or Vulkan could be used.\nThe processor draws the picture. That is usually too slow to play.";
-+#elif defined(__APPLE__)
-+        static const std::string card_note = "No graphics card with Metal could be used.\nThe processor draws the picture. That is usually too slow to play.";
-+#else
-+        static const std::string card_note = "No graphics card with Vulkan could be used.\nThe processor draws the picture. That is usually too slow to play.";
-+#endif
-+        const Uint32 now = SDL_GetTicks();
-+        if (card_up) card_shown += now - card_seen;
-+        card_seen = now;
-+        card_up = g_note_text == card_note;
-+        if (g_note_text.empty() && card_shown < 12000 && !g_menu.is_open()) {
-+            if (!card_shown) std::fprintf(stderr, "[window] the player is told that no graphics card could be used\n");
-+            g_note_text = card_note;
-+            g_note_until = now + 12000 - card_shown;
-+            card_up = true;
-+            menu_paint(false);
-+        }
-+    }
-+#endif
-+    static start_hint::Hint hint;
-+    static const bool hint_wanted = ps2::os::env("PS2_START_HINT") != "0";
-+    if (g_window && hint.due(hint_wanted, g_menu.is_open(), !g_note_text.empty())) {
-+        std::fprintf(stderr, "[window] the player is told: %s\n", start_hint::kText);
-+        g_note_text = start_hint::kText;
-+        g_note_until = SDL_GetTicks() + start_hint::kMilliseconds;
-+        menu_paint(false);
-+    }
- }
- 
- // PS2_HITCH_LOG=<ms>: SDL_PollEvent also pumps the system's messages and looks for controllers; say when it, or the handling of
-@@ -2241,6 +2452,8 @@
-             sound_device_event(e.adevice);
-             continue;
-         }
-+        if (e.type == SDL_JOYBUTTONDOWN) join_pad(e.jbutton.which);
-+        if (e.type == SDL_JOYDEVICEREMOVED) pad_guess::forget(e.jdevice.which);
-         if (wheel::event(e)) continue;
-         if (menu_event(e)) continue;
-         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
-@@ -2262,6 +2475,8 @@
+@@ -2436,6 +2475,8 @@
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
              menu_paint();  // the panel for the new size
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
@@ -1377,18 +471,7 @@
              if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                  g_focus_gained_ticks = SDL_GetTicks();
                  reload_keys_if_changed();
-@@ -2286,9 +2501,7 @@
-             match_port1_controller();
-             if (g_menu.is_open() && g_menu.on_keys_page()) menu_paint();
-         }
--        if (e.type == SDL_JOYDEVICEADDED && !SDL_IsGameController(e.jdevice.which))
--            std::fprintf(stderr, "[pad] %s is not used: SDL knows no button layout for it (docs/sound-pad.md: gamecontrollerdb.txt)\n",
--                         or_unknown(SDL_JoystickNameForIndex(e.jdevice.which)));
-+        if (e.type == SDL_JOYDEVICEADDED && !SDL_IsGameController(e.jdevice.which)) offer_pad(e.jdevice.which);
-     }
-     if (g_menu.is_open() && g_menu.capturing()) {
-         bool timed_out = false;
-@@ -2332,6 +2545,12 @@
+@@ -2504,6 +2545,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -1401,58 +484,6 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2631,8 +2850,24 @@
-                          target_hz, size.c_str(), tenths / 10, tenths % 10);
-         }
-     }
--    mixed = false;
-     const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms();
-+    // A second that was too slow says so in the log. Many waits: the program and the card waited for each other over values that the game reads
-+    // back. Few waits and little load on the processor: the card is at its limit. (The card's load in the title is only an estimate.)
-+#ifdef PS2_GPU
-+    static std::uint32_t waits_start = 0;
-+    static std::uint64_t wait_us_start = 0;
-+    const std::uint32_t waits = ps2::gs::gpu::g_card_waits.load();
-+    const std::uint64_t wait_us = ps2::gs::gpu::g_card_wait_us.load();
-+    static int slow_lines = 0;
-+    if (!mixed && frames < 0.95 * target_hz * seconds && slow_lines < 600) {
-+        ++slow_lines;
-+        std::fprintf(stderr, "[video] slow second at frame %llu: processor %.0f%%, %u waits for values from the card, %.0f ms\n", static_cast<unsigned long long>(ps2::frames_run()),
-+                     (cpu - cpu_start) / seconds * 100.0, waits - waits_start, static_cast<double>(wait_us - wait_us_start) / 1000.0);
-+    }
-+    waits_start = waits;
-+    wait_us_start = wait_us;
-+#endif
-+    mixed = false;
-     char title[192];
-     const double queued = queued_ms();
-     char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
-@@ -3202,6 +3437,8 @@
-     for (int i = 0; i < SDL_NumJoysticks(); ++i)
-         if (SDL_IsGameController(i)) open_pad(i);
-     match_port1_controller();
-+    for (int i = 0; i < SDL_NumJoysticks(); ++i)
-+        if (!SDL_IsGameController(i)) offer_pad(i);
-     SDL_ShowCursor(SDL_DISABLE);  // no pointer over the game (the title bar and the window's edge still show it)
-     g_notice_text = kStartNotice;
-     std::fprintf(stderr, "[menu] the quick menu: F1%s on the keyboard, hold Select then press Start (or Guide) on a controller\n",
---- a/host/window.hpp
-+++ b/host/window.hpp
-@@ -2,6 +2,14 @@
- 
- #include <functional>
- 
-+#ifdef TT_PAD_TEST
-+#include <SDL_scancode.h>
-+inline unsigned char tt_test_keys[SDL_NUM_SCANCODES]{};
-+#endif
-+
-+// Result for SDL_VirtualJoystickDesc::Rumble callbacks only.
-+int virtual_rumble_success();
-+
- bool open_window(bool fullscreen);
- int run_window(const std::function<int()> &emulate);
- // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
 @@ -1,5 +1,3 @@
@@ -1482,99 +513,22 @@
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
          if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
-@@ -5223,7 +5223,16 @@
-     return slow_reads <= 20 || slow_reads % 100 == 0;
- }
- 
-+struct CountWait {  // counts one wait for the card
-+    std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
-+    ~CountWait() {
-+        ++g_card_waits;
-+        g_card_wait_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from).count());
-+    }
-+};
+@@ -5230,6 +5230,7 @@
+         g_card_wait_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from).count());
+     }
+ };
 +
  void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
-+    CountWait count;
+     CountWait count;
      post::drain();
-     const bool diagnose = readback_log_enabled();
-     const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -6223,9 +6232,19 @@
- static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
- static bool g_gl = false;                      // OpenGL is the open API
- 
-+// Is a graphics card that a program only plays welcome? No: Microsoft's stand-in (the Basic Render Driver, all that Windows offers where the
-+// chip has no Direct3D 12) crashed while it built our draw programs, and the software renderer needs no such detour. For tests:
-+// PS2_GPU_SOFTWARE_ADAPTER=1, or PS2_GPU_FALLBACK, which asks for one.
-+static bool software_adapters() {
-+#ifdef __EMSCRIPTEN__
-+    return true;
-+#else
-+    return os::env("PS2_GPU_SOFTWARE_ADAPTER") == "1" || std::getenv("PS2_GPU_FALLBACK") != nullptr;
-+#endif
-+}
-+
- // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
--// back, so the next API can be tried. A software adapter (Direct3D's WARP) is only taken when software_ok: a real graphics chip on
--// another API is better.
-+// back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
- static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
- #ifdef __EMSCRIPTEN__
-     g_instance = wgpuCreateInstance(nullptr);
-@@ -6312,7 +6331,7 @@
-                            os::env("PS2_GPU_LIMIT_READBACK") != "0";
- #endif
-         if (software && !software_ok)
--            std::fprintf(stderr, "[gpu] %s has only a software adapter (%.*s): looking for a real graphics chip on another API first\n", name, static_cast<int>(info.device.length), info.device.data);
-+            std::fprintf(stderr, "[gpu] %s has only a software adapter (%.*s): not used (PS2_GPU_SOFTWARE_ADAPTER=1 allows it)\n", name, static_cast<int>(info.device.length), info.device.data);
-         else
-             std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
-         wgpuAdapterInfoFreeMembers(info);
-@@ -6660,10 +6679,11 @@
- #endif
-     }
- #endif
--    // First round: real graphics chips only; second round (when there is more than one API to try): software adapters too.
-+    // First round: real graphics chips only; second round, only where software adapters are welcome: those too.
-+    const bool allow_software = !g_hardware_only && software_adapters();
-     const Try *chosen = nullptr;
-     const std::string dxc = find_dxc();
--    for (int round = 0; round < 2 && !chosen; ++round) {
-+    for (int round = 0; round < (allow_software ? 2 : 1) && !chosen; ++round) {
-         for (const Try &t : order) {
- #ifdef __EMSCRIPTEN__
-             const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6671,7 +6691,7 @@
-             const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
- #endif
-             // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
--            const bool software_ok = !g_hardware_only && (round == 1 || order.size() == 1);
-+            const bool software_ok = allow_software && (round == 1 || order.size() == 1);
-             bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
-             if (!opened) {
-                 if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -7901,6 +7921,7 @@
-     for (PendingDownload &p : g_pending)
-         if (p.busy && p.serial == serial) target = &p;
-     if (!target) return false;
-+    CountWait count;
-     const bool diagnose = readback_log_enabled();
-     const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-     wt::Scope s(wt::kWait);
---- a/runtime/src/gs/gs.cpp
-+++ b/runtime/src/gs/gs.cpp
-@@ -854,7 +854,10 @@
-         std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
-     }
- #endif
--    if (wanted != gpu::Mode::off && !gpu::init(wanted)) std::fprintf(stderr, "[gs] WebGPU unavailable, using the software renderer\n");
-+    if (wanted != gpu::Mode::off && !gpu::init(wanted)) {
-+        std::fprintf(stderr, "[gs] WebGPU unavailable, using the software renderer\n");
-+        gpu::g_no_card.store(true);
-+    }
+@@ -6241,6 +6242,7 @@
+     return os::env("PS2_GPU_SOFTWARE_ADAPTER") == "1" || std::getenv("PS2_GPU_FALLBACK") != nullptr;
  #endif
  }
- 
++
+ // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
+ // back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
+ static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
 --- a/runtime/src/iop/sio2.cpp
 +++ b/runtime/src/iop/sio2.cpp
 @@ -1160,7 +1160,16 @@
@@ -1678,142 +632,6 @@
  // Programs the background thread compiled and loaded (vu_live.cpp) join the table of built-in ones. A program the build knew keeps
  // its built-in code. What lookup() remembered is thrown away so that programs that were unknown are looked at again.
  void install_live() {
---- /dev/null
-+++ b/host/pad_ports.hpp
-@@ -0,0 +1,69 @@
-+#pragma once
-+// Which controller port a game controller takes. One that comes back, after an empty battery or a loose cable, gets the port that it had
-+// before, so two players do not change places when the second controller is back first. The players can still change on purpose: quick
-+// menu, Change keys, Gamepad buttons, Controllers. Works for two ports and for the four of a multitap.
-+#include "ps2/os.hpp"
-+#include "ps2/system.hpp"
-+#include <SDL.h>
-+#include <cstdint>
-+#include <cstdlib>
-+#include <cstring>
-+#include <string>
-+
-+namespace pad_ports {
-+constexpr int kMost = 4;
-+struct Mark {
-+    bool set = false;
-+    SDL_JoystickGUID guid{};
-+    std::string serial, path;
-+};
-+inline Mark last[kMost];  // the controller that each port has or had
-+
-+// Port 1 without its controller. The game sees an empty port for this many of its frames, half a second at full speed; then the port counts
-+// as plugged in again, for the keyboard. Frames and not time, because a game that runs slowly would miss it (Rumble Racing pauses after 10
-+// to 14 frames), and because they stand still while the quick menu holds the game. PS2_PAD_EMPTY=0 leaves the moment out, for a game that does not pause
-+// by itself: such a game would only lose the time it needs to set the controller up again.
-+inline constexpr struct EmptyFrames {  // asked when it is first needed, not before main(): a line in switches.txt would come too late
-+    static std::uint64_t ask() { const std::string set = ps2::os::env("PS2_PAD_EMPTY"); return set.empty() ? 30 : std::strtoull(set.c_str(), nullptr, 10); }
-+    operator std::uint64_t() const { static const std::uint64_t n = ask(); return n; }
-+} kEmptyFrames{};
-+inline std::uint64_t (*frames)() = ps2::frames_run;  // host/pad_test.cpp has no game and counts itself
-+inline bool empty = false;
-+inline std::uint64_t empty_until = 0;
-+inline bool in_use = false;  // the first player used the controller last, not the keyboard
-+
-+inline Mark mark(SDL_GameController *pad) {
-+    const auto text = [](const char *s) { return std::string(s ? s : ""); };
-+    SDL_Joystick *j = SDL_GameControllerGetJoystick(pad);
-+    std::string path = text(SDL_JoystickPath(j));
-+    if (path.rfind("XInput#", 0) == 0) path.clear();  // a slot of Windows, which the next controller may get, and no socket
-+    return {true, SDL_JoystickGetGUID(j), text(SDL_JoystickGetSerial(j)), path};
-+}
-+
-+// How sure it is that both are the same controller; 0: they are not. The serial counts most, but cheap pads all have the same one. The
-+// system's path names the USB socket on Windows, but for SDL's XInput driver (see mark); on Linux it is a number that the next device may
-+// get, so it never counts alone.
-+inline int likeness(const Mark &a, const Mark &b) {
-+    if (!a.set || !b.set) return 0;
-+    const bool both = !a.serial.empty() && !b.serial.empty();
-+    if (both && a.serial != b.serial) return 0;
-+    const bool model = !std::memcmp(&a.guid, &b.guid, sizeof a.guid);
-+    if (!both && !model) return 0;
-+    return (both ? 4 : 0) + (!a.path.empty() && a.path == b.path ? 2 : 0) + (model ? 1 : 0);
-+}
-+
-+// The port for a controller: of the free ones the one it had, else the first; -1 without a free port.
-+inline int choose(const Mark &m, SDL_GameController *const *pads, int count) {
-+    int best = -1, most = -1;
-+    for (int port = 0; port < count; ++port)
-+        if (const int like = pads[port] ? -1 : likeness(m, last[port]); like > most) best = port, most = like;
-+    return best;
-+}
-+
-+// Whether a free port has lost a controller of this model: worth a word to the player when one is plugged in that joins with a button only.
-+inline bool missed(const SDL_JoystickGUID &guid, SDL_GameController *const *pads, int count) {
-+    for (int port = 0; port < count; ++port)
-+        if (!pads[port] && last[port].set && !std::memcmp(&last[port].guid, &guid, sizeof guid)) return true;
-+    return false;
-+}
-+}  // namespace pad_ports
---- a/host/quickmenu.hpp
-+++ b/host/quickmenu.hpp
-@@ -19,6 +19,7 @@
-     none, resume, save, load, look, renderer, scale, tex_pack, sharp_2d, deinterlace, bilinear, overscan, widescreen, fullscreen, keys, quit,
-     change_keys,        // the main menu's entry that opens the controls/keys page
-     input_mode,         // controls page: cycle InputMode (Keyboard + Mouse | Controller)
-+    ports_swap,
-     controller_device,  // controls page: cycle active Port 1 controller
-     key_edit,           // controls page: the highlighted cell waits for input (capturing() is true)
-     key_defaults,       // controls page: confirmed restore defaults from modal popup
-@@ -184,7 +185,7 @@
-     int defaults_popup_choice_ = 1;  // 0 = Yes, 1 = Cancel
-     int header_rows() const { return input_mode_ == 1 ? 2 : 1; }
-     int table_rows() const { return key_rows_; }
--    int footer_rows() const { return 2; }  // Restore Defaults, Back
-+    int footer_rows() const { return 3; }  // Controllers, Restore Defaults, Back
-     void fit();                // scrolls the binding table so that the highlighted action row is shown
-     int count() const;         // lines that can be highlighted on the current page
-     void draw_keys(int window_width, int window_height, const Values &values, Picture &out);
---- a/host/quickmenu.cpp
-+++ b/host/quickmenu.cpp
-@@ -460,7 +460,8 @@
-         const int h = header_rows(), t = table_rows();
-         if (selected_ >= h && selected_ < h + t) return Command::key_edit;
-         const int f_idx = selected_ - (h + t);
--        if (f_idx == 0) {
-+        if (f_idx == 0) return Command::ports_swap;
-+        if (f_idx == 1) {
-             defaults_popup_ = true;
-             defaults_popup_choice_ = 1;  // default to Cancel for safety
-             return Command::none;
-@@ -710,8 +711,9 @@
- 
-     y += page.space.gap * s;
-     footer_y_ = out.y + y;
--    full_row(h_rows + t_rows, "Restore Defaults");
--    full_row(h_rows + t_rows + 1, "Back");
-+    full_row(h_rows + t_rows, "Controllers: pass to the next player");
-+    full_row(h_rows + t_rows + 1, "Restore Defaults");
-+    full_row(h_rows + t_rows + 2, "Back");
- 
-     y += page.space.before_line * s;
-     c.fill(pad * s, y, inner_w, std::max(1, s / 2), kFrame);
---- a/runtime/src/gs/gpu/gpu.hpp
-+++ b/runtime/src/gs/gpu/gpu.hpp
-@@ -2,6 +2,7 @@
- 
- #include "../gs.hpp"
- 
-+#include <atomic>
- #include <cstdint>
- #include <string>
- #include <vector>
-@@ -28,6 +29,10 @@
- 
- extern Mode g_current_mode;  // set by init(); read through mode() on every shape, so it is not a call
- inline Mode mode() { return g_current_mode; }
-+// Waits for values that the game reads back from the card: how many and how long, since the start. For the log line of a slow second.
-+inline std::atomic<std::uint32_t> g_card_waits{0};
-+inline std::atomic<std::uint64_t> g_card_wait_us{0};
-+inline std::atomic<bool> g_no_card{false};  // a card was wanted and none could be used: the software renderer draws, and the window says so
- bool init(Mode m, std::uint32_t scale = 0);  // scale 0: PS2_SCALE
- // The same with real graphics chips only: false, and nothing kept open, when every API offers only a software adapter (Direct3D's WARP,
- // "Microsoft Basic Render Driver") or none. gs.cpp asks this first when another renderer is built in (it may have a real chip on Direct3D 11).
 --- a/runtime/src/iop/spu2.cpp
 +++ b/runtime/src/iop/spu2.cpp
 @@ -1560,6 +1560,13 @@
@@ -1843,37 +661,6 @@
  
  // Reads the text of a key file on top of `config` (which starts as defaults()). Every problem becomes a line in `problems`; the
  // line it is about is ignored, the rest still counts.
---- /dev/null
-+++ b/host/start_hint.hpp
-@@ -0,0 +1,28 @@
-+#pragma once
-+
-+// How to leave the game: a full screen has no title bar, and most games never say it. The window shows this note once per start.
-+namespace start_hint {
-+
-+inline constexpr const char *kText = "F1: menu and quit";
-+inline constexpr unsigned kMilliseconds = 5000;
-+inline constexpr int kPictures = 50;  // a second of pictures first: a window that has just gone to full screen may not be visible yet
-+
-+class Hint {
-+    int pictures_ = 0;
-+    bool over_ = false;
-+
-+public:
-+    // Called for every picture. True once: show the note now. It waits while another note is up. A player who has opened the menu knows it.
-+    bool due(bool wanted, bool menu_open, bool other_note) {
-+        if (over_) return false;
-+        if (!wanted || menu_open) {
-+            over_ = true;
-+            return false;
-+        }
-+        if (pictures_ < kPictures) ++pictures_;
-+        if (pictures_ < kPictures || other_note) return false;
-+        return over_ = true;
-+    }
-+};
-+
-+}  // namespace start_hint
 --- a/runtime/src/dispatch.cpp
 +++ b/runtime/src/dispatch.cpp
 @@ -5,6 +5,7 @@
