@@ -477,6 +477,10 @@ if(EMSCRIPTEN OR EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
     endif()
     # the GS's mipmapping in the software reference and the draw program, no game data (docs/mipmap.md): ninja ps2mipmaptest
     if(NOT EMSCRIPTEN)
+        # a picture read back byte by byte at 2x, 3x and 4x, no game data: ninja ps2bytereadstest
+        add_executable(ps2bytereadstest EXCLUDE_FROM_ALL tests/byte_reads.cpp)
+        target_include_directories(ps2bytereadstest PRIVATE runtime/src)
+        target_link_libraries(ps2bytereadstest PRIVATE ps2runtime)
         add_executable(ps2mipmaptest EXCLUDE_FROM_ALL tests/mipmap.cpp)
         target_include_directories(ps2mipmaptest PRIVATE runtime/src)
         target_link_libraries(ps2mipmaptest PRIVATE ps2runtime)

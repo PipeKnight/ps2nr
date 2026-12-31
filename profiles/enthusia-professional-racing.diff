@@ -10,7 +10,7 @@
      add_executable(ps2displaylinestest EXCLUDE_FROM_ALL tests/display_lines.cpp)
      target_include_directories(ps2displaylinestest PRIVATE runtime/src)
      target_link_libraries(ps2displaylinestest PRIVATE ps2runtime)
-@@ -1084,6 +1087,13 @@
+@@ -1088,6 +1091,13 @@
      endif()
      # the depth round trip (issue #122) sent back through VIF1 and GIF chains while VU1 kicks, in every thread mode:
      # ninja ps2depthtriptest, then PS2_DEPTH_TRIP=1 ps2depthtriptest vif (without "vif" it prints the lines tests/depth_trip.py compares)
@@ -24,7 +24,7 @@
      add_executable(ps2depthtriptest EXCLUDE_FROM_ALL tests/depth_trip.cpp)
      target_include_directories(ps2depthtriptest PRIVATE runtime/src)
      target_link_libraries(ps2depthtriptest PRIVATE ps2runtime)
-@@ -1285,6 +1295,7 @@
+@@ -1289,6 +1299,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
