@@ -83,7 +83,7 @@ struct Motor {
 };
 inline Motor motor;
 inline bool focused(SDL_Window *w) {
-    return w && SDL_GetKeyboardFocus() == w && wheel::armed && wheel::step < 0 && wheel::connected();
+    return w && SDL_GetKeyboardFocus() == w && wheel::armed && !wheel::asking() && wheel::connected();
 }
 inline void stop() {
     usb::input = usb::axes(511, 0, 0);

@@ -190,6 +190,8 @@ quickmenu::Values full_values(int mode) {
     quickmenu::Values v = make_values(mode);
     for (int i = 4; i < 26; ++i) v.key_rows.push_back({"Right stick down " + std::to_string(i), "Left Shift, Mouse 4", "Left trigger"});
     v.key_note = "Cross: K is taken away from Circle.";
+    for (int i = 0; i < 20; ++i) v.wheel_rows.push_back({"Accelerator " + std::to_string(i), "axis 12 +   100 %   also: Triangle"});
+    v.wheel_note = "This is used for Triangle as well";
     v.look = "Sharp + smooth edges";
     v.renderer = mode ? "new (PCSX2)" : "classic";
     v.sharp_next = 2;  // "at the next start": the longest line
@@ -237,7 +239,7 @@ void check_page(quickmenu::Menu m, const Window &win, int least, const quickmenu
         const bool hit = other.select_at(here.x(), here.y());
         other.draw(win.w, win.h, v, q);
         check(hit && highlight(q) == here && other.key_row() == m.key_row() && other.side() == m.side(), (at + ": a click on row " + std::to_string(rows)).c_str());
-        check(rows == 0 || !(here == before) || m.key_row() >= 0, (at + ": the highlight moves").c_str());
+        check(rows == 0 || !(here == before) || m.key_row() >= 0 || m.on_wheel_page(), (at + ": the highlight moves").c_str());
         before = here;
         m.move(1);
         ++rows;
@@ -283,6 +285,18 @@ void test_sizes() {
         check_page(open_page(Command::change_keys, true, true, 1), win, win.keys, pcsx2, "keys, controller");
         check_page(open_page(Command::sound, true, true, 0), win, win.sound, v, "sound");
         check_page(open_page(Command::display_page, true, true, 0), win, win.sound, v, "display");
+        quickmenu::Menu wheel = open_page(Command::none, true, true, 0);  // the page "Steering wheel", with more lines than fit
+        check(wheel.row_text(Command::wheel, v).empty(), "no entry without a wheel");
+        wheel.set_wheel_row(true);
+        check(wheel.row_text(Command::wheel, v) == "Steering wheel", "an entry with a wheel");
+        wheel.show_wheel(static_cast<int>(v.wheel_rows.size()), 0);
+        check_page(wheel, win, win.keys, v, "wheel");
+        for (int i = 0; i < static_cast<int>(v.wheel_rows.size()) + 2; ++i) {
+            wheel.highlight_wheel(i);
+            quickmenu::Menu probe = wheel;
+            const int count = static_cast<int>(v.wheel_rows.size());
+            check(probe.choose() == (i < count ? Command::wheel_line : i == count ? Command::wheel_all : Command::none) && probe.on_wheel_page() == (i <= count), "what a line does");
+        }
         quickmenu::Picture a, b;
         open_page(Command::none, true, true, 0).draw(win.w, win.h, v, a);
         open_page(Command::none, false, false, 0).draw(win.w, win.h, pcsx2, b);

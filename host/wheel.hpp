@@ -3,85 +3,201 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
+#include "ps2/memory.hpp"
+#include "ps2/os.hpp"
+
 // The game still sees a DualShock 2. Keep raw SDL joysticks out of the
 // GameController path so that one physical axis cannot be applied twice.
+//
+// What the wheel, the pedals and the buttons do is chosen on the page "Steering wheel" of the quick menu (F1 or F6), one line for each action of the
+// game. The page asks and shows what it recognised; this file has the rules, host/window.cpp feeds them and host/quickmenu.cpp draws the page.
 namespace wheel {
+
+// --- the actions ---
+// The first four are steering and pedals. The others press one button of the console's pad. Without a table every button of the pad has a line
+// with its own name; a program can name what they do in its game:
+//   PS2_WHEEL_ACTIONS=<word>|<label>|<button>|<where>;...
+//   word: the name in wheel.ini
+//   button: 1 Select, 2 L3, 3 R3, 4 Start, 5 up, 6 right, 7 down, 8 left, 9 L2, 10 R2, 11 L1, 12 R1, 13 Triangle, 14 Circle, 15 Cross, 16 Square
+//   where: empty (always this button), "menu" (only while the player does not drive), or a place in memory (hex) with the number of the button that
+//   the game's own controller menu has for this action: it counts while the player drives. "gas" and "brake" can be given a place as well.
+// "menu" and a place need to know when the player drives. A game's profile that knows it sets player_drives; without it the usual button counts.
+struct Action {
+    std::string word, label;
+    int button = 0;
+    std::uint32_t place = 0;
+    bool menu = false;
+};
+constexpr int kLeft = 0, kRight = 1, kGas = 2, kBrake = 3, kButtons = 4;
+inline bool (*player_drives)() = nullptr;
+inline bool driving() { return player_drives && player_drives(); }
+
+inline std::vector<Action> read_actions(const std::string &spec) {
+    std::vector<Action> list{{"left", "Steer left"}, {"right", "Steer right"}, {"gas", "Accelerator", 15}, {"brake", "Brake", 16}};
+    std::istringstream all(spec);
+    for (std::string one; std::getline(all, one, ';');) {
+        std::istringstream in(one);
+        Action a;
+        std::string button, where;
+        if (!std::getline(in, a.word, '|') || !std::getline(in, a.label, '|') || !std::getline(in, button, '|')) continue;
+        std::getline(in, where, '|');
+        a.button = std::atoi(button.c_str());
+        if (a.word.empty() || a.word.find_first_of(" \t") != std::string::npos || a.button < 1 || a.button > 16) continue;
+        if (where == "menu") a.menu = true;
+        else a.place = static_cast<std::uint32_t>(std::strtoul(where.c_str(), nullptr, 16));
+        if (a.place % 4 || a.place >= ps2::kRamSize - 4) a.place = 0;
+        const auto known = std::find_if(list.begin(), list.end(), [&](const Action &b) { return b.word == a.word; });
+        if (known == list.end()) list.push_back(a);
+        else known->place = a.place;
+    }
+    return list;
+}
+inline const std::vector<Action> &actions() {
+    static const std::vector<Action> list = [] {
+        const std::string spec = ps2::os::env("PS2_WHEEL_ACTIONS");
+        return read_actions(!spec.empty() ? spec : "l1|L1|11;r1|R1|12;l2|L2|9;r2|R2|10;cross|Cross|15;circle|Circle|14;triangle|Triangle|13;square|Square|16;start|Start|4;select|Select|1;"
+                                                   "up|D-pad up|5;down|D-pad down|7;dleft|D-pad left|8;dright|D-pad right|6;l3|L3|2;r3|R3|3");
+    }();
+    return list;
+}
+// The button of an action now: 0 for none. Only the game's own table can name another one than the usual.
+inline int button_now(const Action &a, bool driving) {
+    if (a.menu && driving) return 0;
+    if (!driving || !a.place) return a.button;
+    std::uint32_t number = 0;
+    std::memcpy(&number, &ps2::g_ram[a.place], 4);
+    return number >= 1 && number <= 16 ? static_cast<int>(number) : 0;
+}
+
 struct Device {
     SDL_Joystick *handle;
     std::string id;
-    std::vector<int> rest;
+    std::vector<int> rest, last;  // the axes: released, and at the last look
 };
 struct Binding {
     std::string id = "-";
     int index = -1, idle = 0, end = 0;
-    bool same(const Binding &b) const { return id == b.id && index == b.index; }
+    char kind = 'a';  // a: axis, from idle to end; b: button; h: a direction of a hat, index = hat * 16 + SDL_HAT_...
+    bool set() const { return index >= 0; }
+    bool same(const Binding &b) const { return id == b.id && index == b.index && kind == b.kind; }
+    bool same_way(const Binding &b) const { return same(b) && (kind != 'a' || (end < idle) == (b.end < b.idle)); }
 };
 struct Profile {
-    // Left, right, throttle, brake, L1, R1, Circle, Cross, Start.
-    std::array<Binding, 9> map;
+    std::vector<Binding> map = std::vector<Binding>(actions().size());
     int dead = 3, range = 100;
-    bool valid() const {
+    bool valid() const {  // steering and both pedals: enough to drive
         if (dead < 0 || dead > 20 || range < 25 || range > 100) return false;
-        for (int i = 0; i < 9; ++i) {
-            const auto &b = map[i];
-            if (i >= 4 && b.id == "-" && b.index == -1) continue;
-            if (b.id.size() < 33 || b.index < 0 || b.index > 255 ||
-                b.id.size() > 40 || b.id == "-") return false;
-            if (i >= 4) continue;
-            if (b.idle < -32768 || b.idle > 32767 || b.end < -32768 || b.end > 32767 ||
-                std::abs(b.end - b.idle) < 4096) return false;
+        for (int i = 0; i < kButtons; ++i)
+            if (const auto &b = map[i]; !b.set() || b.kind != 'a' || std::abs(b.end - b.idle) < 4096) return false;
+        return problem(kRight).empty() && problem(kGas).empty() && problem(kBrake).empty();
+    }
+    // Why the binding of this line cannot stay; empty when it can
+    std::string problem(int line) const {
+        const Binding &b = map[line];
+        if (!b.set()) return {};
+        if (line == kRight && map[kLeft].set()) {
+            if (!b.same(map[kLeft])) return "That is not the wheel's axis";
+            if (b.same_way(map[kLeft])) return "The other way, please";
         }
-        auto opposite = [&](int n) {
-            auto &a = map[n], &b = map[n+1];
-            return a.idle == b.idle && (a.end < a.idle) != (b.end < b.idle);
-        };
-        return map[0].same(map[1]) && opposite(0) && !map[0].same(map[2]) &&
-               !map[0].same(map[3]) && (!map[2].same(map[3]) || opposite(2));
+        if (line == kGas || line == kBrake) {
+            if (b.same(map[kLeft])) return "That is the steering";
+            if (b.same_way(map[line == kGas ? kBrake : kGas])) return line == kGas ? "That is the brake" : "That is the accelerator";
+        }
+        return {};
+    }
+    // Another line that uses the same button or pedal; -1 for none
+    int twin(int line) const {
+        for (int i = 0; i < static_cast<int>(map.size()); ++i)
+            if (i != line && map[line].set() && map[line].same_way(map[i])) return i;
+        return -1;
     }
 };
 
 inline std::vector<Device> devices;
-inline Profile active, draft;
+inline Profile active;
 inline std::filesystem::path file;
 inline bool ready = false, armed = false;
-inline int step = -1;
-inline std::string notice;
+inline std::string notice;  // the message line of the page
 inline bool enabled() {
     static const bool use = ps2::os::env("PS2_PAD_PROFILE") == "wheel";
     return use;
 }
+
+// wheel.ini: "wheel-v2 <dead zone> <range>", then a line for each action that has something: word, device, kind, number, released, pressed.
+// The version before had nine lines in a fixed order, without words and with buttons only: left, right, throttle, brake, L1, R1, Circle, Cross, Start.
+inline bool parse(std::istream &in, Profile &p) {
+    std::string version;
+    if (!(in >> version >> p.dead >> p.range)) return false;
+    const auto sound = [](const Binding &b) { return b.id.size() >= 33 && b.id.size() <= 40 && b.index >= 0 && b.index <= 255 && std::abs(b.idle) <= 32768 && std::abs(b.end) <= 32768; };
+    if (version == "wheel-v1") {
+        constexpr int buttons[] = {11, 12, 14, 15, 4};
+        for (int i = 0; i < 9; ++i) {
+            Binding b;
+            if (!(in >> b.id >> b.index >> b.idle >> b.end)) return false;
+            if (!sound(b)) continue;
+            if (i < kButtons) p.map[i] = b;
+            else
+                for (std::size_t n = kButtons; n < p.map.size(); ++n)
+                    if (actions()[n].button == buttons[i - kButtons]) {
+                        b.kind = 'b', p.map[n] = b;
+                        break;
+                    }
+        }
+        return true;
+    }
+    if (version != "wheel-v2") return false;
+    std::string word;
+    for (Binding b; in >> word >> b.id >> b.kind >> b.index >> b.idle >> b.end; b = {})
+        for (std::size_t n = 0; n < p.map.size(); ++n)
+            if (actions()[n].word == word && sound(b) && (b.kind == 'a' || (n >= kButtons && (b.kind == 'b' || b.kind == 'h')))) p.map[n] = b;
+    return true;
+}
 inline void load(const std::filesystem::path &path) {
     file = path;
     armed = ready = false;
+    active = {};
     std::ifstream in(file);
-    Profile p;
-    std::string version;
-    if (!(in >> version >> p.dead >> p.range) || version != "wheel-v1") return;
-    for (auto &b : p.map) if (!(in >> b.id >> b.index >> b.idle >> b.end)) return;
-    if (p.valid()) { active = p; ready = true; }
+    if (Profile p; parse(in, p)) active = p, ready = p.valid();
 }
 inline bool save() {
     auto tmp = file;
     tmp += ".tmp";
     std::ofstream out(tmp);
-    out << "wheel-v1 " << draft.dead << ' ' << draft.range << '\n';
-    for (auto &b : draft.map)
-        out << b.id << ' ' << b.index << ' ' << b.idle << ' ' << b.end << '\n';
+    out << "wheel-v2 " << active.dead << ' ' << active.range << '\n';
+    for (std::size_t i = 0; i < active.map.size(); ++i)
+        if (const auto &b = active.map[i]; b.set()) out << actions()[i].word << ' ' << b.id << ' ' << b.kind << ' ' << b.index << ' ' << b.idle << ' ' << b.end << '\n';
     out.close();
     if (!out) return false;
     std::error_code ec;
     std::filesystem::rename(tmp, file, ec);
     return !ec;
 }
+
+// --- asking for a line ---
+enum class Stage { rest, move, release };  // hands off; do it; let go again
+struct Question {
+    int line = -1;
+    bool all = false;       // the next line follows by itself
+    Stage stage = Stage::rest;
+    std::uint32_t since = 0;
+    Binding seen;           // the axis that is being moved
+    std::vector<Binding> held;  // buttons that were down already
+};
+inline Question question;
+inline bool asking() { return question.line >= 0; }
+
 inline void close() {
     for (auto &d : devices) SDL_JoystickClose(d.handle);
     devices.clear();
-    step = -1;
+    question = {};
     armed = false;
 }
 inline void scan() {
@@ -93,7 +209,7 @@ inline void scan() {
         SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(j), guid, sizeof(guid));
         int ordinal = 0;
         for (auto &d : devices) if (d.id.compare(0, 32, guid) == 0) ++ordinal;
-        devices.push_back({j, std::string(guid) + "-" + std::to_string(ordinal), {}});
+        devices.push_back({j, std::string(guid) + "-" + std::to_string(ordinal), {}, {}});
     }
     notice.clear();
 }
@@ -103,116 +219,225 @@ inline Device *find(const Binding &b) {
     return nullptr;
 }
 inline bool connected() {
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < kButtons; ++i) {
         const auto &b = active.map[i];
         auto *d = find(b);
         if (!d || b.index >= SDL_JoystickNumAxes(d->handle)) return false;
     }
     return true;
 }
+// How far a binding is pressed, 0 to 1
+inline double travel(const Binding &b) {
+    const Device *d = b.set() ? find(b) : nullptr;
+    if (!d) return 0;
+    if (b.kind == 'b') return b.index < SDL_JoystickNumButtons(d->handle) && SDL_JoystickGetButton(d->handle, b.index);
+    if (b.kind == 'h') return b.index / 16 < SDL_JoystickNumHats(d->handle) && (SDL_JoystickGetHat(d->handle, b.index / 16) & (b.index & 15));
+    if (b.index >= SDL_JoystickNumAxes(d->handle) || b.end == b.idle) return 0;
+    return std::clamp(double(SDL_JoystickGetAxis(d->handle, b.index) - b.idle) / (b.end - b.idle), 0.0, 1.0);
+}
+
 inline std::string title() {
-    static const char *prompts[] = {
-        "Center wheel and release pedals", "Hold left lock", "Hold right lock",
-        "Center and hold only full throttle", "Hold only full brake",
-        "L1 / left paddle", "R1 / right paddle", "Circle", "Cross / accept", "Start"
-    };
-    if (step >= 0)
-        return "Wheel | " + notice + prompts[step] +
-            (step < 5 ? " + F6 | Esc cancels" : " | press button or F6 to skip | Esc cancels");
-    if (!notice.empty()) return "Wheel | " + notice;
-    if (!ready) return "Wheel | F6 to calibrate in windowed mode";
-    if (!connected()) return "Wheel | reconnect wheel and pedals | F6 to calibrate";
+    if (!ready) return "Wheel | F6 to set it up";
+    if (!connected()) return "Wheel | reconnect wheel and pedals | F6 to set them up";
     if (!armed) return "Wheel | release both pedals to enable";
     return {};
 }
-inline void capture() {
+
+// What the page shows for a line: "axis 2 +   57 %", "button 5   pressed", "-"
+inline std::string text(int line) {
+    const Binding &b = active.map[line];
+    if (!b.set()) return "-";
+    std::string out;
+    if (b.kind == 'a') out = "axis " + std::to_string(b.index + 1) + (b.end < b.idle ? " -" : " +");
+    else if (b.kind == 'b') out = "button " + std::to_string(b.index + 1);
+    else out = std::string("hat ") + (b.index & SDL_HAT_UP ? "up" : b.index & SDL_HAT_DOWN ? "down" : b.index & SDL_HAT_LEFT ? "left" : "right");
+    if (!find(b)) return out + "   not plugged in";
+    const double t = travel(b);
+    if (const int percent = static_cast<int>(std::lround(100 * t)); b.kind == 'a' && percent >= 3) out += "   " + std::to_string(percent) + " %";
+    else if (b.kind != 'a' && t > 0) out += "   pressed";
+    if (const int other = active.twin(line); other >= 0) out += "   also: " + actions()[other].label;
+    return out;
+}
+
+inline std::string prompt() {
+    const Action &a = actions()[question.line];
+    if (question.stage == Stage::release) return "Good. Let go.";
+    if (question.stage == Stage::rest) return "Wheel straight, let go of pedals and buttons...";
+    switch (question.line) {
+    case kLeft: return "Turn the wheel fully left and hold it";
+    case kRight: return "Turn the wheel fully right and hold it";
+    case kGas: return "Press the accelerator to the floor and hold it";
+    case kBrake: return "Press the brake to the floor and hold it";
+    default: return a.label + ": press its button, paddle or pedal";
+    }
+}
+
+inline std::vector<Binding> down_now() {
+    std::vector<Binding> list;
+    for (auto &d : devices) {
+        for (int i = 0; i < SDL_JoystickNumButtons(d.handle); ++i)
+            if (SDL_JoystickGetButton(d.handle, i)) list.push_back({d.id, i, 0, 0, 'b'});
+        for (int i = 0; i < SDL_JoystickNumHats(d.handle); ++i)
+            for (const int way : {SDL_HAT_UP, SDL_HAT_RIGHT, SDL_HAT_DOWN, SDL_HAT_LEFT})
+                if (SDL_JoystickGetHat(d.handle, i) & way) list.push_back({d.id, i * 16 + way, 0, 0, 'h'});
+    }
+    return list;
+}
+
+inline void ask(int line, bool all, std::uint32_t now) {
+    if (line < 0 || line >= static_cast<int>(actions().size())) return;
     notice.clear();
-    if (step < 0) {
-        scan();
-        draft = Profile{};
-        step = 0;
+    if (devices.empty()) {
+        notice = "No wheel is plugged in";
         return;
     }
-    SDL_JoystickUpdate();
-    if (step == 0) {
-        if (devices.empty()) { notice = "No devices | "; return; }
-        for (auto &d : devices) {
-            d.rest.clear();
-            for (int i = 0; i < SDL_JoystickNumAxes(d.handle); ++i)
-                d.rest.push_back(SDL_JoystickGetAxis(d.handle, i));
-        }
-    } else if (step <= 4) {
-        Binding best;
-        int distance = 4095;
-        for (auto &d : devices) for (int i = 0; i < static_cast<int>(d.rest.size()); ++i) {
-            Binding b{d.id, i, d.rest[i], SDL_JoystickGetAxis(d.handle, i)};
-            if (step == 2 && !b.same(draft.map[0])) continue;
-            if (step >= 3 && b.same(draft.map[0])) continue;
-            int delta = std::abs(b.end - b.idle);
-            if (delta > distance) { distance = delta; best = b; }
-        }
-        if (best.index < 0) { notice = "Move axis further | "; return; }
-        draft.map[step-1] = best;
-        if (step == 2 && (best.end < best.idle) == (draft.map[0].end < best.idle)) {
-            notice = "Use opposite direction | "; return;
-        }
-        if (step == 4 && !draft.valid()) { notice = "Invalid axes | "; return; }
-    }
-    if (++step == 10) {
-        step = -1;
-        active = draft;
-        ready = true;
-        armed = false;
-        if (!save()) notice = "Save failed, session only | F6 to retry";
-    }
+    question = {line, all, Stage::rest, now, {}, {}};
+    for (auto &d : devices) d.rest.clear(), d.last.clear();
+    armed = false;
 }
-inline bool event(const SDL_Event &e, SDL_Window *window) {
-    if (!enabled()) return false;
-    if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_JOYDEVICEREMOVED) {
-        scan();
-        return true;
+inline void stop() { question = {}; }
+inline void go_on(std::uint32_t now) {
+    if (!question.all || question.line + 1 >= static_cast<int>(actions().size())) {
+        if (question.all) notice = ready ? "Done. Release both pedals before you drive." : "Steering and pedals are not complete yet";
+        stop();
+        return;
     }
-    if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED ||
-        e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP ||
-        e.type == SDL_CONTROLLERAXISMOTION) return true;
-    if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.scancode == SDL_SCANCODE_F6)
-        capture();
-    else if (step < 0) return false;
-    else if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
-        step = -1;
-        armed = false;
-        notice.clear();
-    } else if (step >= 5 && e.type == SDL_JOYBUTTONDOWN) {
-        for (auto &d : devices) if (SDL_JoystickInstanceID(d.handle) == e.jbutton.which) {
-            draft.map[step-1] = {d.id, e.jbutton.button};
-            capture();
-            break;
-        }
-    } else return e.type == SDL_KEYDOWN;
-    if (window) SDL_SetWindowTitle(window, title().c_str());
+    question = {question.line + 1, true, Stage::move, now, {}, down_now()};  // the rest is known
+}
+inline void skip(std::uint32_t now) {
+    if (!asking()) return;
+    if (question.stage == Stage::rest) question.stage = Stage::move;  // nothing can be told from an axis that nobody has looked at
+    bool looked = true;
+    for (auto &d : devices) looked = looked && static_cast<int>(d.rest.size()) == SDL_JoystickNumAxes(d.handle);
+    const bool all = question.all;
+    const int line = question.line;
+    if (looked || !all) go_on(now);
+    else if (line + 1 < static_cast<int>(actions().size())) ask(line + 1, true, now);
+    else stop();
+}
+inline void clear(int line) {
+    if (line < 0 || line >= static_cast<int>(active.map.size())) return;
+    active.map[line] = {};
+    ready = active.valid();
+    armed = false;
+    notice = save() ? actions()[line].label + ": nothing" : "Could not be saved, it counts until you quit";
+}
+
+inline void accept(const Binding &b, std::uint32_t now) {
+    const Binding before = active.map[question.line];
+    active.map[question.line] = b;
+    if (question.all && question.line == kGas && b.same_way(active.map[kBrake])) active.map[kBrake] = {};
+    if (question.line == kLeft && active.map[kRight].set() && !active.problem(kRight).empty()) active.map[kRight] = {};  // another wheel, or turned round
+    if (const std::string why = active.problem(question.line); !why.empty()) {
+        active.map[question.line] = before;
+        notice = why;
+        question.seen = {};
+        question.held = down_now();
+        return;
+    }
+    if (question.all)  // what comes later in the row is asked anyway
+        for (int i = question.line + 1; i < static_cast<int>(active.map.size()); ++i)
+            if (b.same_way(active.map[i]) || (i < kButtons && question.line == kRight && b.same(active.map[i]))) active.map[i] = {};
+    ready = active.valid();
+    armed = false;
+    const int other = active.twin(question.line);
+    notice = !save() ? "Could not be saved, it counts until you quit" : other >= 0 ? "This is used for " + actions()[other].label + " as well" : std::string();
+    question.stage = Stage::release;
+    question.since = now;
+}
+
+// Looks at the devices while the page is open. True when something changed that the page shows.
+inline bool tick(std::uint32_t now) {
+    static std::string shown;
+    if (asking()) {
+        SDL_JoystickUpdate();
+        const auto down = down_now();
+        if (question.stage == Stage::rest) {
+            bool quiet = down.empty();
+            for (auto &d : devices) {
+                d.last.resize(SDL_JoystickNumAxes(d.handle), 1 << 20);
+                for (int i = 0; i < static_cast<int>(d.last.size()); ++i) {
+                    const int v = SDL_JoystickGetAxis(d.handle, i);
+                    if (std::abs(v - d.last[i]) > 1200) quiet = false, d.last[i] = v;
+                }
+            }
+            if (!quiet) question.since = now;
+            else if (now - question.since >= 1000) {
+                for (auto &d : devices) d.rest = d.last;
+                for (auto &d : devices)
+                    for (int i = 0; i < static_cast<int>(d.rest.size()); ++i) d.rest[i] = SDL_JoystickGetAxis(d.handle, i);
+                question.stage = Stage::move;
+                question.since = now;
+            }
+        } else if (question.stage == Stage::move) {
+            Binding best;
+            int distance = question.line < kButtons ? 8191 : 14000;
+            for (auto &d : devices)
+                for (int i = 0; i < static_cast<int>(d.rest.size()) && i < SDL_JoystickNumAxes(d.handle); ++i) {
+                    const Binding b{d.id, i, d.rest[i], SDL_JoystickGetAxis(d.handle, i), 'a'};
+                    if (question.line >= kGas && b.same(active.map[kLeft])) continue;  // a wheel that is not quite straight
+                    if (const int delta = std::abs(b.end - b.idle); delta > distance) distance = delta, best = b;
+                }
+            std::erase_if(question.held, [&](const Binding &h) { return std::none_of(down.begin(), down.end(), [&](const Binding &b) { return b.same(h); }); });
+            const auto pressed = std::find_if(down.begin(), down.end(), [&](const Binding &b) { return std::none_of(question.held.begin(), question.held.end(), [&](const Binding &h) { return h.same(b); }); });
+            if (question.line >= kButtons && pressed != down.end()) accept(*pressed, now);
+            else if (!best.set()) question.seen = {};
+            else if (!best.same_way(question.seen) || std::abs(best.end - question.seen.end) > 700) {  // still on its way
+                question.seen = best;
+                question.since = now;
+            } else if (now - question.since >= (question.line < kButtons ? 900u : 250u)) {
+                if (question.line >= kButtons) best.end = best.end > best.idle ? std::max(best.end, 32767 * 3 / 4) : std::min(best.end, -32768 * 3 / 4);
+                accept(best, now);
+            }
+        } else if (travel(active.map[question.line]) < 0.1 && now - question.since >= 250) go_on(now);
+    }
+    std::string all = notice + (asking() ? prompt() : std::string()) + std::to_string(question.line);
+    for (int i = 0; i < static_cast<int>(actions().size()); ++i) all += '\n' + text(i);
+    if (all == shown) return false;
+    shown.swap(all);
     return true;
 }
-inline void read(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &brake, std::uint8_t &gas) {
-    if (!ready || step >= 0 || !connected()) { armed = false; return; }
-    auto axis = [](int i) {
-        const auto &b = active.map[i];
-        const int raw = SDL_JoystickGetAxis(find(b)->handle, b.index);
-        double deflection = double(raw - b.idle) / (b.end - b.idle);
-        const double low = active.dead / 100.0, high = i < 2 ? active.range / 100.0 : 1.0;
-        return std::clamp((deflection - low) / (high - low), 0.0, 1.0);
+
+// The joystick events of a program with the wheel layout. F6 and the page's keys are the window's.
+inline bool event(const SDL_Event &e) {
+    if (!enabled()) return false;
+    if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_JOYDEVICEREMOVED) {
+        const bool was = asking();
+        scan();
+        if (was) notice = "The devices have changed: please start again";
+        return true;
+    }
+    return e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED || e.type == SDL_CONTROLLERBUTTONDOWN ||
+           e.type == SDL_CONTROLLERBUTTONUP || e.type == SDL_CONTROLLERAXISMOTION;
+}
+
+// The buttons of the pad that the pedals press now, the brake first
+inline std::array<std::uint16_t, 2> pedal_buttons() {
+    const bool driving = wheel::driving();
+    const auto bit = [&](int line) {
+        const Action &a = actions()[line];
+        const int button = button_now(a, driving);
+        return static_cast<std::uint16_t>(1u << ((button ? button : a.button) - 1));
     };
-    const int throttle = std::lround(255 * axis(2)), stop = std::lround(255 * axis(3));
+    return {bit(kBrake), bit(kGas)};
+}
+
+inline void read(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &brake, std::uint8_t &gas) {
+    if (!ready || asking() || !connected()) { armed = false; return; }
+    auto axis = [](int i) {
+        const double low = active.dead / 100.0, high = i < 2 ? active.range / 100.0 : 1.0;
+        return std::clamp((travel(active.map[i]) - low) / (high - low), 0.0, 1.0);
+    };
+    const int throttle = std::lround(255 * axis(kGas)), stop = std::lround(255 * axis(kBrake));
     if (!armed && (throttle || stop)) return;
     armed = true;
-    const double steering = axis(1) - axis(0);
+    const bool driving = wheel::driving();
+    const double steering = axis(kRight) - axis(kLeft);
     if (steering != 0) lx = static_cast<std::uint8_t>(128 + std::lround(steering * (steering > 0 ? 127 : 128)));
-    constexpr int bits[] = {10, 11, 13, 14, 3};
-    for (int i = 4; i < 9; ++i) {
-        const auto &b = active.map[i];
-        if (auto *d = find(b); d && b.index < SDL_JoystickNumButtons(d->handle) &&
-            SDL_JoystickGetButton(d->handle, b.index)) pressed |= 1u << bits[i-4];
-    }
-    if (throttle && !(pressed & 0x4000)) { gas = throttle; pressed |= 0x4000; }
-    if (stop && !(pressed & 0x8000)) { brake = stop; pressed |= 0x8000; }
+    for (std::size_t i = kButtons; i < active.map.size(); ++i)
+        if (const int button = button_now(actions()[i], driving); button && travel(active.map[i]) > 0.5) pressed |= static_cast<std::uint16_t>(1u << (button - 1));
+    const auto [brake_bit, gas_bit] = pedal_buttons();
+    if (throttle && !(pressed & gas_bit)) { gas = throttle; pressed |= gas_bit; }
+    if (stop && !(pressed & brake_bit)) { brake = stop; pressed |= brake_bit; }
 }
 } // namespace wheel

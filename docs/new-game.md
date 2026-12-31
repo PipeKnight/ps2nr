@@ -55,6 +55,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | Up to four controllers | Working | `ps2padtest` |
 | Pressure of the buttons reaches the game | Working | `ps2padtest` |
 | Steering wheel with force feedback (racing games) | Working: with a wheel the system knows | no test: needs a wheel |
+| Steering wheel page in F1 and on F6: every wheel, pedal and button is asked for in the picture (racing games) | Working | `ps2padtest` |
 | Accelerator and brake on the triggers, face buttons stay free (racing games) | Working | `ps2padtest` |
 | Trigger travel matched to the game (racing games) | Needs a game adapter: the pressure at which its pedals begin and end |  |
 | Window and full screen | Working | no test: needs a screen |

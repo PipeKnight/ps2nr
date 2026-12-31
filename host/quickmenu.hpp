@@ -24,6 +24,7 @@ enum class Command {
     sound,              // the main menu's entry that opens the Sound page (the menu switches page by itself)
     display_page,  // the main menu's entry that opens the page Display settings (display_settings.hpp)
     window_size, vsync, less_lag, show_speed,
+    wheel, wheel_line, wheel_all,  // the main menu's entry that opens the page "Steering wheel", one of its lines, all of them (wheel.hpp)
     volume, mute, mute_background, sound_device, sound_slow, headroom  // the Sound page's rows
 };
 
@@ -64,6 +65,12 @@ struct Values {
     };
     std::vector<KeyRow> key_rows;
     std::string key_note;
+    // the page "Steering wheel": its lines, a message, and what is asked for now
+    struct WheelRow {
+        std::string label, text;
+    };
+    std::vector<WheelRow> wheel_rows;
+    std::string wheel_note, wheel_prompt;
     // the Sound page
     int volume = 100;              // percent
     int headroom_db = 0;           // 0, 3, 6, 9 or 12
@@ -121,6 +128,12 @@ public:
     void defaults_popup_cancel();
     int defaults_popup_hit(int x, int y) const;  // 0 = Yes, 1 = Cancel, -1 = outside
     bool back();                               // from the keys or the Sound page to the main page (or closes defaults popup); false when already on main
+    // --- the page "Steering wheel": a line for each action, "Ask for all", "Back". The window knows how many lines there are and moves the highlight while it asks ---
+    void set_wheel_row(bool shown) { wheel_row_ = shown; }  // the main page has its entry only in a program that is played with a wheel
+    bool on_wheel_page() const { return page_ == Page::wheel; }
+    void show_wheel(int rows, int line);
+    void highlight_wheel(int line);
+    int wheel_line() const { return selected_; }
     // --- the Sound page: the same panel, one line per setting ---
     bool on_sound_page() const { return page_ == Page::sound; }
     // The mouse on the volume's bar, as the last drawing put it: the percent under the pointer, -1 when it is not on the bar. While the
@@ -143,7 +156,7 @@ private:
     bool usable(int entry) const;
     bool visible(int entry) const;
     bool quit_armed_ = false;  // Quit was chosen once; the next Enter ends the game, anything else takes it back
-    enum class Page { main, keys, sound } page_ = Page::main;
+    enum class Page { main, keys, sound, wheel } page_ = Page::main;
     int main_selected_ = 0;    // the main page's highlight while another page is shown
     bool display_page_ = false;  // the page "Display settings" is shown instead of the main page
     int display_row_ = 0;
@@ -163,6 +176,9 @@ private:
     int count() const;         // lines that can be highlighted on the current page
     void draw_keys(int window_width, int window_height, const Values &values, Picture &out);
     void draw_sound(int window_width, int window_height, const Values &values, Picture &out);
+    void draw_wheel(int window_width, int window_height, const Values &values, Picture &out);
+    bool wheel_row_ = false;
+    int wheel_rows_ = 0, wheel_top_ = 0, wheel_shown_ = 0;  // lines, the first one shown, how many are shown
     int header_y_ = 0, rows_y_ = 0, footer_y_ = 0;
     int km_col_x_ = 0, km_col_w_ = 0, pad_col_x_ = 0, pad_col_w_ = 0;
     int cap_x_ = 0, cap_y_ = 0, cap_w_ = 0, cap_h_ = 0;

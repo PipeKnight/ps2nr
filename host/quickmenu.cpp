@@ -107,13 +107,13 @@ constexpr const char *kFont[95] = {
     "..... ..... .#... #.#.# ...#. ..... ..... .....",  // ~
 };
 
-constexpr int kEntries = 17;
+constexpr int kEntries = 18;
 constexpr Command kCommands[kEntries] = {Command::resume,      Command::save,     Command::load,       Command::look,       Command::renderer,
                                          Command::scale,       Command::tex_pack, Command::sharp_2d, Command::deinterlace, Command::bilinear,   Command::overscan,
                                          Command::widescreen,  Command::display_page, Command::sound,   Command::keys,       Command::change_keys,
-                                         Command::quit};
+                                         Command::wheel,       Command::quit};
 // the program's key for the same thing, shown dim at the right end of the entry
-constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", ""};
+constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", "F6", ""};
 constexpr int kTableRows = 10, kTableRowsMin = 6;  // lines of the binding table shown at once (fewer in a low window); the table scrolls
 constexpr int kMainPageChars = 48, kKeysPageChars = 64;
 constexpr int kRoomForRows = 19;  // the main page's letters are chosen as if it had this many rows, so they stay the same with 14 or 19
@@ -249,6 +249,7 @@ std::string entry_text(int i, const Values &v, bool quit_armed, bool usable) {
     case Command::sound: return v.mute ? "Sound: muted" : "Sound: volume " + std::to_string(v.volume) + "%";
     case Command::keys: return "Show keys";
     case Command::change_keys: return "Change keys";
+    case Command::wheel: return "Steering wheel";
     case Command::quit: return quit_armed ? "Really quit?  Enter / Cross again" : "Quit the game";
     default: return "";
     }
@@ -279,6 +280,7 @@ void Menu::set_tex_pack_row(bool shown) {
 
 bool Menu::visible(int entry) const {
     if (kCommands[entry] == Command::tex_pack) return tex_pack_row_;
+    if (kCommands[entry] == Command::wheel) return wheel_row_;
     return picture_entries_ || !classic_only(kCommands[entry]);
 }
 
@@ -290,6 +292,7 @@ bool Menu::usable(int entry) const {
 
 int Menu::count() const {
     if (page_ == Page::sound) return kSoundRowCount + 1;
+    if (page_ == Page::wheel) return wheel_rows_ + 2;
     if (page_ != Page::keys) return kEntries;
     return header_rows() + table_rows() + footer_rows();
 }
@@ -302,6 +305,18 @@ void Menu::set_input_mode(int mode) {
     if (selected_ >= n) selected_ = std::max(0, n - 1);
     fit();
 }
+
+void Menu::show_wheel(int rows, int line) {
+    if (page_ == Page::main) main_selected_ = selected_;
+    stop_capture();
+    display_page_ = quit_armed_ = defaults_popup_ = false;
+    page_ = Page::wheel;
+    wheel_rows_ = rows;
+    wheel_top_ = 0;
+    highlight_wheel(line);
+}
+
+void Menu::highlight_wheel(int line) { selected_ = std::clamp(line, 0, wheel_rows_ + 1); }
 
 int Menu::key_row() const {
     if (page_ != Page::keys) return -1;
@@ -446,6 +461,11 @@ Command Menu::choose() {
         back();
         return Command::none;
     }
+    if (page_ == Page::wheel) {
+        if (selected_ <= wheel_rows_) return selected_ < wheel_rows_ ? Command::wheel_line : Command::wheel_all;
+        back();
+        return Command::none;
+    }
     const Command c = kCommands[selected_];
     if (c == Command::display_page) {
         quit_armed_ = false;
@@ -484,6 +504,7 @@ Command Menu::side(int delta) {
         return Command::none;
     }
     if (page_ == Page::sound) return selected_ < kSoundRowCount ? kSoundRows[selected_] : Command::none;
+    if (page_ == Page::wheel) return Command::none;
     const Command c = kCommands[selected_];
     return c == Command::look || c == Command::renderer || c == Command::scale || c == Command::sharp_2d || c == Command::deinterlace ||
                    c == Command::bilinear || c == Command::overscan || c == Command::widescreen || c == Command::fullscreen ||
@@ -525,6 +546,13 @@ bool Menu::select_at(int x, int y) {
         if (entry_h_ <= 0 || x < entry_x_ || x >= entry_x_ + entry_w_) return false;
         if (y >= rows_y_ && y < rows_y_ + kSoundRowCount * entry_h_) selected_ = (y - rows_y_) / entry_h_;
         else if (y >= footer_y_ && y < footer_y_ + entry_h_) selected_ = kSoundRowCount;
+        else return false;
+        return true;
+    }
+    if (page_ == Page::wheel) {
+        if (entry_h_ <= 0 || x < entry_x_ || x >= entry_x_ + entry_w_) return false;
+        if (y >= rows_y_ && y < rows_y_ + wheel_shown_ * entry_h_) selected_ = wheel_top_ + (y - rows_y_) / entry_h_;
+        else if (y >= footer_y_ && y < footer_y_ + 2 * entry_h_) selected_ = wheel_rows_ + (y - footer_y_) / entry_h_;
         else return false;
         return true;
     }
@@ -813,6 +841,65 @@ void Menu::draw_sound(int window_width, int window_height, const Values &values,
     c.text(text_x, y, s, kHint, kDim);
 }
 
+// The page "Steering wheel": what each line uses now and how far it is pressed. While a line is asked for, the question stands below the lines.
+void Menu::draw_wheel(int window_width, int window_height, const Values &values, Picture &out) {
+    wheel_rows_ = static_cast<int>(values.wheel_rows.size());
+    selected_ = std::clamp(selected_, 0, wheel_rows_ + 1);
+    const int pad = 8, bar_pad = 5, label_chars = 22, text_chars = kKeysPageChars - label_chars;
+    const int units_w = 2 * pad + 2 * bar_pad + kKeysPageChars * 6;
+    const PageSize page = page_size(window_width, window_height, {units_w, 238, 14, 2, wheel_rows_, std::min(wheel_rows_, kTableRowsMin), 1, 3});
+    const int s = page.letters, row_h = page.row, text_dy = page.text_y();
+    wheel_shown_ = page.scrolling;
+    if (selected_ < wheel_rows_) wheel_top_ = std::clamp(wheel_top_, selected_ - wheel_shown_ + 1, selected_);
+    wheel_top_ = std::clamp(wheel_top_, 0, std::max(0, wheel_rows_ - wheel_shown_));
+    out.width = units_w * s;
+    out.height = page.height;
+    out.x = std::max(0, (window_width - out.width) / 2);
+    out.y = std::max(0, (window_height - out.height) / 2);
+    out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, kPanel);
+    Canvas c{out};
+    const int frame = std::max(1, s / 2), text_x = (pad + bar_pad) * s, inner_w = out.width - 2 * pad * s;
+    c.fill(0, 0, out.width, frame, kFrame);
+    c.fill(0, out.height - frame, out.width, frame, kFrame);
+    c.fill(0, 0, frame, out.height, kFrame);
+    c.fill(out.width - frame, 0, frame, out.height, kFrame);
+    const auto fit_text = [](const std::string &t, int max) { return static_cast<int>(t.size()) <= max ? t : t.substr(0, static_cast<std::size_t>(max - 3)) + "..."; };
+    const bool asked = !values.wheel_prompt.empty();
+    int y = page.space.edge * s;
+    c.text(text_x, y, s, "Steering wheel - the game waits", kTitle);
+    if (wheel_shown_ < wheel_rows_) {
+        const std::string where = std::to_string(wheel_top_ + 1) + "-" + std::to_string(wheel_top_ + wheel_shown_) + " of " + std::to_string(wheel_rows_);
+        c.text(out.width - text_x - static_cast<int>(where.size()) * 6 * s + s, y, s, where, kDim);
+    }
+    y += page.space.title * s;
+    c.fill(pad * s, y, inner_w, frame, kFrame);
+    y += page.space.after_line * s;
+    entry_x_ = out.x + pad * s;
+    entry_w_ = inner_w;
+    entry_h_ = row_h;
+    rows_y_ = out.y + y;
+    const auto line = [&](int index, const std::string &label, const std::string &text) {
+        const bool lit = index == selected_;
+        if (lit) c.fill(pad * s, y, inner_w, row_h, asked ? kCaptureBar : kBar);
+        c.text(text_x, y + text_dy, s, fit_text(label, text.empty() ? kKeysPageChars : label_chars - 1), lit ? kBarText : kText);
+        c.text(text_x + label_chars * 6 * s, y + text_dy, s, fit_text(text, text_chars), lit ? kBarText : kText);
+        y += row_h;
+    };
+    for (int i = wheel_top_; i < wheel_top_ + wheel_shown_; ++i) line(i, values.wheel_rows[static_cast<std::size_t>(i)].label, asked && i == selected_ ? "..." : values.wheel_rows[static_cast<std::size_t>(i)].text);
+    y += page.space.gap * s;
+    footer_y_ = out.y + y;
+    line(wheel_rows_, "Ask for all, one after the other", "");
+    line(wheel_rows_ + 1, "Back", "");
+    y += page.space.before_line * s;
+    c.fill(pad * s, y, inner_w, frame, kFrame);
+    y += page.space.below_line * s;
+    c.text(text_x, y, s, fit_text(asked ? values.wheel_prompt : values.wheel_note, kKeysPageChars), kTitle);
+    y += page.space.print * s;
+    c.text(text_x, y, s, asked ? fit_text(values.wheel_note, kKeysPageChars) : "Enter: ask for this line     Delete: nothing on it", asked ? kTitle : kDim);
+    y += page.space.print * s;
+    c.text(text_x, y, s, asked ? "Space: leave it as it is     Esc: stop" : "F6 / F1: back to the game     Esc: back", kDim);
+}
+
 void Menu::draw_display(int window_width, int window_height, const Values &values, Picture &out) {
     const display_settings::Shown &d = values.display;
     const std::string rows[kDisplayRowCount + 1] = {std::string("Full screen:  < ") + (values.fullscreen ? "on" : "off") + " >", display_settings::window_line(d), display_settings::vsync_line(d),
@@ -862,6 +949,10 @@ void Menu::draw(int window_width, int window_height, const Values &values, Pictu
     }
     if (page_ == Page::sound) {
         draw_sound(window_width, window_height, values, out);
+        return;
+    }
+    if (page_ == Page::wheel) {
+        draw_wheel(window_width, window_height, values, out);
         return;
     }
     if (page_ == Page::keys) {
