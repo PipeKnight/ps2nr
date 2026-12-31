@@ -259,8 +259,12 @@ void test_display_page() {
         m.set_rate_line(classic);  // one line more in a game that can run at 60
         std::vector<Command> lines(std::begin(want), std::end(want));
         if (classic) lines.push_back(Command::sixty);
-        for (const Command c : lines) {
-            check(m.side(1) == c && m.side(-1) == c && m.choose() == c && m.on_display_page(), "a row of the page can be changed");
+        const std::size_t shared = lines.size();
+        for (const Command c : quickmenu::Menu::game_rows()) lines.push_back(c);
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            const Command c = lines[i];
+            const bool acts = i >= shared && m.side(1) == Command::none;  // a game's own row may only do something
+            check((acts || (m.side(1) == c && m.side(-1) == c)) && m.choose() == c && m.on_display_page(), "a row of the page can be changed");
             m.move(1);
         }
         check(m.side() == Command::none, "Back has nothing to change");

@@ -386,14 +386,25 @@ void Menu::fit() {
 // (the last one only in a game that can do both, set_rate_line)
 constexpr Command kDisplayRows[] = {Command::fullscreen, Command::window_size, Command::vsync, Command::less_lag, Command::show_speed, Command::sixty};
 constexpr int kDisplayRowCount = 6;
+// A game's own rows, below the shared ones: its profile lists their commands, what they show and what they do. The main page has no room for them: with
+// more than about 19 rows it needs smaller letters in small windows.
+constexpr Command kGameRows[] = {Command::none};  // the last one is always none
+constexpr int kGameRowCount = static_cast<int>(sizeof kGameRows / sizeof kGameRows[0]) - 1;
+std::string game_row(Command, const Values &) { return ""; }
+const char *game_help(Command) { return ""; }
+bool game_row_acts(Command) { return false; }  // a row that does something once and has nothing to change to the side
 // ... and "Sticks and triggers", which works in the same way. The first three lines are there only when the game's own dead zone is known.
 constexpr Command kFeelRows[] = {Command::stick_preset, Command::stick_dead, Command::stick_response, Command::trigger_start, Command::trigger_end, Command::feel_defaults};
 constexpr int kFeelRowCount = 6, kStickRows = 3;
 
-int Menu::list_rows() const { return !feel_page_ ? kDisplayRowCount - (rate_line_ ? 0 : 1) : stick_line_ ? kFeelRowCount : kFeelRowCount - kStickRows; }
+std::vector<Command> Menu::game_rows() { return {kGameRows, kGameRows + kGameRowCount}; }
+
+int Menu::shared_rows() const { return kDisplayRowCount - (rate_line_ ? 0 : 1); }
+int Menu::list_rows() const { return !feel_page_ ? shared_rows() + kGameRowCount : stick_line_ ? kFeelRowCount : kFeelRowCount - kStickRows; }
 Command Menu::list_row(int i) const {
     if (i < 0 || i >= list_rows()) return Command::none;
-    return !feel_page_ ? kDisplayRows[i] : kFeelRows[stick_line_ ? i : i + kStickRows];
+    if (!feel_page_) return i < shared_rows() ? kDisplayRows[i] : kGameRows[i - shared_rows()];
+    return kFeelRows[stick_line_ ? i : i + kStickRows];
 }
 
 bool Menu::back() {
@@ -503,7 +514,10 @@ Command Menu::choose() {
 }
 
 Command Menu::side(int delta) {
-    if (display_page_) return list_row(display_row_) == Command::feel_defaults ? Command::none : list_row(display_row_);
+    if (display_page_) {
+        const Command c = list_row(display_row_);
+        return c == Command::feel_defaults || game_row_acts(c) ? Command::none : c;
+    }
     if (page_ == Page::keys) {
         if (defaults_popup_) {
             if (delta != 0) defaults_popup_choice_ = (defaults_popup_choice_ + 1) % 2;
@@ -925,13 +939,13 @@ void Menu::draw_display(int window_width, int window_height, const Values &value
     const auto shown = [&](int i) -> analog_feel::Text {
         const Command c = list_row(i);
         if (c == Command::none) return {"Back"};
-        if (!feel_page_) return {display_rows[i]};
+        if (!feel_page_) return {i < shared_rows() ? display_rows[i] : game_row(c, values)};
         if (c == Command::feel_defaults) return {"Put back the defaults"};
         return analog_feel::text(values.feel, static_cast<analog_feel::Line>(static_cast<int>(c) - static_cast<int>(Command::stick_preset)), analog_feel::game());
     };
     const auto help = [&](int i) -> const char * {
         const Command c = list_row(i);
-        if (!feel_page_ && c != Command::none) return display_helps[i];
+        if (!feel_page_ && c != Command::none) return i < shared_rows() ? display_helps[i] : game_help(c);
         return c == Command::none ? "" : c == Command::feel_defaults ? "Everything on this page as it was." : analog_feel::help(static_cast<analog_feel::Line>(static_cast<int>(c) - static_cast<int>(Command::stick_preset)));
     };
     const int pad = 8, bar_pad = 5, bar_h = 14, count = list_rows() + 1, scale_w = 60;  // scale_w: a bar's width

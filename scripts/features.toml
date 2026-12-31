@@ -137,6 +137,12 @@ found = ["host/quickmenu.cpp", "Command::show_speed"]
 test = "ps2displaysettingstest"
 
 [[feature]]
+id = "display.own"
+name = "A game's own rows on the page Display settings (kGameRows)"
+found = ["host/quickmenu.cpp", "kGameRows"]
+test = "ps2quickmenuinputtest"
+
+[[feature]]
 id = "display.wide"
 name = "16:9 without stretching or black bars"
 found = ["runtime/include/ps2/wide_game.hpp", "adapter = true"]

@@ -855,32 +855,24 @@
  
  namespace quickmenu {
  namespace {
-@@ -107,19 +109,20 @@
+@@ -107,13 +109,14 @@
      "..... ..... .#... #.#.# ...#. ..... ..... .....",  // ~
  };
  
 -constexpr int kEntries = 19;
-+constexpr int kEntries = 23;
++constexpr int kEntries = 21;
  constexpr Command kCommands[kEntries] = {Command::resume,      Command::save,     Command::load,       Command::look,       Command::renderer,
                                           Command::scale,       Command::tex_pack, Command::sharp_2d, Command::deinterlace, Command::bilinear,   Command::overscan,
 -                                         Command::widescreen,  Command::display_page, Command::sound,   Command::keys,       Command::feel_page, Command::change_keys,
-+                                         Command::widescreen,  Command::display_page, Command::sound, Command::camera, Command::reset_picture,
-+                                         Command::headroom, Command::more, Command::keys,       Command::feel_page, Command::change_keys,
++                                         Command::widescreen,  Command::display_page, Command::more, Command::headroom, Command::sound,
++                                         Command::keys,       Command::feel_page, Command::change_keys,
                                           Command::wheel,       Command::quit};
  // the program's key for the same thing, shown dim at the right end of the entry
 -constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", "", "F6", ""};
-+constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "F6", ""};
++constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "F6", ""};
  constexpr int kTableRows = 10, kTableRowsMin = 6;  // lines of the binding table shown at once (fewer in a low window); the table scrolls
  constexpr int kMainPageChars = 48, kKeysPageChars = 64;
  constexpr int kRoomForRows = 19;  // the main page's letters are chosen as if it had this many rows, so they stay the same with 14 or 19
--constexpr Command kSoundRows[] = {Command::volume, Command::mute, Command::mute_background, Command::sound_device, Command::sound_slow, Command::headroom};
-+constexpr Command kSoundRows[] = {Command::volume, Command::mute, Command::mute_background, Command::sound_device, Command::sound_slow};
- constexpr int kSoundPageChars = 58;
--constexpr int kSoundRowCount = 6;  // and "Back" below them
-+constexpr int kSoundRowCount = 5;  // and "Back" below them
- 
- constexpr std::uint32_t rgba(int r, int g, int b, int a) {
-     return static_cast<std::uint32_t>(r) | static_cast<std::uint32_t>(g) << 8 | static_cast<std::uint32_t>(b) << 16 | static_cast<std::uint32_t>(a) << 24;
 @@ -203,7 +206,7 @@
  bool of_the_picture(Command c) { return c == Command::look || c == Command::sharp_2d || c == Command::overscan; }
  bool classic_only(Command c) { return c == Command::deinterlace || c == Command::bilinear; }
@@ -890,13 +882,11 @@
      if (kCommands[i] == Command::renderer) return usable ? "Renderer:  < " + v.renderer + " >" : "Renderer: only one in this program";
      if (!usable) {
          // the sharp looks enlarge the picture without the filter; the other three are greyed because of the renderer
-@@ -212,15 +215,15 @@
+@@ -212,15 +215,13 @@
          return std::string(name) + ": not with this renderer";
      }
      switch (kCommands[i]) {
 -    case Command::resume: return "Resume";
-+    case Command::camera: return "Camera distance:  < " + v.camera + " >";
-+    case Command::reset_picture: return "Reset picture filters";
 +    case Command::headroom: return "Mix headroom:  < " + std::to_string(v.headroom_db) + " dB >";
 +    case Command::more: return "More settings";
 +    case Command::resume: return before_start ? "Play" : "Resume";
@@ -912,7 +902,7 @@
      case Command::tex_pack:
          if (!v.tex_pack_loaded) return "Texture pack: no usable files found";
          return std::string("Texture pack:  < ") + (v.tex_pack_on ? "on" : "off") + " >  this run";
-@@ -251,7 +254,7 @@
+@@ -251,7 +252,7 @@
      case Command::change_keys: return "Change keys";
      case Command::wheel: return "Steering wheel";
      case Command::feel_page: return "Sticks and triggers";
@@ -921,7 +911,7 @@
      default: return "";
      }
  }
-@@ -270,7 +273,7 @@
+@@ -270,7 +271,7 @@
  
  std::string Menu::row_text(Command c, const Values &v) const {
      for (int i = 0; i < kEntries; ++i)
@@ -930,7 +920,7 @@
      return "";
  }
  
-@@ -280,6 +283,14 @@
+@@ -280,6 +281,15 @@
  }
  
  bool Menu::visible(int entry) const {
@@ -942,10 +932,11 @@
 +        default: break;
 +        }
 +    }
++    if (kCommands[entry] == Command::headroom) return before_start_;  // in the game it stands on the page Sound, which is not there before the start
      if (kCommands[entry] == Command::tex_pack) return tex_pack_row_;
      if (kCommands[entry] == Command::wheel) return wheel_row_;
      return picture_entries_ || !classic_only(kCommands[entry]);
-@@ -294,6 +305,7 @@
+@@ -294,6 +304,7 @@
  int Menu::count() const {
      if (page_ == Page::sound) return kSoundRowCount + 1;
      if (page_ == Page::wheel) return wheel_rows_ + 2;
@@ -953,7 +944,23 @@
      if (page_ != Page::keys) return kEntries;
      return header_rows() + table_rows() + footer_rows();
  }
-@@ -401,6 +413,11 @@
+@@ -388,11 +399,11 @@
+ constexpr int kDisplayRowCount = 6;
+ // A game's own rows, below the shared ones: its profile lists their commands, what they show and what they do. The main page has no room for them: with
+ // more than about 19 rows it needs smaller letters in small windows.
+-constexpr Command kGameRows[] = {Command::none};  // the last one is always none
++constexpr Command kGameRows[] = {Command::camera, Command::reset_picture, Command::none};  // the last one is always none
+ constexpr int kGameRowCount = static_cast<int>(sizeof kGameRows / sizeof kGameRows[0]) - 1;
+-std::string game_row(Command, const Values &) { return ""; }
+-const char *game_help(Command) { return ""; }
+-bool game_row_acts(Command) { return false; }  // a row that does something once and has nothing to change to the side
++std::string game_row(Command c, const Values &v) { return c == Command::camera ? "Camera distance:  < " + v.camera + " >" : "Reset picture filters"; }
++const char *game_help(Command c) { return c == Command::camera ? "How far behind the car the camera follows." : "The picture as the console drew it."; }
++bool game_row_acts(Command c) { return c == Command::reset_picture; }  // a row that does something once and has nothing to change to the side
+ // ... and "Sticks and triggers", which works in the same way. The first three lines are there only when the game's own dead zone is known.
+ constexpr Command kFeelRows[] = {Command::stick_preset, Command::stick_dead, Command::stick_response, Command::trigger_start, Command::trigger_end, Command::feel_defaults};
+ constexpr int kFeelRowCount = 6, kStickRows = 3;
+@@ -412,6 +423,11 @@
          display_page_ = false;
          return true;
      }
@@ -965,7 +972,7 @@
      if (page_ == Page::main) return false;
      if (defaults_popup_) {
          defaults_popup_cancel();
-@@ -413,9 +430,10 @@
+@@ -424,9 +440,10 @@
      return true;
  }
  
@@ -977,7 +984,7 @@
      quit_armed_ = false;
      page_ = Page::main;
      stop_capture();
-@@ -479,6 +497,11 @@
+@@ -490,6 +507,11 @@
          back();
          return Command::none;
      }
@@ -989,7 +996,7 @@
      const Command c = kCommands[selected_];
      if (c == Command::display_page || c == Command::feel_page) {
          quit_armed_ = false;
-@@ -487,6 +510,12 @@
+@@ -498,6 +520,12 @@
          display_row_ = 0;
          return c;
      }
@@ -1002,7 +1009,7 @@
      if (c == Command::change_keys || c == Command::sound) {
          main_selected_ = selected_;
          page_ = c == Command::sound ? Page::sound : Page::keys;
-@@ -496,7 +525,7 @@
+@@ -507,7 +535,7 @@
          defaults_popup_ = false;
          return c;
      }
@@ -1011,7 +1018,7 @@
      if (quit_armed_) return c;
      quit_armed_ = true;  // asks once
      return Command::none;
-@@ -517,10 +546,11 @@
+@@ -531,10 +559,11 @@
          }
          return Command::none;
      }
@@ -1024,7 +1031,7 @@
                     c == Command::bilinear || c == Command::overscan || c == Command::widescreen || c == Command::fullscreen ||
                     (c == Command::tex_pack && tex_pack_usable_)
                 ? c
-@@ -533,6 +563,11 @@
+@@ -547,6 +576,11 @@
          display_row_ = (y - entry_y_) / entry_h_;
          return true;
      }
@@ -1036,34 +1043,16 @@
      if (page_ == Page::keys) {
          if (defaults_popup_) {
              const int hit = defaults_popup_hit(x, y);
-@@ -775,14 +810,13 @@
- 
- void Menu::draw_sound(int window_width, int window_height, const Values &values, Picture &out) {
-     static const std::string kTitleText = "Sound - the game waits", kHint = "Left / right: change     Esc / Circle: back";
--    static const char *const kLabels[kSoundRowCount] = {"Volume", "Mute", "Mute in the background", "Output device", "When the game is slow", "Mix headroom"};
-+    static const char *const kLabels[kSoundRowCount] = {"Volume", "Mute", "Mute in the background", "Output device", "When the game is slow"};
-     // what the highlighted row does, at most kSoundPageChars letters
-     static const char *const kHelp[kSoundRowCount + 1] = {"A short tone lets you hear the new volume.",
-                                                           "No sound at all. The game itself runs on as before.",
+@@ -796,7 +830,7 @@
                                                            "Silent while another window is in front.",
                                                            "Where the sound comes out. It changes at once.",
--                                                          "Stretched: slower, no gaps. As it comes: with gaps.",
+                                                           "Stretched: slower, no gaps. As it comes: with gaps.",
 -                                                          "Quieter, so that loud moments do not distort.", ""};
-+                                                          "Stretched: slower, no gaps. As it comes: with gaps.", ""};
++                                                           "Quieter, so that loud moments do not distort.", ""};
      const int pad = 8, bar_pad = 5, value_col = 28, value_chars = kSoundPageChars - value_col;
      const int units_w = 2 * pad + 2 * bar_pad + kSoundPageChars * 6;
      // 238: about the keys page's height, so that both pages come out in the same size of letters
-@@ -804,8 +838,7 @@
-     const std::string shown[kSoundRowCount] = {
-         "", choice(values.mute ? "on" : "off"), choice(values.mute_background ? "on" : "off"),
-         values.device_locked ? "set outside the menu" : choice(values.sound_device),
--        values.slow_locked ? std::string(values.sound_as_it_comes ? "as it comes" : "stretched") + " (set outside)" : choice(values.sound_as_it_comes ? "as it comes" : "stretched"),
--        choice(values.headroom_db ? std::to_string(values.headroom_db) + " dB" : "0 dB (original)")};
-+        values.slow_locked ? std::string(values.sound_as_it_comes ? "as it comes" : "stretched") + " (set outside)" : choice(values.sound_as_it_comes ? "as it comes" : "stretched")};
-     const int text_x = (pad + bar_pad) * s, inner_w = out.width - 2 * pad * s, value_x = text_x + value_col * 6 * s;
-     int y = page.space.edge * s;
-     c.text(text_x, y, s, kTitleText, kTitle);
-@@ -992,13 +1025,19 @@
+@@ -1006,13 +1040,19 @@
          draw_keys(window_width, window_height, values, out);
          return;
      }
@@ -1089,7 +1078,7 @@
          ++shown_entries;
      }
      const int pad = 8, bar_pad = 5;
-@@ -1024,12 +1063,12 @@
+@@ -1038,12 +1078,12 @@
      entry_y_ = out.y + y;
      entry_w_ = out.width - 2 * pad * s;
      entry_h_ = row_h;
@@ -1116,7 +1105,7 @@
      none, resume, save, load, look, renderer, scale, tex_pack, sharp_2d, deinterlace, bilinear, overscan, widescreen, fullscreen, keys, quit,
      change_keys,        // the main menu's entry that opens the controls/keys page
      input_mode,         // controls page: cycle InputMode (Keyboard + Mouse | Controller)
-@@ -30,10 +31,10 @@
+@@ -30,7 +31,7 @@
      feel_page,     // the main menu's entry that opens the page Sticks and triggers (analog_feel.hpp), and its rows
      stick_preset, stick_dead, stick_response, trigger_start, trigger_end, feel_defaults,
      wheel, wheel_line, wheel_all,  // the main menu's entry that opens the page "Steering wheel", one of its lines, all of them (wheel.hpp)
@@ -1124,11 +1113,7 @@
 +    volume, mute, mute_background, sound_device, sound_slow  // the Sound page's rows
  };
  
--inline constexpr bool kHeadroomOnSoundPage = true;  // false in a game whose menu has it on another page
-+inline constexpr bool kHeadroomOnSoundPage = false;  // this game's menu has it on another page
- 
- enum class CaptureColumn : std::uint8_t { None = 0, KeyboardMouse = 1, Controller = 2 };
- 
+ inline constexpr bool kHeadroomOnSoundPage = true;  // false in a game whose menu has it on another page
 @@ -48,9 +49,9 @@
  struct Values {
      std::string look;       // "Sharp + smooth edges"
@@ -1176,7 +1161,7 @@
      void close() { open_ = false; }
      void move(int delta);                      // up (-1) and down (+1), round at the ends
      Command choose();                          // Enter, Cross, a click: what the highlighted entry does (Quit asks once: the first time it only arms itself)
-@@ -115,6 +118,8 @@
+@@ -116,6 +119,8 @@
      void set_stick_line(bool on) { stick_line_ = on; }  // the game's own dead zone and curve are known (analog_feel.hpp)
      // --- the controls/keys page (Change keys): input mode, controller selector, 2-column table, 3s capture, defaults popup ---
      bool on_keys_page() const { return page_ == Page::keys; }
@@ -1185,7 +1170,7 @@
      // the renderer that draws does not know the picture look, the 2D filter and the overscan crop (PCSX2's): they are dim and passed over.
      // Deinterlace and Bilinear are Classic-renderer-only and are hidden completely when PCSX2's renderer is active.
      void set_picture_entries(bool usable);
-@@ -165,7 +170,9 @@
+@@ -166,7 +171,9 @@
      bool usable(int entry) const;
      bool visible(int entry) const;
      bool quit_armed_ = false;  // Quit was chosen once; the next Enter ends the game, anything else takes it back
@@ -1699,7 +1684,7 @@
          set_notice(std::string("Text and menus: ") + keymap::sharp_2d_word(g_sharp_next) + (g_sharp_next == g_sharp_now ? "" : ", used when the game starts the next time"));
          std::fprintf(stderr, "[menu] 2D art %s for the next start (this run: %s)\n", keymap::sharp_2d_word(g_sharp_next), keymap::sharp_2d_word(g_sharp_now));
          break;
-@@ -1933,6 +2121,24 @@
+@@ -1933,6 +2121,25 @@
          break;
      }
      case Command::fullscreen: toggle_fullscreen(); break;
@@ -1719,12 +1704,13 @@
 +        g_keys.headroom_db = (g_keys.headroom_db + step * 3 + 15) % 15;
 +        ps2::mix::headroom_db.store(g_keys.headroom_db, std::memory_order_relaxed);
 +        if (!g_headroom_forced) save_option("mix_headroom_db", std::to_string(g_keys.headroom_db));
-+        set_notice(g_keys.headroom_db ? "Quieter mix to protect loud peaks" : "Original mix volume");
++        set_notice(g_keys.headroom_db ? "Quieter mix to protect loud moments" : "Original mix volume");
++        std::fprintf(stderr, "[menu] mix headroom %d dB\n", g_keys.headroom_db);
 +        break;
      case Command::wheel:
          show_wheel_page();
          break;
-@@ -1957,6 +2163,10 @@
+@@ -1957,6 +2164,10 @@
          break;
      }
      case Command::ports_swap: {
@@ -1735,7 +1721,7 @@
          change_ports();
          const int port = static_cast<int>(std::find_if(g_pads, g_pads + ps2::pad_count(), [](auto *pad) { return pad; }) - g_pads) + 1;
          g_key_note = pads_in() > 1 ? "The players have changed controllers." : pads_in() == 0 ? "" :
-@@ -2025,13 +2235,6 @@
+@@ -2025,13 +2236,6 @@
          switch_sound_device();
          if (g_beep_on) g_beep_request = kBeepVolumeKind;
          break;
@@ -1749,7 +1735,7 @@
      case Command::sound_slow:
          if (g_slow_locked || !g_pipe) {
              set_notice("Sound when the game is slow is set by PS2_AUDIO_STRETCH; remove it to choose here");
-@@ -2082,6 +2285,10 @@
+@@ -2082,6 +2286,10 @@
          save_display("showspeed", "show_speed", display_settings::word(g_keys.display.show_speed));
          break;
      case Command::quit:
@@ -1760,7 +1746,7 @@
          std::fprintf(stderr, "[menu] Quit the game: the memory card is written, the game ends\n");
          ps2::flush_memory_card();  // right away, as when the window is closed
          ps2::halt("quit from the quick menu");
-@@ -2210,17 +2417,17 @@
+@@ -2210,17 +2418,17 @@
              break;
          // the program's keys keep working; those that need the game running close the menu first
          case SDL_SCANCODE_F2: if (!e.key.repeat) menu_command(Command::look, 1); break;
@@ -1782,7 +1768,7 @@
              break;
          }
          return true;
-@@ -2358,6 +2565,8 @@
+@@ -2358,6 +2566,8 @@
  // PS2_HITCH_LOG=<ms>: SDL_PollEvent also pumps the system's messages and looks for controllers; say when it, or the handling of
  // one event, took long (docs/hitches.md).
  bool timed_poll_event(SDL_Event &e) {
@@ -1791,7 +1777,7 @@
      window_stage("asking the system for window events (SDL_PollEvent)");
      if (!ps2::hitch::on()) return SDL_PollEvent(&e) != 0;
      const auto t0 = ps2::hitch::Clock::now();
-@@ -2383,6 +2592,7 @@
+@@ -2383,6 +2593,7 @@
  };
  
  void poll() {
@@ -1799,7 +1785,7 @@
      window_stage("window thread: starting a pass of poll()");
      if (!g_script.empty()) play_pad_script();
      ps2::quick_watchdog();
-@@ -2428,6 +2638,8 @@
+@@ -2428,6 +2639,8 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
@@ -1808,7 +1794,7 @@
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2503,6 +2715,14 @@
+@@ -2503,6 +2716,14 @@
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
  }
  
@@ -1823,7 +1809,7 @@
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
-@@ -2515,11 +2735,28 @@
+@@ -2515,11 +2736,28 @@
          g_tex_w = w;
          g_tex_h = h;
      }
@@ -1852,7 +1838,7 @@
  }
  
  void present() {
-@@ -2528,7 +2765,14 @@
+@@ -2528,7 +2766,14 @@
          return;
      }
      std::uint32_t w = 0, h = 0;
@@ -1868,7 +1854,7 @@
  }
  
  double audio_seconds() { return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency()); }
-@@ -2619,6 +2863,11 @@
+@@ -2619,6 +2864,11 @@
  }
  
  void pace() {
@@ -1880,7 +1866,7 @@
      // The first blocking readback can land after five frames. Keep the first
      // samples queued until that present returns, then resume normal pacing.
      // Always release before the queue can reach the clock pacing ceiling.
-@@ -2767,7 +3016,8 @@
+@@ -2767,7 +3017,8 @@
  #endif
          if (actual == cur_scale) {
              if (actual == g_requested_scale) {
@@ -1890,7 +1876,7 @@
              } else {
                  set_notice("Resolution unavailable; kept " + std::to_string(actual) + "x");
              }
-@@ -2776,6 +3026,7 @@
+@@ -2776,6 +3027,7 @@
      }
      if (cur_scale != g_scale_now) {
          g_scale_now = g_scale_next = cur_scale;
@@ -1898,7 +1884,7 @@
          g_auto_lowered = false;
      }
      g_other_renderer = other;
-@@ -3145,7 +3396,9 @@
+@@ -3145,7 +3397,9 @@
  }
  
  // at the end of a window run: how much sound the game made, how it was played, and how much silence there was
@@ -1909,7 +1895,7 @@
      ps2host::mic_stop();
      if (g_sound_played && g_pipe) {
          if (const SDL_AudioDeviceID id = g_audio.exchange(0)) SDL_CloseAudioDevice(id);  // the device thread stops here
-@@ -3218,11 +3471,7 @@
+@@ -3218,11 +3472,7 @@
          wheel::load(ps2::os::path(g_keys_path).parent_path() / "wheel.ini");
          wheel::scan();
      }
@@ -1922,7 +1908,7 @@
      g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
      load_keys();
      // Widescreen: the 'widescreen' line of keys.ini (the quick menu writes it) wins over --widescreen, so the player's last choice stays.
-@@ -3237,6 +3486,7 @@
+@@ -3237,6 +3487,7 @@
      g_scale_locked = !ps2::os::env("PS2_SCALE").empty();
      if (!g_scale_locked && g_keys.scale >= 1) {
          ps2::os::set_env("PS2_SCALE", std::to_string(g_keys.scale));
@@ -1930,7 +1916,7 @@
          std::fprintf(stderr, "[video] resolution %dx from %s (scale = %d)\n", g_keys.scale, g_keys_path.c_str(), g_keys.scale);
      }
      // Who draws, the same way: PS2_GS when it is set, else the 'renderer' line of keys.ini, else the painter.
-@@ -3306,6 +3556,7 @@
+@@ -3306,6 +3557,7 @@
      if (g_window) {
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
@@ -1938,7 +1924,7 @@
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
                       fullscreen ? "desktop fullscreen" : "windowed");
      }
-@@ -3402,6 +3653,61 @@
+@@ -3402,6 +3654,61 @@
      return true;
  }
  
@@ -2000,7 +1986,7 @@
  #ifdef __linux__
  // A window run whose game stops (no new frame) used to stay silent: the owner closed the window, nothing answered, the compositor's
  // "not responding" window killed the process, and the log ended without a word about where the threads were. This watches the frame
-@@ -3633,13 +3939,13 @@
+@@ -3633,13 +3940,13 @@
      emulation.join();
      ps2::gs::close_backend();
      ps2::flush_memory_card();

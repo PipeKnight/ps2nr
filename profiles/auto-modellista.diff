@@ -871,25 +871,11 @@
          unplug(0);
 --- a/host/quickmenu.cpp
 +++ b/host/quickmenu.cpp
-@@ -107,19 +107,19 @@
-     "..... ..... .#... #.#.# ...#. ..... ..... .....",  // ~
- };
- 
--constexpr int kEntries = 19;
-+constexpr int kEntries = 21;
- constexpr Command kCommands[kEntries] = {Command::resume,      Command::save,     Command::load,       Command::look,       Command::renderer,
-                                          Command::scale,       Command::tex_pack, Command::sharp_2d, Command::deinterlace, Command::bilinear,   Command::overscan,
--                                         Command::widescreen,  Command::display_page, Command::sound,   Command::keys,       Command::feel_page, Command::change_keys,
-+                                         Command::widescreen, Command::hud_mode, Command::hud_margin, Command::display_page, Command::sound,   Command::keys,       Command::feel_page, Command::change_keys,
-                                          Command::wheel,       Command::quit};
- // the program's key for the same thing, shown dim at the right end of the entry
--constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", "", "F6", ""};
-+constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "F6", ""};
+@@ -117,9 +117,9 @@
  constexpr int kTableRows = 10, kTableRowsMin = 6;  // lines of the binding table shown at once (fewer in a low window); the table scrolls
  constexpr int kMainPageChars = 48, kKeysPageChars = 64;
--constexpr int kRoomForRows = 19;  // the main page's letters are chosen as if it had this many rows, so they stay the same with 14 or 19
+ constexpr int kRoomForRows = 19;  // the main page's letters are chosen as if it had this many rows, so they stay the same with 14 or 19
 -constexpr Command kSoundRows[] = {Command::volume, Command::mute, Command::mute_background, Command::sound_device, Command::sound_slow, Command::headroom};
-+constexpr int kRoomForRows = 20;  // the main page's letters are chosen as if it had this many rows, so they stay the same with 14 or 19
 +constexpr Command kSoundRows[] = {Command::volume, Command::mute, Command::mute_background, Command::sound_device, Command::sound_slow};
  constexpr int kSoundPageChars = 58;
 -constexpr int kSoundRowCount = 6;  // and "Back" below them
@@ -897,7 +883,7 @@
  
  constexpr std::uint32_t rgba(int r, int g, int b, int a) {
      return static_cast<std::uint32_t>(r) | static_cast<std::uint32_t>(g) << 8 | static_cast<std::uint32_t>(b) << 16 | static_cast<std::uint32_t>(a) << 24;
-@@ -242,9 +242,9 @@
+@@ -242,9 +242,7 @@
          static const char *const kCrop[] = {"off", "3%", "5%", "7%", "10%"};
          return std::string("Overscan crop:  < ") + kCrop[v.overscan >= 0 && v.overscan <= 4 ? v.overscan : 0] + " >";
      }
@@ -905,12 +891,10 @@
 -        if (v.widescreen_built) return "Widescreen: 16:9 (built into this game)";
 -        return std::string("Widescreen:  < ") + (v.widescreen ? "16:9" : "4:3") + " >";
 +    case Command::widescreen: return "Aspect:  < " + v.aspect + " >";
-+    case Command::hud_mode: return v.hud_edge_anchored ? "HUD:  < edges >" : "HUD:  < centered >";
-+    case Command::hud_margin: return "HUD margin:  < " + std::to_string(v.hud_margin) + " >";
      case Command::display_page: return "Display settings";
      case Command::sound: return v.mute ? "Sound: muted" : "Sound: volume " + std::to_string(v.volume) + "%";
      case Command::keys: return "Show keys";
-@@ -292,6 +292,15 @@
+@@ -292,6 +290,15 @@
  }
  
  int Menu::count() const {
@@ -926,7 +910,7 @@
      if (page_ == Page::sound) return kSoundRowCount + 1;
      if (page_ == Page::wheel) return wheel_rows_ + 2;
      if (page_ != Page::keys) return kEntries;
-@@ -308,7 +317,8 @@
+@@ -308,7 +315,8 @@
  }
  
  void Menu::show_wheel(int rows, int line) {
@@ -936,7 +920,23 @@
      stop_capture();
      display_page_ = quit_armed_ = defaults_popup_ = false;
      page_ = Page::wheel;
-@@ -401,12 +411,12 @@
+@@ -388,10 +396,12 @@
+ constexpr int kDisplayRowCount = 6;
+ // A game's own rows, below the shared ones: its profile lists their commands, what they show and what they do. The main page has no room for them: with
+ // more than about 19 rows it needs smaller letters in small windows.
+-constexpr Command kGameRows[] = {Command::none};  // the last one is always none
++constexpr Command kGameRows[] = {Command::hud_mode, Command::hud_margin, Command::none};  // the last one is always none
+ constexpr int kGameRowCount = static_cast<int>(sizeof kGameRows / sizeof kGameRows[0]) - 1;
+-std::string game_row(Command, const Values &) { return ""; }
+-const char *game_help(Command) { return ""; }
++std::string game_row(Command c, const Values &v) {
++    return c == Command::hud_mode ? v.hud_edge_anchored ? "Race display:  < at the edges >" : "Race display:  < centered >" : "Race display margin:  < " + std::to_string(v.hud_margin) + " >";
++}
++const char *game_help(Command c) { return c == Command::hud_mode ? "Where the race display stands on a wide picture." : "Its distance from the edges of the picture."; }
+ bool game_row_acts(Command) { return false; }  // a row that does something once and has nothing to change to the side
+ // ... and "Sticks and triggers", which works in the same way. The first three lines are there only when the game's own dead zone is known.
+ constexpr Command kFeelRows[] = {Command::stick_preset, Command::stick_dead, Command::stick_response, Command::trigger_start, Command::trigger_end, Command::feel_defaults};
+@@ -412,12 +422,12 @@
          display_page_ = false;
          return true;
      }
@@ -951,7 +951,7 @@
      selected_ = main_selected_;
      stop_capture();
      defaults_popup_ = false;
-@@ -425,12 +435,46 @@
+@@ -436,12 +446,46 @@
      selected_ = 0;  // always starts on Resume, so a second press of the key that opened it gives the game back
  }
  
@@ -998,7 +998,7 @@
      if (defaults_popup_) {
          defaults_popup_choice_ = (defaults_popup_choice_ + (delta != 0 ? 1 : 0)) % 2;
          return;
-@@ -479,7 +523,7 @@
+@@ -490,7 +534,7 @@
          back();
          return Command::none;
      }
@@ -1007,7 +1007,7 @@
      if (c == Command::display_page || c == Command::feel_page) {
          quit_armed_ = false;
          display_page_ = true;
-@@ -487,7 +531,12 @@
+@@ -498,7 +542,12 @@
          display_row_ = 0;
          return c;
      }
@@ -1020,10 +1020,10 @@
          main_selected_ = selected_;
          page_ = c == Command::sound ? Page::sound : Page::keys;
          selected_ = 0;
-@@ -504,6 +553,13 @@
- 
- Command Menu::side(int delta) {
-     if (display_page_) return list_row(display_row_) == Command::feel_defaults ? Command::none : list_row(display_row_);
+@@ -518,6 +567,13 @@
+         const Command c = list_row(display_row_);
+         return c == Command::feel_defaults || game_row_acts(c) ? Command::none : c;
+     }
 +    if (enhanced()) {
 +        const auto c = enhanced_item();
 +        if (c == Command::headroom) return c;
@@ -1034,7 +1034,7 @@
      if (page_ == Page::keys) {
          if (defaults_popup_) {
              if (delta != 0) defaults_popup_choice_ = (defaults_popup_choice_ + 1) % 2;
-@@ -521,7 +577,7 @@
+@@ -535,7 +591,7 @@
      if (page_ == Page::wheel) return Command::none;
      const Command c = kCommands[selected_];
      return c == Command::look || c == Command::renderer || c == Command::scale || c == Command::sharp_2d || c == Command::deinterlace ||
@@ -1043,7 +1043,7 @@
                     (c == Command::tex_pack && tex_pack_usable_)
                 ? c
                 : Command::none;
-@@ -533,6 +589,13 @@
+@@ -547,6 +603,13 @@
          display_row_ = (y - entry_y_) / entry_h_;
          return true;
      }
@@ -1057,7 +1057,7 @@
      if (page_ == Page::keys) {
          if (defaults_popup_) {
              const int hit = defaults_popup_hit(x, y);
-@@ -775,14 +838,13 @@
+@@ -789,14 +852,13 @@
  
  void Menu::draw_sound(int window_width, int window_height, const Values &values, Picture &out) {
      static const std::string kTitleText = "Sound - the game waits", kHint = "Left / right: change     Esc / Circle: back";
@@ -1074,7 +1074,7 @@
      const int pad = 8, bar_pad = 5, value_col = 28, value_chars = kSoundPageChars - value_col;
      const int units_w = 2 * pad + 2 * bar_pad + kSoundPageChars * 6;
      // 238: about the keys page's height, so that both pages come out in the same size of letters
-@@ -804,8 +866,7 @@
+@@ -818,8 +880,7 @@
      const std::string shown[kSoundRowCount] = {
          "", choice(values.mute ? "on" : "off"), choice(values.mute_background ? "on" : "off"),
          values.device_locked ? "set outside the menu" : choice(values.sound_device),
@@ -1084,7 +1084,7 @@
      const int text_x = (pad + bar_pad) * s, inner_w = out.width - 2 * pad * s, value_x = text_x + value_col * 6 * s;
      int y = page.space.edge * s;
      c.text(text_x, y, s, kTitleText, kTitle);
-@@ -856,6 +917,124 @@
+@@ -870,6 +931,124 @@
      c.text(text_x, y, s, kHint, kDim);
  }
  
@@ -1209,7 +1209,7 @@
  // The page "Steering wheel": what each line uses now and how far it is pressed. While a line is asked for, the question stands below the lines.
  void Menu::draw_wheel(int window_width, int window_height, const Values &values, Picture &out) {
      wheel_rows_ = static_cast<int>(values.wheel_rows.size());
-@@ -980,6 +1159,7 @@
+@@ -994,6 +1173,7 @@
          draw_display(window_width, window_height, values, out);
          return;
      }
@@ -1294,7 +1294,7 @@
      void close() { open_ = false; }
      void move(int delta);                      // up (-1) and down (+1), round at the ends
      Command choose();                          // Enter, Cross, a click: what the highlighted entry does (Quit asks once: the first time it only arms itself)
-@@ -165,7 +189,11 @@
+@@ -166,7 +190,11 @@
      bool usable(int entry) const;
      bool visible(int entry) const;
      bool quit_armed_ = false;  // Quit was chosen once; the next Enter ends the game, anything else takes it back

@@ -70,6 +70,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | VSync in F1, changed while the game runs | Working | `ps2displaysettingstest` |
 | Less input lag in F1: no picture waits to be drawn | Working | `ps2displaysettingstest` |
 | Pictures a second on the screen, switched in F1 | Working | `ps2displaysettingstest` |
+| A game's own rows on the page Display settings (kGameRows) | Working | `ps2quickmenuinputtest` |
 | 16:9 without stretching or black bars | Needs a game adapter: where its camera is |  |
 | 50 or 60 pictures a second, whichever the game is right at | Needs a game adapter: how far it moves on with each picture |  |
 | More pictures than the game draws | Needs a game adapter: which of its values can be drawn between two steps |  |

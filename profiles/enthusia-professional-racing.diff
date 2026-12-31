@@ -1613,16 +1613,16 @@
      check_restore();
 --- a/host/quickmenu.hpp
 +++ b/host/quickmenu.hpp
-@@ -111,8 +111,6 @@
-     bool select_at(int x, int y);
+@@ -112,8 +112,6 @@
      bool on_display_page() const { return display_page_ && !feel_page_; }
+     static std::vector<Command> game_rows();  // the game's own rows of that page, for the tests
      bool on_feel_page() const { return display_page_ && feel_page_; }
 -    void set_rate_line(bool on) { rate_line_ = on; }  // the game can run at 50 and at 60 pictures a second (--rates)
 -    void set_stick_line(bool on) { stick_line_ = on; }  // the game's own dead zone and curve are known (analog_feel.hpp)
      // --- the controls/keys page (Change keys): input mode, controller selector, 2-column table, 3s capture, defaults popup ---
      bool on_keys_page() const { return page_ == Page::keys; }
      // the renderer that draws does not know the picture look, the 2D filter and the overscan crop (PCSX2's): they are dim and passed over.
-@@ -120,6 +118,8 @@
+@@ -121,6 +119,8 @@
      void set_picture_entries(bool usable);
      void set_bilinear_entry(bool usable);  // the look uses the filter (soft and crisp; the sharp looks enlarge in another way); else the entry is dim
      void set_renderer_entry(bool usable) { renderer_entry_ = usable; }  // the program has two renderers; else the entry is dim
@@ -1631,7 +1631,7 @@
      void set_tex_pack_row(bool shown);  // a texture pack was chosen for this game (PS2_TEX_PACK); else the menu has no such row
      void set_tex_pack_usable(bool usable) { tex_pack_usable_ = usable; }  // left/right on the texture pack row switch it only when a pack is in use
      std::string row_text(Command c, const Values &v) const;              // the main page's line for `c` as it is drawn; "" when hidden
-@@ -161,13 +161,13 @@
+@@ -162,13 +162,13 @@
      bool open_ = false;
      int selected_ = 0;
      bool picture_entries_ = true, renderer_entry_ = false, bilinear_entry_ = true;

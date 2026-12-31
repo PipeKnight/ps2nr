@@ -110,6 +110,7 @@ public:
     bool quit_armed() const { return quit_armed_; }
     bool select_at(int x, int y);
     bool on_display_page() const { return display_page_ && !feel_page_; }
+    static std::vector<Command> game_rows();  // the game's own rows of that page, for the tests
     bool on_feel_page() const { return display_page_ && feel_page_; }
     void set_rate_line(bool on) { rate_line_ = on; }  // the game can run at 50 and at 60 pictures a second (--rates)
     void set_stick_line(bool on) { stick_line_ = on; }  // the game's own dead zone and curve are known (analog_feel.hpp)
@@ -172,6 +173,7 @@ private:
     bool rate_line_ = false;
     bool feel_page_ = false;     // ... then this is set as well
     int display_row_ = 0;
+    int shared_rows() const;     // of the page Display settings: how many of its rows every game has
     int list_rows() const;       // the rows of the page Display settings or Sticks and triggers, without Back
     Command list_row(int i) const;
     void draw_display(int window_width, int window_height, const Values &values, Picture &out);

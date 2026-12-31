@@ -494,5 +494,8 @@ int main(int argc, char **argv) {
     test_devices();
     test_page();
     std::printf("rows: %d\naudio menu test: %d checks, %d failed\n", static_cast<int>(kRows.size()), g_checks, g_failed);
+#if __has_include("sound_device.hpp")
+    std::printf("device keeper: 1\n");
+#endif
     return g_failed ? 1 : 0;
 }

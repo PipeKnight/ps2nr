@@ -983,7 +983,7 @@
      case Command::keys: return "Show keys";
      case Command::change_keys: return "Change keys";
      case Command::wheel: return "Steering wheel";
-@@ -521,7 +524,7 @@
+@@ -535,7 +538,7 @@
      if (page_ == Page::wheel) return Command::none;
      const Command c = kCommands[selected_];
      return c == Command::look || c == Command::renderer || c == Command::scale || c == Command::sharp_2d || c == Command::deinterlace ||

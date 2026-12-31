@@ -70,6 +70,11 @@ rows = int(re.search(r"rows: (\d+)", plain.stdout)[1])  # then Back; 6 with the 
 
 to_sound = "key:F1 key:Up key:Up key:Up key:Up key:Up key:Return "  # from Resume: Quit, Change keys, Sticks and triggers, Show keys, Sound
 
+# a game may complete a short keys.ini with lines of its own at the first start; the checks below begin with that file
+_, START, _ = window(START, "wait:20")
+_, again, _ = window(START, "wait:20")
+check(again == START and "look = sharp" in START, "a start leaves a complete keys.ini alone", again)
+
 # nothing set: nothing written, nothing said
 log, keys, _ = window(START, "wait:50 key:F1 key:F1")
 check(keys == START, "opening and closing the menu writes nothing")
@@ -99,7 +104,14 @@ log, keys, _ = window(START, to_sound + "key:Down key:Down key:Down key:Right he
 check(keys == START + f"sound_device = {DEVICE}\n", "chosen in the menu", keys)
 check(log.count("[audio] the sound now plays on") == 3, "a switch for each press, none for a held key", log)
 chosen = START + f"sound_device = {DEVICE}\n"
-for menu in ("", to_sound):
+keeper = "device keeper: 1" in plain.stdout  # a game whose helper thread opens a lost device again (host/sound_device.hpp): it needs a moment, and SDL must not end before it
+for menu in ("", to_sound) if keeper else ():
+    log, keys, _ = window(chosen, f"wait:50 {menu} removed wait:700 added wait:700 removed wait:700 added wait:700")
+    lines = [line for line in log.splitlines() if "is gone" in line or "is back" in line or "now plays on" in line]
+    check([("gone" if "is gone" in line else "back" if "is back" in line else "chosen" if DEVICE in line else "default") for line in lines] == ["gone", "back", "chosen"] * 2,
+          "unplugged twice: the sound comes back, on the chosen device" + (" (menu open)" if menu else ""), str(lines))
+    check(keys == chosen, "the choice stays in keys.ini")
+for menu in ("", to_sound) if not keeper else ():
     log, keys, _ = window(chosen, f"wait:50 {menu} removed wait:100 added wait:100 added removed removed wait:50")
     lines = [line for line in log.splitlines() if "now plays on" in line or "is gone" in line]
     check(f"sound device {DEVICE} (dummy)" in log, "the saved device plays from the start")
