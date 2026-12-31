@@ -125,7 +125,7 @@
 +#endif
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -786,6 +786,18 @@
+@@ -788,6 +788,18 @@
          argv = utf8_argv.data();
      }
  #endif

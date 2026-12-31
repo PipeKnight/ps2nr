@@ -629,7 +629,7 @@
  #include "crash.hpp"
  #include "ps2/crash.hpp"
  #include "ps2/disc.hpp"
-@@ -126,7 +127,8 @@
+@@ -124,7 +125,8 @@
                   "              [--disc image.iso] [--memcard card.ps2] [--pal | --ntsc] [--trace-syscalls] [--trace-io] [--trace-threads]\n"
                   "              [--trace-iop] [--trace-iop-hle] [--frames-dir dir] [--frame-every n] [--frame-at n]...\n"
                   "              [--press frame:button[+button][:frames]]... [--window] [--fullscreen]\n"
@@ -639,7 +639,7 @@
                   "              [--record file] [--no-record] [--replay file [--replay-continue]] [--rtc seconds] [--game-dir dir]\n");
      return 2;
  }
-@@ -895,6 +897,13 @@
+@@ -897,6 +899,13 @@
      std::string load_path, given_game_dir;
      bool no_record = false, patches_given = false;
      ps2::g_options.disc_program = from_disc;
@@ -653,7 +653,7 @@
      for (int i = 0; i < argc; ++i) {
          const std::string a = argv[i];
          ps2::g_options.command_line += (i ? " " : "") + (a.find_first_of(" \t") == std::string::npos ? a : "\"" + a + "\"");
-@@ -917,7 +926,24 @@
+@@ -919,7 +928,24 @@
          }
          else if (a == "--misses" && i + 1 < argc) ps2::g_options.misses_path = argv[++i];
          else if (a == "--trace-syscalls") ps2::g_options.trace_syscalls = true;
@@ -679,7 +679,7 @@
          else if (a == "--language" && i + 1 < argc) {
              // the language the console is set to, which multi-language discs (Urban Reign PAL: en fr de es it) show their text in
              ps2::g_options.language = language_number(argv[++i]);
-@@ -971,6 +997,7 @@
+@@ -973,6 +999,7 @@
          else return usage();
      }
      // A 16:9 picture that comes with a patch list but with no words of its own to switch is built into the game (Options::widescreen_built).

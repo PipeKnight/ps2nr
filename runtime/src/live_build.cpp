@@ -92,6 +92,38 @@ HANDLE compiler_job() {
 }
 #endif
 
+#ifndef _WIN32
+// Linux and macOS: what the job above does on Windows. A shell waits on a pipe that only this program holds open and leads a process group
+// that every compiler joins (and the linker a compiler starts). When this program ends, in whatever way (also a crash or SIGKILL), the
+// system closes the pipe, and the shell ends its group. 0: no shell or no pipe, the compilers then run without this.
+pid_t compiler_group() {
+    static const pid_t group = []() -> pid_t {
+        int ends[2];
+        if (pipe(ends) != 0) return 0;
+        for (const int end : ends) fcntl(end, F_SETFD, FD_CLOEXEC);
+        posix_spawn_file_actions_t actions;
+        posix_spawn_file_actions_init(&actions);
+        posix_spawn_file_actions_adddup2(&actions, ends[0], 0);
+        posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0);
+        posix_spawn_file_actions_adddup2(&actions, 1, 2);
+        posix_spawnattr_t attributes;
+        posix_spawnattr_init(&attributes);
+        posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+        posix_spawnattr_setpgroup(&attributes, 0);  // a group of its own
+        char name[] = "sh", option[] = "-c", script[] = "read -r line; kill -TERM 0";  // 0: the shell's whole group
+        char *argv[] = {name, option, script, nullptr};
+        pid_t pid = 0;
+        if (posix_spawn(&pid, "/bin/sh", &actions, &attributes, argv, environ) != 0) pid = 0;
+        posix_spawnattr_destroy(&attributes);
+        posix_spawn_file_actions_destroy(&actions);
+        close(ends[0]);
+        if (!pid) close(ends[1]);  // else it stays open for as long as this program lives
+        return pid;
+    }();
+    return group;
+}
+#endif
+
 // Starts a program with its output (both streams) appended to log. Runs below normal priority, the game comes first, unless the
 // machine is so busy that this left the compiler no time at all (normal_priority) or the caller asks for normal priority.
 bool spawn(const std::vector<std::string> &args, const fs::path &log, Process &out, bool below_normal) {
@@ -137,7 +169,16 @@ bool spawn(const std::vector<std::string> &args, const fs::path &log, Process &o
     posix_spawn_file_actions_adddup2(&actions, 1, 2);
     posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
     pid_t pid = -1;
-    const int status = posix_spawn(&pid, argv[0], &actions, nullptr, argv.data(), environ);
+    int status = -1;
+    if (const pid_t group = compiler_group()) {
+        posix_spawnattr_t attributes;
+        posix_spawnattr_init(&attributes);
+        posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+        posix_spawnattr_setpgroup(&attributes, group);
+        status = posix_spawn(&pid, argv[0], &actions, &attributes, argv.data(), environ);
+        posix_spawnattr_destroy(&attributes);
+    }
+    if (status != 0) status = posix_spawn(&pid, argv[0], &actions, nullptr, argv.data(), environ);  // no group, or it is gone
     posix_spawn_file_actions_destroy(&actions);
     if (status != 0) return false;
     if (low) setpriority(PRIO_PROCESS, static_cast<id_t>(pid), 10);

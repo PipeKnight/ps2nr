@@ -3107,7 +3107,7 @@
 +}  // namespace fullscreen
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -1081,7 +1081,10 @@
+@@ -1083,7 +1083,10 @@
              std::string cache = setting == "1" || setting == "on" ? std::string() : setting;
              if (cache.empty() && use_self_bundle) cache = ps2::disc::ensure_bundle_live_cache("vu1-live");  // libraries packed with the game
              if (cache.empty()) cache = ps2::os::utf8(data_dir / "vu1-live");
