@@ -10,7 +10,7 @@
      add_executable(ps2displaylinestest EXCLUDE_FROM_ALL tests/display_lines.cpp)
      target_include_directories(ps2displaylinestest PRIVATE runtime/src)
      target_link_libraries(ps2displaylinestest PRIVATE ps2runtime)
-@@ -492,6 +495,9 @@
+@@ -499,6 +502,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -20,7 +20,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1289,6 +1295,7 @@
+@@ -1296,6 +1302,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -1519,12 +1519,13 @@
          if ((reg == 0xEu && !exists(static_cast<std::uint32_t>(q.d[1]) & 0xFFu)) || reg == 0xBu) [[unlikely]]
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -1,11 +1,12 @@
+@@ -1,5 +1,3 @@
 -#include "ps2/wide.hpp"
 -#include "decode_index.hpp"
  #include "gpu.hpp"
+ #include "../full_picture.hpp"
  #include "hwdraw.hpp"
- #include "overlay.hpp"
+@@ -7,6 +5,9 @@
  #include "override_arena.hpp"
  #include "pcsx2tex.hpp"
  #include "setup.hpp"
@@ -1534,7 +1535,7 @@
  #include "tiles.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/hitch.hpp"
-@@ -624,6 +625,7 @@
+@@ -642,6 +643,7 @@
  struct Batch {
      Shapes &prims = g_shapes;
      std::vector<std::uint32_t> setups;
@@ -1542,7 +1543,7 @@
      std::vector<std::uint32_t> mips;  // kMipWords per setup, the same index as `setups` (make_mip)
      bool any_mip = false;             // a setup of the batch has mipmap words that are not zero: the table goes to the chip
      std::uint32_t setup_serial = 0;  // the cache serial of the setup that is the last one of `setups`; 0: none (see draw)
-@@ -3400,7 +3402,9 @@
+@@ -3418,7 +3420,9 @@
                       setups, g_tex_dump_enabled, g_tex_overrides_enabled, g_tex_pack.size(), b.route);
      }
      const auto ensure_setup_taps = [&] {
@@ -1553,7 +1554,7 @@
              g_setup_taps.assign(setups, 0.0);
              for (std::uint32_t q = 0; q < prims; ++q) {
                  const std::uint32_t *rec = b.prims.data() + q * kPrimWords;
-@@ -3526,10 +3530,10 @@
+@@ -3544,10 +3548,10 @@
      const bool big = prims > kDecodePrims, cache = g_dec_on && !hw::enabled();
      if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
      ++g_dec_batch;
@@ -1565,7 +1566,7 @@
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
          if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
-@@ -3875,6 +3879,7 @@
+@@ -3893,6 +3897,7 @@
      exact_reset();
      b.prims.clear();
      b.setups.clear();
@@ -1573,7 +1574,7 @@
      b.mips.clear();
      b.any_mip = false;
      b.has_self_tex = false;
-@@ -4184,34 +4189,8 @@
+@@ -4202,34 +4207,8 @@
              for (std::size_t k = i; k < j; ++k) clut ? hw::live_reader(g_pre[k].range.lo, g_pre[k].range.hi) : hw::live_writer(g_pre[k].range.lo, g_pre[k].range.hi);
          }
          const std::size_t before = g_commands.size();
@@ -1610,7 +1611,7 @@
          if (g_bench.capturing && hw::enabled() && g_commands.size() > before) {
              Range both;
              for (std::size_t k = i; k < j; ++k) both.add(g_pre[k].range.lo, g_pre[k].range.hi);
-@@ -5189,7 +5168,16 @@
+@@ -5207,7 +5186,16 @@
      return slow_reads <= 20 || slow_reads % 100 == 0;
  }
  
@@ -1627,7 +1628,7 @@
      post::drain();
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-@@ -6157,9 +6145,19 @@
+@@ -6175,9 +6163,19 @@
  static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
  static bool g_gl = false;                      // OpenGL is the open API
  
@@ -1649,7 +1650,7 @@
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
  #ifdef __EMSCRIPTEN__
      g_instance = wgpuCreateInstance(nullptr);
-@@ -6246,7 +6244,7 @@
+@@ -6264,7 +6262,7 @@
                             os::env("PS2_GPU_LIMIT_READBACK") != "0";
  #endif
          if (software && !software_ok)
@@ -1658,7 +1659,7 @@
          else
              std::fprintf(stderr, "[gpu] %.*s (%.*s) on %s\n", static_cast<int>(info.device.length), info.device.data, static_cast<int>(info.description.length), info.description.data, api);
          wgpuAdapterInfoFreeMembers(info);
-@@ -6594,10 +6592,11 @@
+@@ -6612,10 +6610,11 @@
  #endif
      }
  #endif
@@ -1672,7 +1673,7 @@
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
              const bool dx12 = false;  // the browser picks the graphics API; the web build has no WGPUInstanceBackend flags
-@@ -6605,7 +6604,7 @@
+@@ -6623,7 +6622,7 @@
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
              // DXC where Direct3D 12 may run; if that cannot start with it, the same API is tried again with FXC before the next API.
@@ -1681,7 +1682,7 @@
              bool opened = dx12 && !dxc.empty() && open_backend(t.backends, t.name, software_ok, dxc);
              if (!opened) {
                  if (dx12 && !dxc.empty()) std::fprintf(stderr, "[gpu] Direct3D 12 could not start with DXC: trying FXC\n");
-@@ -7278,6 +7277,7 @@
+@@ -7297,6 +7296,7 @@
              setup_index = static_cast<std::uint32_t>(setups);
              new_setup = true;
              b.setups.insert(b.setups.end(), setup, setup + kSetupWords);
@@ -1689,7 +1690,7 @@
              b.mips.insert(b.mips.end(), cache.mip, cache.mip + kMipWords);
              if (cache.mip[0]) {
                  b.any_mip = true;
-@@ -7369,6 +7369,7 @@
+@@ -7388,6 +7388,7 @@
      }
      if (g_exact.pending_valid || g_exact.state == 1) [[unlikely]] exact_follow(rec, setup);  // it does nothing else (most shapes: a call saved)
      if (g_live && b.route == 1) [[unlikely]] hw::live_shape(cache.look, setup, rec, fresh_batch);  // the card's checks start now
@@ -1697,7 +1698,7 @@
      b.minx = std::min(b.minx, minx);
      b.miny = std::min(b.miny, miny);
      b.maxx = std::max(b.maxx, maxx);
-@@ -7383,7 +7384,13 @@
+@@ -7402,7 +7403,13 @@
  // out of the per-triangle loop and writes triangle records directly into g_batch.prims. Falls back to
  // per-triangle draw() whenever mipmaps, the centred 1:1 copies of an upscaled picture, a smooth texture above 1x that may lie on pages
  // the GS drew (kUpscaledSource; asked once per strip, for all its pages), fb/z texture overlap, a shared fb/z page, or live/trace modes are active so output is bit-for-bit identical (tests/draw_strip.cpp).
@@ -1712,7 +1713,7 @@
      if (verts < 3 || !draw_mask) return;
      const auto fallback = [&](int start) {
          for (int i = start; i <= verts - 3; ++i)
-@@ -7494,15 +7501,27 @@
+@@ -7513,15 +7520,27 @@
      std::uint32_t zpage_w, zpage_h, zcells = ~0u;
      page_size(b.zpsm, zpage_w, zpage_h);
      const int zpage_x = std::countr_zero(zpage_w), zpage_y = std::countr_zero(zpage_h);
@@ -1747,7 +1748,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -7831,6 +7850,7 @@
+@@ -7850,6 +7869,7 @@
      for (PendingDownload &p : g_pending)
          if (p.busy && p.serial == serial) target = &p;
      if (!target) return false;
@@ -1755,36 +1756,36 @@
      const bool diagnose = readback_log_enabled();
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      wt::Scope s(wt::kWait);
-@@ -8811,6 +8831,7 @@
+@@ -8869,6 +8889,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t size = 0, order = 0;
      std::uint32_t width = 0, height = 0;
 +    bool low = false;
-     bool busy = false, ready = false;
+     bool busy = false, ready = false, full = false;
  #ifdef _WIN32
      WGPUSubmissionIndex submitted = 0;
-@@ -8819,7 +8840,8 @@
+@@ -8877,7 +8898,8 @@
  Copy g_copies[3];
  std::uint64_t g_copy_order = 0;
  
--bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
-+bool display_async(const DisplaySource &src, bool &low_field, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
+-bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height, bool *full) {
++bool display_async(const DisplaySource &src, bool &low_field, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height, bool *full) {
 +    const bool submitted_low = low_field;
      post::drain();
      g_last_src = src;
      apply_pending_scale();
-@@ -8887,6 +8909,7 @@
-             std::memcpy(rgba.data(), mapped, bytes);
+@@ -8947,6 +8969,7 @@
              width = newest->width;
              height = newest->height;
+             if (full) *full = newest->full;
 +            low_field = newest->low;
          }
          // Device polling on the submit thread can complete another mapping.
          // Join it before inspecting the ring. This does not wait for GPU idle.
-@@ -8928,6 +8951,7 @@
-         slot->order = ++g_copy_order;
+@@ -8989,6 +9012,7 @@
          slot->width = src.width * g_scale;
          slot->height = src.height * g_scale;
+         slot->full = whole >= 0;
 +        slot->low = submitted_low;
          WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
          cb.mode = WGPUCallbackMode_AllowProcessEvents;
@@ -1799,7 +1800,7 @@
  #include <cstdint>
  #include <string>
  #include <vector>
-@@ -27,6 +28,10 @@
+@@ -28,6 +29,10 @@
  
  extern Mode g_current_mode;  // set by init(); read through mode() on every shape, so it is not a call
  inline Mode mode() { return g_current_mode; }
@@ -1810,7 +1811,7 @@
  bool init(Mode m, std::uint32_t scale = 0);  // scale 0: PS2_SCALE
  // The same with real graphics chips only: false, and nothing kept open, when every API offers only a software adapter (Direct3D's WARP,
  // "Microsoft Basic Render Driver") or none. gs.cpp asks this first when another renderer is built in (it may have a real chip on Direct3D 11).
-@@ -34,7 +39,10 @@
+@@ -35,7 +40,10 @@
  // Windows: whether Direct3D 11 opens on a real graphics chip, named in `adapter` (d3d11_probe.cpp). Elsewhere false.
  bool hardware_d3d11(std::string &adapter);
  void draw(const State &s, const Vertex *v, int count);
@@ -1822,12 +1823,12 @@
  void image_begin(const State &s);
  void image_data(const std::uint8_t *data, std::size_t bytes);
  void local_copy(const State &s);
-@@ -62,7 +70,7 @@
+@@ -63,7 +71,7 @@
  void read_state(std::vector<std::uint32_t> &vram, std::uint32_t &scale, std::vector<std::uint32_t> &clut);
  void write_state(const std::vector<std::uint32_t> &vram, std::uint32_t scale, const std::vector<std::uint32_t> &clut);
  bool display(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height);
--bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height);
-+bool display_async(const DisplaySource &src, bool &low_field, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height);
+-bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height, bool *full = nullptr);  // full: hold_full's picture was shown
++bool display_async(const DisplaySource &src, bool &low_field, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height, bool *full = nullptr);  // full: hold_full's picture was shown
  bool attach_surface(const SurfaceTarget &target);
  void resize_surface(std::uint32_t width, std::uint32_t height);
  bool has_surface();
@@ -1889,14 +1890,15 @@
  
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -1,5 +1,6 @@
+@@ -1,6 +1,7 @@
  #include "ps2/wide.hpp"
  #include "gs.hpp"
+ #include "full_picture.hpp"
 +#include "field_motion.hpp"
  
  #include "backend.hpp"
  #include "gif.hpp"
-@@ -9,6 +10,7 @@
+@@ -10,6 +11,7 @@
  #include "../kernel.hpp"
  #ifdef PS2_GPU
  #include "gpu/gpu.hpp"
@@ -1904,7 +1906,7 @@
  #endif
  
  #include "ps2/hitch.hpp"
-@@ -850,7 +852,10 @@
+@@ -854,7 +856,10 @@
          std::fprintf(stderr, "[gs] Direct3D 11 has no real graphics chip either: the classic renderer takes what there is\n");
      }
  #endif
@@ -1916,7 +1918,7 @@
  #endif
  }
  
-@@ -1189,7 +1194,7 @@
+@@ -1315,7 +1320,7 @@
      State &s = g_state;
      ++g_writes[reg & 127u];
      constexpr std::uint64_t kVertexRegs = (1ull << 0x01) | (1ull << 0x02) | (1ull << 0x03) | (1ull << 0x04) | (1ull << 0x05) | (1ull << 0x0A) | (1ull << 0x0C) | (1ull << 0x0D);
@@ -1925,7 +1927,7 @@
      if (gsseq() && !snapshot::speculating()) [[unlikely]] {
          static std::uint64_t n = 0, start = std::strtoull(gsseq(), nullptr, 10);
          if (++n >= start && n < start + 100000) std::fprintf(stderr, "[gs] w %02X %016llX\n", reg, static_cast<unsigned long long>(value));
-@@ -1519,6 +1524,267 @@
+@@ -1649,6 +1654,267 @@
      return triplets * 3u;
  }
  
@@ -2193,7 +2195,7 @@
  // `count` qwords of PACKED data in a row, the first for descriptor `reg` of `regs` (`nreg` of them): the same writes in the same order as
  // write_packed for each one, but one call for the run instead of one per qword. On the God of War ship (about 53,000 small triangles a
  // frame, nine qwords each) the calls, the trace check and the reloads around them took about 0.3 ms of the drawing thread a frame.
-@@ -1534,10 +1800,16 @@
+@@ -1664,10 +1930,16 @@
          return;
      }
      std::uint32_t k = 0;
@@ -2213,7 +2215,7 @@
      }
      for (; k < count; ++k) {
          Reg128 q;
-@@ -2330,7 +2602,19 @@
+@@ -2460,7 +2732,19 @@
  #endif
  }
  
@@ -2234,26 +2236,29 @@
  
  bool present() { return present(display_regs()); }
  
-@@ -2427,6 +2711,8 @@
+@@ -2562,6 +2846,8 @@
  
  bool copy_frame(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
      if (backend_on()) return display(r, rgba, width, height);  // its fields are put together already
 +    bool low_field = r.low_field;
 +    std::uint32_t half_line = 1;
      static std::vector<std::uint32_t> previous;
-     bool got = false;
+     bool got = false, full = false;
  #ifdef PS2_GPU
-@@ -2439,17 +2725,27 @@
-         if (!w || !h || w > 2048 || h > 2048) return false;
+@@ -2575,7 +2861,8 @@
          const gpu::DisplaySource src{(static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu, static_cast<std::uint32_t>(fb >> 15) & 0x1Fu,
                                       static_cast<std::uint32_t>(fb >> 32) & 0x7FFu, static_cast<std::uint32_t>(fb >> 43) & 0x7FFu, w, h, (r.smode2 & 3u) == 3u, display_overlay(r.pmode, r.smode2, r.dispfb[0], r.display[0], r.display[1])};
--        got = gpu::display_async(src, rgba, width, height);
-+        got = gpu::display_async(src, low_field, rgba, width, height);
+         full_shown(r);
+-        got = gpu::display_async(src, rgba, width, height, &full);
++        got = gpu::display_async(src, low_field, rgba, width, height, &full);
 +        half_line = std::max(1u, height / h);
      } else
  #endif
-         got = display(r, rgba, width, height);
-     if (!got) return false;
+         g_full_mark = true, got = display(r, rgba, width, height), full = g_full_shown_here, g_full_mark = false;
+@@ -2584,12 +2871,21 @@
+         mix_drawn_over(rgba, previous, previous.size() == rgba.size());
+         return true;
+     }
 +    if (const std::size_t down = static_cast<std::size_t>(half_line) * width; low_field && down < rgba.size())
 +        std::memmove(rgba.data() + down, rgba.data(), (rgba.size() - down) * 4);
 +    static const bool weave_off = std::getenv("PS2_NO_DEINTERLACE") != nullptr;

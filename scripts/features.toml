@@ -82,6 +82,12 @@ found = ["host/quickmenu.cpp", "Command::deinterlace"]
 test = "ps2videofiltertest"
 
 [[feature]]
+id = "display.full-picture"
+name = "The whole picture where a game shrinks it to half the lines (PS2_FULL_PICTURE)"
+found = ["runtime/src/gs/full_picture.hpp", "class FullPicture"]
+test = "ps2fullpicturetest"
+
+[[feature]]
 id = "display.edges"
 name = "Sharp 2D pictures, hidden picture border"
 found = ["host/quickmenu.cpp", "Command::overscan"]

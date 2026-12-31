@@ -1,6 +1,7 @@
 #include "ps2/wide.hpp"
 #include "decode_index.hpp"
 #include "gpu.hpp"
+#include "../full_picture.hpp"
 #include "hwdraw.hpp"
 #include "overlay.hpp"
 #include "override_arena.hpp"
@@ -65,8 +66,8 @@ namespace ps2::gs::gpu {
 
 namespace {
 
-enum Pipeline { kUpload, kCopyRead, kCopyWrite, kLoadClut, kDisplay, kRaster, kResolve, kSnapshot, kDecode, kZMerge, kPipelines };
-const char *const kEntryPoints[kPipelines] = {"upload", "copy_read", "copy_write", "load_clut", "display", "raster", "resolve", "snapshot", "decode", "zmerge"};
+enum Pipeline { kUpload, kCopyRead, kCopyWrite, kLoadClut, kDisplay, kRaster, kResolve, kSnapshot, kDecode, kZMerge, kCurve, kPipelines };
+const char *const kEntryPoints[kPipelines] = {"upload", "copy_read", "copy_write", "load_clut", "display", "raster", "resolve", "snapshot", "decode", "zmerge", "curve"};
 
 constexpr std::uint32_t kParamStride = 256;
 constexpr std::uint32_t kClutSlots = 2048;
@@ -134,9 +135,10 @@ std::uint32_t g_picture_epoch = 0;  // counts what changes the picture without t
 bool g_have_previous = false;
 bool g_blend_fields = false;  // the last present's picture is half of an interlaced one with its other field before it (Deinterlace: auto blends the two)
 // the blit's blend word (blit.wgsl) for the quick menu's Deinterlace
+bool g_full_shown = false;  // the newest picture is a whole one
 std::uint32_t blend_word() {
     const int mode = ps2::deinterlace_mode();
-    return mode == 2 ? 2u : mode == 0 && g_blend_fields ? 1u : 0u;
+    return mode == 2 ? g_full_shown ? 0u : 2u : mode == 0 && g_blend_fields ? 1u : 0u;
 }
 // Only publish a new scale to the host after restoring the guest picture.
 std::atomic<std::uint32_t> g_installed_scale{1};
@@ -145,6 +147,22 @@ std::uint32_t g_sharp_2d = 1;
 bool g_scale_edges = true;  // PS2_SCALE_EDGES=0: upscaled 2D pieces drawn as triangles may read past their texels (EDGE_CLAMP in gs.wgsl)
 
 std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1u) * g_field_words; }
+// PS2_FULL_PICTURE (full_picture.hpp): behind the fields in `scratch` lie the two whole pictures that are kept, then their fields as they were before
+// something was drawn over them. Without the setting the buffer ends after the fields as before.
+struct Full {
+    bool on = false, over = false;
+    std::uint32_t target = 0, width = 0, height = 0, shown_height = 0;
+} g_full[FullPicture::kSlots];
+std::uint32_t full_base(int slot) { return g_copy_words + (2u + static_cast<std::uint32_t>(slot)) * g_field_words; }
+std::uint32_t full_field_base(int slot) { return g_copy_words + 4u * g_field_words + static_cast<std::uint32_t>(slot) * (g_field_words / 2); }
+std::uint32_t full_work_base() { return g_copy_words + 5u * g_field_words; }  // a field while the curve is worked out; its table lies at the end
+constexpr std::uint32_t kCurveWords = 768 * 3 + 1;
+int full_for(const DisplaySource &shown) {  // the slot of the whole picture behind the field that is shown, or -1
+    if (!shown.halved || shown.overlay.active || shown.dbx || shown.dby) return -1;
+    for (int i = 0; i < FullPicture::kSlots; ++i)
+        if (const Full &f = g_full[i]; f.on && f.target == shown.fbp && f.width == shown.width && f.shown_height == shown.height) return i;
+    return -1;
+}
 
 // Browser WebGPU reports nanoseconds. Native backends can return raw
 // ticks (e.g. 19.2 MHz on Intel DX12). Convert only the elapsed ticks.
@@ -6394,7 +6412,7 @@ bool scale_fits(std::uint32_t scale) {
 #else
     WGPULimits limits = WGPU_LIMITS_INIT;
     if (wgpuDeviceGetLimits(g_device, &limits) != WGPUStatus_Success) return false;
-    const auto scratch = 2ull * kMemorySize * scale * scale;
+    const auto scratch = (FullPicture::on() ? 15ull : 8ull) * (kMemorySize / 4) * scale * scale;
     return scratch <= limits.maxStorageBufferBindingSize && scratch <= limits.maxBufferSize;
 #endif
 }
@@ -6465,7 +6483,7 @@ static bool prepare_scale(unsigned scale, bool boot) {
         set.vram = make_buffer(bytes, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
         if (fail == prefix + "allocation" ||
             (scale > 4 && os::env("PS2_TEST_REJECT_ULTRA") == "1")) return false;
-        set.scratch = make_buffer(2 * bytes, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
+        set.scratch = make_buffer(FullPicture::on() ? 2 * bytes + bytes / 4 * 7 : 2 * bytes, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
         set.readback = make_buffer(bytes, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
         return set.vram && set.scratch && set.readback;
     })) return false;
@@ -6863,6 +6881,7 @@ static bool compile_pipelines(ScaleSet &set, unsigned wanted, bool fail) {
     const bool strips = g_strips || g_split;
     const bool good = [&] {
         for (int i = 0; i < kPipelines; ++i) {
+            if (i == kCurve && !FullPicture::on()) continue;  // only PS2_FULL_PICTURE uses it
             set.programs[i] = make_pipeline(i, false);
             if (!set.programs[i] || fail) return false;
         }
@@ -6872,7 +6891,7 @@ static bool compile_pipelines(ScaleSet &set, unsigned wanted, bool fail) {
         return true;
     }();
     wgpuShaderModuleRelease(module);
-    if (good) std::fprintf(stderr, "[gpu] %d shaders compiled in %.0f ms\n", kPipelines,
+    if (good) std::fprintf(stderr, "[gpu] %d shaders compiled in %.0f ms\n", FullPicture::on() ? kPipelines : kPipelines - 1,
                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count());
     return good;
 }
@@ -7956,6 +7975,7 @@ void read_state(std::vector<std::uint32_t> &vram, std::uint32_t &scale, std::vec
 }
 
 void write_state(const std::vector<std::uint32_t> &vram, std::uint32_t scale, const std::vector<std::uint32_t> &clut) {
+    drop_full();
     wait_idle();
     ++g_picture_epoch;
     if (stat::g_on) stat::state_loaded();
@@ -8421,10 +8441,46 @@ void push_display(const DisplaySource &src, std::uint32_t scratch_at, std::uint3
     g_commands.push_back({kDisplay, (src.width * g_scale + 7) / 8, (src.height * g_scale + 7) / 8, param});
 }
 
-std::uint32_t display_params(const DisplaySource &src, std::uint32_t scratch_at) {
+std::uint32_t display_params(const DisplaySource &src, std::uint32_t scratch_at, int full = -1, std::uint32_t before = 0) {
     const DisplayOverlay &o = src.overlay;
     return push_params({src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, scratch_at,
-                        o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby, static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height});
+                        o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby, static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height,
+                        src.gain, full < 0 ? 0u : full_base(full), full < 0 ? 0u : g_full[full].height, full < 0 || !g_full[full].over ? 0u : full_field_base(full), before});
+}
+
+void drop_full(int slot) { g_full[slot].on = false; }
+
+void drop_full() {
+    for (Full &f : g_full) f.on = false;
+}
+
+void hold_full(int slot, const DisplaySource &whole, std::uint32_t target, std::uint32_t shown_height) {
+    g_full[slot].on = false;
+    if (g_live || !g_scratch || !FullPicture::on() || static_cast<std::uint64_t>(whole.width) * std::max(whole.height, shown_height) * g_scale * g_scale + 2 * kCurveWords > g_field_words) return;
+    flush_all();
+    push_display(whole, full_base(slot), display_params(whole, full_base(slot)));
+    g_full[slot] = {true, false, target, whole.width, whole.height, shown_height};
+}
+
+void curve_full(int slot, const DisplaySource &field) {
+    const Full &f = g_full[slot];
+    if (!f.on || !f.over) return;
+    flush_all();
+    const std::uint32_t before = full_field_base(slot), after = full_work_base(), table = g_copy_words + 5u * g_field_words + g_field_words / 2 - kCurveWords;
+    push_display(field, after, display_params(field, after));
+    // `curve` in gs.wgsl: clear, count, table, check, the whole picture, the field with the pixels that do not follow marked, back into its place
+    const std::uint32_t wide = field.width * g_scale;
+    const std::uint32_t across[7] = {64, field.width, 64, field.width, wide, wide, wide};
+    const std::uint32_t down[7] = {(kCurveWords + 63) / 64, field.height, 12, field.height, f.height * g_scale, field.height * g_scale, field.height * g_scale};
+    for (std::uint32_t step = 0; step < 7; ++step)
+        g_commands.push_back({kCurve, (across[step] + 7) / 8, (down[step] + 7) / 8, push_params({step, before, after, full_base(slot), table, field.width, field.height, across[step], down[step]})});
+}
+
+void cover_full(int slot, const DisplaySource &field) {
+    if (!g_full[slot].on) return;
+    flush_all();
+    push_display(field, full_field_base(slot), display_params(field, full_field_base(slot)));
+    g_full[slot].over = true;
 }
 
 std::uint32_t scale() { return g_installed_scale.load(); }
@@ -8462,7 +8518,7 @@ void set_scale(std::uint32_t new_scale) {
     }
     discard_readbacks();
     g_have_previous = false;
-    g_blend_fields = false;  // no field at the new scale yet
+    g_blend_fields = g_full_shown = false;  // no field at the new scale yet
     write_state(base_vram, 1, {});
     if (g_last_src.width > 0 && g_last_src.height > 0 && g_blit_params) {
         const std::uint32_t current = field_base(g_field), previous = field_base(g_field + 1);
@@ -8567,8 +8623,10 @@ bool present(const DisplaySource &src) {
     log.skipped(false);
     const std::uint32_t current = field_base(g_field), previous = field_base(g_field + 1);
     static const bool weave_off = std::getenv("PS2_NO_DEINTERLACE") != nullptr;
+    const int full = full_for(src);
+    g_full_shown = full >= 0;
     g_blend_fields = src.halved && g_have_previous && g_last_width == src.width && g_last_height == src.height && !weave_off;
-    const std::uint32_t param = display_params(src, current);
+    const std::uint32_t param = display_params(src, current, full, full >= 0 && g_blend_fields ? previous : 0u);
     push_display(src, current, param);
     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
     const float aspect = wide::aspect(g_options.widescreen);
@@ -8811,7 +8869,7 @@ struct Copy {
     WGPUBuffer buffer = nullptr;
     std::uint64_t size = 0, order = 0;
     std::uint32_t width = 0, height = 0;
-    bool busy = false, ready = false;
+    bool busy = false, ready = false, full = false;
 #ifdef _WIN32
     WGPUSubmissionIndex submitted = 0;
 #endif
@@ -8819,10 +8877,11 @@ struct Copy {
 Copy g_copies[3];
 std::uint64_t g_copy_order = 0;
 
-bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
+bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height, bool *full) {
     post::drain();
     g_last_src = src;
     apply_pending_scale();
+    const int whole = full_for(src);
 #ifdef __EMSCRIPTEN__
     wgpuInstanceProcessEvents(g_instance);
 #else
@@ -8873,7 +8932,7 @@ bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, s
     // while the CPU reads the previous picture, without mapping any buffer twice.
     const auto draw_picture = [&]() {
         flush_all();
-        const std::uint32_t param = display_params(src, 0);
+        const std::uint32_t param = display_params(src, 0, whole, ~0u);
         push_display(src, 0, param);
         submit();
     };
@@ -8887,6 +8946,7 @@ bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, s
             std::memcpy(rgba.data(), mapped, bytes);
             width = newest->width;
             height = newest->height;
+            if (full) *full = newest->full;
         }
         // Device polling on the submit thread can complete another mapping.
         // Join it before inspecting the ring. This does not wait for GPU idle.
@@ -8928,6 +8988,7 @@ bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, s
         slot->order = ++g_copy_order;
         slot->width = src.width * g_scale;
         slot->height = src.height * g_scale;
+        slot->full = whole >= 0;
         WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
         cb.mode = WGPUCallbackMode_AllowProcessEvents;
         cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void *copy, void *) {
@@ -8945,7 +9006,7 @@ bool display(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::ui
     g_last_src = src;
     apply_pending_scale();
     flush_all();
-    const std::uint32_t param = display_params(src, 0);
+    const std::uint32_t param = display_params(src, 0, full_for(src));
     push_display(src, 0, param);
     submit();
     width = src.width * g_scale;

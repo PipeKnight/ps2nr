@@ -1,5 +1,6 @@
 #include "ps2/wide.hpp"
 #include "gs.hpp"
+#include "full_picture.hpp"
 
 #include "backend.hpp"
 #include "gif.hpp"
@@ -810,7 +811,10 @@ static void backend_vsync(const Backend &b, const PrivRegs &r) {
     }
 }
 
+static bool g_full_on = false;  // PS2_FULL_PICTURE, read here and not when the program loads, so switches.txt can set it
+
 void init() {
+    g_full_on = FullPicture::on();
     static bool built = false;
     if (built) return;
     build_tables();
@@ -854,7 +858,10 @@ void init() {
 #endif
 }
 
+static void full_forget();
+
 void render_reset() {
+    full_forget();
 #ifdef PS2_GPU
     g_seen_ranges.clear();
     g_transfer_stale = false;
@@ -1098,6 +1105,120 @@ static bool test_draws_now() {
     return !every || (ps2::frame_count() + 3) % every < 5;
 }
 
+// PS2_FULL_PICTURE (full_picture.hpp). Only the thread that draws uses it.
+static FullPicture g_full_picture;
+static std::vector<std::uint32_t> g_full_pixels[FullPicture::kSlots], g_full_field[FullPicture::kSlots];  // the same store when the software renderer makes the pictures
+
+static std::uint32_t shown_colour(std::uint32_t psm, std::uint32_t c) {
+    return (psm == PSMCT16 || psm == PSMCT16S ? ((c & 0x1Fu) << 3) | ((c & 0x3E0u) << 6) | ((c & 0x7C00u) << 9) : c) | 0xFF000000u;
+}
+
+static void full_found(FullPicture::Found found, int slot) {
+    if (found == FullPicture::Found::nothing) return;
+    const FullPicture::Kept &k = g_full_picture.kept(slot);
+    const FullPicture::Source &f = k.source;
+    const bool here = cpu_raster() && test_draws_now();
+    if (found == FullPicture::Found::gone) {
+        g_full_pixels[slot].clear();
+#ifdef PS2_GPU
+        if (gpu_on()) gpu::drop_full(slot);
+#endif
+        return;
+    }
+    if (found == FullPicture::Found::curved) {
+#ifdef PS2_GPU
+        if (gpu_on()) gpu::curve_full(slot, gpu::DisplaySource{k.target, k.fbw, k.psm, 0, 0, f.width, k.shown_height / 2, false, {}});
+#endif
+        if (!here || g_full_field[slot].empty()) return;
+        std::vector<std::uint32_t> after(g_full_field[slot].size()), table;
+        for (std::uint32_t y = 0; y < k.shown_height / 2; ++y)
+            for (std::uint32_t x = 0; x < f.width; ++x) after[static_cast<std::size_t>(y) * f.width + x] = shown_colour(k.psm, read_pixel(k.psm, k.target, k.fbw, x, y));
+        if (!FullPicture::curve(g_full_field[slot], after, table)) return;
+        g_full_field[slot].swap(after);
+        for (std::uint32_t &c : g_full_pixels[slot]) c = 0xFF000000u | table[c & 255u] | table[256 + (c >> 8 & 255u)] << 8 | table[512 + (c >> 16 & 255u)] << 16;
+        return;
+    }
+    if (found == FullPicture::Found::over) {
+#ifdef PS2_GPU
+        if (gpu_on()) gpu::cover_full(slot, gpu::DisplaySource{k.target, k.fbw, k.psm, 0, 0, f.width, k.shown_height / 2, false, {}});
+#endif
+        if (!here) return;
+        g_full_field[slot].resize(static_cast<std::size_t>(f.width) * (k.shown_height / 2));
+        for (std::uint32_t y = 0; y < k.shown_height / 2; ++y)
+            for (std::uint32_t x = 0; x < f.width; ++x) g_full_field[slot][static_cast<std::size_t>(y) * f.width + x] = shown_colour(k.psm, read_pixel(k.psm, k.target, k.fbw, x, y));
+        return;
+    }
+    static bool told = false;
+    if (!told) {
+        told = true;
+        std::fprintf(stderr, "[gs] full picture: the game shrinks %ux%u pixels at block %X into fields at block %X, colours times %.2f; the whole picture is shown\n", f.width, f.height, f.fbp,
+                     k.target, (f.gain & 255u) / 128.0);
+    }
+#ifdef PS2_GPU
+    if (gpu_on()) gpu::hold_full(slot, gpu::DisplaySource{f.fbp, f.fbw, f.psm, 0, 0, f.width, f.height, false, {}, f.gain}, k.target, k.shown_height);
+#endif
+    if (!here) return;
+    g_full_field[slot].clear();
+    g_full_pixels[slot].resize(static_cast<std::size_t>(f.width) * f.height);
+    for (std::uint32_t y = 0; y < f.height; ++y)
+        for (std::uint32_t x = 0; x < f.width; ++x) {
+            const std::uint32_t c = shown_colour(f.psm, read_pixel(f.psm, f.fbp, f.fbw, x, y));
+            std::uint32_t out = 0xFF000000u;
+            for (int ch = 0; ch < 24; ch += 8) out |= std::min(((c >> ch & 255u) * (f.gain >> ch & 255u)) >> 7, 255u) << ch;
+            g_full_pixels[slot][static_cast<std::size_t>(y) * f.width + x] = out;
+        }
+}
+
+static void full_forget() {
+    if (!g_full_on) return;
+    g_full_picture.forget();
+    for (int i = 0; i < FullPicture::kSlots; ++i) full_found(FullPicture::Found::gone, i);
+}
+
+static void full_shown(const DisplayRegs &r) {
+    if (!g_full_on) return;
+    const int circuit = (r.pmode & 2u) ? 1 : 0;
+    const std::uint64_t fb = r.dispfb[circuit], disp = r.display[circuit];
+    const std::uint32_t magh = (static_cast<std::uint32_t>(disp >> 23) & 0xFu) + 1;
+    g_full_picture.shown((r.pmode & 3u) && (r.smode2 & 3u) == 3u, (static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu,
+                         ((static_cast<std::uint32_t>(disp >> 32) & 0xFFFu) + 1) / magh, display_height(disp, r.smode2));
+    for (int i = 0; i < FullPicture::kSlots; ++i)
+        if (g_full_picture.settle(i)) full_found(FullPicture::Found::curved, i);
+}
+
+// The slot of the whole picture behind the field that the software renderer shows, or -1
+static int full_here(const DisplayRegs &r, std::uint32_t target, std::uint32_t width, std::uint32_t height, bool moved) {
+    if (!g_full_on || moved || (r.smode2 & 3u) != 3u || display_overlay(r.pmode, r.smode2, r.dispfb[0], r.display[0], r.display[1]).active) return -1;
+    for (int i = 0; i < FullPicture::kSlots; ++i)
+        if (const FullPicture::Kept &k = g_full_picture.kept(i); k.on && !g_full_pixels[i].empty() && k.target == target && k.source.width == width && k.shown_height == height) return i;
+    return -1;
+}
+
+static bool g_full_shown_here = false;  // the picture of the last display() is a whole one
+static bool g_full_mark = false;        // copy_frame wants to know which of its pixels come from the field: they get alpha 0xFE
+
+// copy_frame: the pixels of the field among those of a whole picture are mixed with the picture before, as whole fields are (blit.wgsl does it in the window)
+static void mix_drawn_over(std::vector<std::uint32_t> &rgba, std::vector<std::uint32_t> &previous, bool same) {
+    static const bool weave_off = std::getenv("PS2_NO_DEINTERLACE") != nullptr;
+    if (!same) previous = rgba;
+    for (std::size_t i = 0; i < rgba.size(); ++i) {
+        const std::uint32_t c = rgba[i] | 0xFF000000u, was = previous[i] | 0xFF000000u;
+        if (rgba[i] >> 24 != 0xFFu && !weave_off) rgba[i] = (c & was) + (((c ^ was) & 0xFEFEFEFEu) >> 1);
+        else rgba[i] = c;
+        previous[i] = c;
+    }
+}
+
+static std::uint32_t full_pixel(int slot, std::uint32_t x, std::uint32_t y, std::uint32_t field) {  // display in gs.wgsl does the same
+    const FullPicture::Kept &k = g_full_picture.kept(slot);
+    const std::uint32_t w = k.source.width, h = k.shown_height, fh = k.source.height;
+    if (k.over && !g_full_field[slot].empty() && g_full_field[slot][static_cast<std::size_t>(y / 2) * w + x] != field) return g_full_mark ? field & 0xFEFFFFFFu : field;
+    const auto at = [&](std::uint32_t row) { return g_full_pixels[slot][static_cast<std::size_t>(row) * w + x]; };
+    if (fh == h) return at(y);
+    const std::uint32_t pos = std::max((2 * y + 1) * fh * 128 / h, 128u) - 128, y0 = std::min(pos >> 8, fh - 1), a = at(y0), b = at(std::min(y0 + 1, fh - 1)), part = pos & 255u;
+    return 0xFF000000u | (((a & 0xFF00FFu) * (256 - part) + (b & 0xFF00FFu) * part) >> 8 & 0xFF00FFu) | (((a & 0xFF00u) * (256 - part) + (b & 0xFF00u) * part) >> 8 & 0xFF00u);
+}
+
 // Inlined into the PACKED run (write_packed_run): as a call of its own it cost the ship about 0.15 ms of the drawing thread a frame.
 [[gnu::always_inline]] static inline void kick(bool draw) {
     State &s = g_state;
@@ -1105,6 +1226,11 @@ static bool test_draws_now() {
     const int needed = prim == 0 ? 1 : (prim == 1 || prim == 2 || prim == 6) ? 2 : prim == 7 ? 1 : 3;
     if (s.count < needed) return;
     if (draw) {
+        if (g_full_on) [[unlikely]] {
+            int slot = 0;
+            const FullPicture::Found found = g_full_picture.draw(s, g_setup_generation, slot);
+            full_found(found, slot);
+        }
         if (!trace::any() || trace::draw(s, needed)) {
             const Vertex *corners = s.queue;
             [[maybe_unused]] Vertex narrow[3];
@@ -1269,6 +1395,10 @@ void write(std::uint32_t reg, std::uint64_t value) {
         }
         trace::transfer(s, value);
         s.trxdir = value;
+        if (g_full_on && ((value & 3u) == 0 || (value & 3u) == 2)) {
+            int slot = 0;
+            for (FullPicture::Found found; (found = g_full_picture.write(static_cast<std::uint32_t>(s.bitbltbuf >> 32) & 0x3FFFu, slot)) != FullPicture::Found::nothing;) full_found(found, slot);
+        }
         g_transfer = Transfer{};
         g_carried = 0;
 #ifdef PS2_GPU
@@ -2339,6 +2469,7 @@ bool present(const DisplayRegs &r) {
         if (!queue::active()) backend_vsync(*b, priv_regs(!g_odd_field));  // with threads the registers came through the queue (kRegisters)
         return true;
     }
+    full_shown(r);
 #ifdef PS2_GPU
     if (!gpu::has_surface()) return false;
     const int circuit = (r.pmode & 2u) ? 1 : (r.pmode & 1u) ? 0 : -1;
@@ -2362,6 +2493,7 @@ bool display(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uint32
         if (!queue::active()) backend_vsync(*b, priv_regs(!g_odd_field));
         return b->picture(rgba, width, height);
     }
+    full_shown(r);
     const int circuit = (r.pmode & 2u) ? 1 : (r.pmode & 1u) ? 0 : -1;
     if (circuit < 0) return false;
     const std::uint64_t fb = r.dispfb[circuit], disp = r.display[circuit];
@@ -2383,13 +2515,16 @@ bool display(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uint32
         if (compare) g_gpu_frame.clear(), gpu::display(src, g_gpu_frame, gw, gh);
     }
 #endif
+    const int whole = full_here(r, fbp * 32, width, height, dbx || dby);
+    g_full_shown_here = whole >= 0;
     rgba.resize(static_cast<std::size_t>(width) * height);
     for (std::uint32_t y = 0; y < height; ++y)
         for (std::uint32_t x = 0; x < width; ++x) {
             std::uint32_t c = read_pixel(psm, fbp * 32, fbw, dbx + x, dby + (halved ? y / 2 : y));
             if (psm == PSMCT16 || psm == PSMCT16S)
                 c = ((c & 0x1Fu) << 3) | ((c & 0x3E0u) << 6) | ((c & 0x7C00u) << 9) | 0xFF000000u;
-            rgba[static_cast<std::size_t>(y) * width + x] = c | 0xFF000000u;
+            c |= 0xFF000000u;
+            rgba[static_cast<std::size_t>(y) * width + x] = whole < 0 ? c : full_pixel(whole, x, y, c);
         }
     if (const DisplayOverlay o = display_overlay(r.pmode, r.smode2, r.dispfb[0], r.display[0], r.display[1]); o.active) {
         const std::uint32_t ofbp = o.fbp, ofbw = o.fbw, opsm = o.psm;
@@ -2428,7 +2563,7 @@ bool copy_frame(std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uin
 bool copy_frame(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
     if (backend_on()) return display(r, rgba, width, height);  // its fields are put together already
     static std::vector<std::uint32_t> previous;
-    bool got = false;
+    bool got = false, full = false;
 #ifdef PS2_GPU
     if (gpu_on() && !cpu_raster()) {
         const int circuit = (r.pmode & 2u) ? 1 : (r.pmode & 1u) ? 0 : -1;
@@ -2439,11 +2574,16 @@ bool copy_frame(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uin
         if (!w || !h || w > 2048 || h > 2048) return false;
         const gpu::DisplaySource src{(static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu, static_cast<std::uint32_t>(fb >> 15) & 0x1Fu,
                                      static_cast<std::uint32_t>(fb >> 32) & 0x7FFu, static_cast<std::uint32_t>(fb >> 43) & 0x7FFu, w, h, (r.smode2 & 3u) == 3u, display_overlay(r.pmode, r.smode2, r.dispfb[0], r.display[0], r.display[1])};
-        got = gpu::display_async(src, rgba, width, height);
+        full_shown(r);
+        got = gpu::display_async(src, rgba, width, height, &full);
     } else
 #endif
-        got = display(r, rgba, width, height);
+        g_full_mark = true, got = display(r, rgba, width, height), full = g_full_shown_here, g_full_mark = false;
     if (!got) return false;
+    if (full) {  // a whole picture; what was drawn over it comes from fields and is mixed with the one before
+        mix_drawn_over(rgba, previous, previous.size() == rgba.size());
+        return true;
+    }
     if (previous.size() != rgba.size()) {
         previous = rgba;
         return true;
@@ -2770,6 +2910,7 @@ void extras_to_painter(const Extras &e) {
 void render_state(ps2::state::Stream &s) {
     // The single-threaded CPU painter reads directly from VRAM. It has no pending draws, download cache or renderer extras.
     if (!s.transient()) flush_and_wait();
+    if (!s.transient() && s.loading()) full_forget();
     if (!s.transient() && s.loading()) {
         // What was read back from the picture memory of the program that has run on is not the picture memory that is loaded now: the
         // copies kept to answer the next read (and the ranges that are read a frame late) start again, as in a program that was
