@@ -7,6 +7,7 @@ device switch, and with SDL's disk driver, whose file is what the device was han
 import array
 import math
 import os
+import re
 import pathlib
 import subprocess
 import sys
@@ -62,6 +63,7 @@ def tones(samples):
 plain = subprocess.run([exe], capture_output=True, text=True, env={**os.environ, "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"})
 print(plain.stdout.strip())
 check(plain.returncode == 0, "the checks without a window")
+rows = int(re.search(r"rows: (\d+)", plain.stdout)[1])  # then Back; 6 with the mix headroom, 5 in a game that has it elsewhere
 
 to_sound = "key:F1 key:Up key:Up key:Up key:Up key:Return "  # from Resume: Quit, Change keys, Show keys, Sound
 
@@ -83,7 +85,7 @@ log, keys, _ = window(START, "pad:guide " + "pad:dpup " * 4 + "pad:a pad:dpleft 
 check(keys == START + "volume = 90\nmute = on\n", "by controller", keys)
 check("the quick menu closes (Circle)" in log, "Circle twice: back, then out")
 # mouse
-log, keys, _ = window(START, to_sound + "bar:40 up drag:90 bar:30 drag:65 up drag:5 row:1 row:2 row:5")
+log, keys, _ = window(START, to_sound + "bar:40 up drag:90 bar:30 drag:65 up drag:5 row:1 row:2 " + f"row:{rows}")
 check(keys == START + "volume = 65\nmute = on\nmute_in_background = on\n", "by mouse: the bar pressed, dragged, let go; rows clicked", keys)
 
 # the device
@@ -102,8 +104,16 @@ for menu in ("", to_sound):
           "unplugged: the default; plugged in again: the chosen one" + (" (menu open)" if menu else ""), str(lines))
     check(keys == chosen, "the choice stays in keys.ini")
 
+# the headroom: 0, 3, ... 12 and round, kept for the next start
+if rows == 6:
+    to_headroom = to_sound + "key:Down " * 5
+    log, keys, _ = window(START, to_headroom + "key:Right key:Right")
+    check(keys == START + "mix_headroom_db = 6\n" and "[menu] mix headroom 6 dB" in log, "headroom in the menu", keys)
+    log, keys, _ = window(keys, to_headroom + "key:Left key:Left key:Left")
+    check(keys == START + "mix_headroom_db = 12\n", "a restart takes it, and left of 0 is 12", keys)
+
 # switches of the environment win
-log, keys, _ = window(START, to_sound + "key:Up key:Up key:Return key:Up key:Right", PS2_AUDIO_STRETCH="0", SDL_AUDIO_DEVICE_NAME=DEVICE)
+log, keys, _ = window(START, to_sound + "key:Down key:Down key:Down key:Right key:Down key:Return", PS2_AUDIO_STRETCH="0", SDL_AUDIO_DEVICE_NAME=DEVICE)
 check(keys == START, "PS2_AUDIO_STRETCH and SDL_AUDIO_DEVICE_NAME: the rows change nothing", keys)
 check("stretching is off" in log, "PS2_AUDIO_STRETCH=0 counts")
 log, _, _ = window(START + "sound_when_slow = as_it_comes\n", "wait:20", PS2_AUDIO_STRETCH="1")

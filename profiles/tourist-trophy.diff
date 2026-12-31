@@ -31,7 +31,7 @@
          # the keys.ini widescreen line, no game and no window needed: ninja -C build/native-<game> ps2keymapwidescreentest
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
-@@ -407,8 +407,8 @@
+@@ -408,8 +408,8 @@
      set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
      set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
      set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
@@ -156,10 +156,10 @@
  #include "wheel_force.hpp"
  #include "ps2/video.hpp"
 +#include "start_hint.hpp"
+ #include "ps2/mix_headroom.hpp"
  #include "sound_out.hpp"
  #include "stretch.hpp"
- #include "../runtime/src/gs/backend.hpp"
-@@ -105,6 +108,15 @@
+@@ -106,6 +109,15 @@
  #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
  #endif
  
@@ -175,7 +175,7 @@
  namespace {
  
  enum Button : std::uint16_t {
-@@ -194,6 +206,9 @@
+@@ -195,6 +207,9 @@
  // nothing until its buttons are all let go (the Enter or Cross that chose "Resume" must not reach the game).
  quickmenu::Menu g_menu;
  std::atomic<bool> g_menu_hold{false};
@@ -185,7 +185,7 @@
  std::string g_key_note;  // the keys page's message line: what the last change did
  // The quick menu's Sound page. The settings themselves are g_keys' (keys.ini).
  std::vector<std::string> g_sound_devices;  // the PC's output devices, as SDL names them
-@@ -209,6 +224,7 @@
+@@ -210,6 +225,7 @@
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
  bool g_block_input[4] = {};
@@ -193,7 +193,7 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
-@@ -557,7 +573,7 @@
+@@ -562,7 +578,7 @@
          std::fprintf(stderr, "[pad] frame %llu virtual controller %d rumbles: low %u high %u\n", static_cast<unsigned long long>(ps2::frames_run()), n, low, high);
      v.low = low;
      v.high = high;
@@ -202,7 +202,7 @@
  }
  
  Sint16 raw_axis(int control, int value) {
-@@ -789,16 +805,14 @@
+@@ -797,16 +813,14 @@
  KeyCard &g_card = *new KeyCard;
  Uint32 g_focus_gained_ticks = 0;  // when the window last got the keyboard focus, for the log line when the card opens
  
@@ -221,7 +221,7 @@
      }
  #ifdef _WIN32
      else if (chosen == kCardEdit) edit_keys_file();
-@@ -919,7 +933,11 @@
+@@ -927,7 +941,11 @@
  void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
      if (ra::editing()) return;
      static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
@@ -233,7 +233,7 @@
      // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
      const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
      const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
-@@ -1088,9 +1106,10 @@
+@@ -1096,9 +1114,10 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
      if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
@@ -246,7 +246,7 @@
          pressed = 0;
          lx = ly = rx = ry = 0x80;
          l2 = r2 = 0xFF;
-@@ -1168,8 +1187,7 @@
+@@ -1176,8 +1195,7 @@
  // --- the quick menu ---
  
  void toggle_fullscreen() {
@@ -256,7 +256,7 @@
  }
  
  void window_pixels(int &w, int &h) {
-@@ -1232,7 +1250,7 @@
+@@ -1320,7 +1338,7 @@
          v.bilinear = g_keys.bilinear;
          v.widescreen = ps2::widescreen_wanted();
          v.widescreen_built = ps2::g_options.widescreen_built;
@@ -265,7 +265,7 @@
          if (g_menu.on_keys_page()) {
              v.input_mode = static_cast<int>(g_keys.input_mode);
              v.input_mode_name = keymap::input_mode_name(g_keys.input_mode);
-@@ -1317,6 +1335,7 @@
+@@ -1409,6 +1427,7 @@
      g_menu.set_key_rows(keymap::kChangeableCount);
      g_menu.set_input_mode(static_cast<int>(g_keys.input_mode));
      refresh_controllers();
@@ -273,7 +273,7 @@
      g_menu_hold.store(true, std::memory_order_release);
      g_menu_opened_ticks = SDL_GetTicks();
      SDL_SetRelativeMouseMode(SDL_FALSE);  // the pointer can click the entries
-@@ -1347,7 +1366,13 @@
+@@ -1439,7 +1458,13 @@
      g_menu_hold.store(false, std::memory_order_release);
  }
  
@@ -288,7 +288,7 @@
  
  void set_notice(const std::string &text) {
      g_notice_text = text;
-@@ -1597,14 +1622,10 @@
+@@ -1689,14 +1714,10 @@
      case Command::none: menu_paint(); return;  // (Quit asked once: the entry shows the question)
      case Command::resume: close_menu("Resume"); return;
      case Command::save:
@@ -305,7 +305,7 @@
          return;
      case Command::renderer:  // two of them: left, right and Enter all mean the other one
          close_menu("Renderer");
-@@ -1980,6 +2001,40 @@
+@@ -2098,6 +2119,40 @@
          g_note_until = SDL_GetTicks() + 10000;
          menu_paint(false);
      }
@@ -346,7 +346,7 @@
  }
  
  // PS2_HITCH_LOG=<ms>: SDL_PollEvent also pumps the system's messages and looks for controllers; say when it, or the handling of
-@@ -2061,6 +2116,8 @@
+@@ -2179,6 +2234,8 @@
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
              menu_paint();  // the panel for the new size
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
@@ -355,7 +355,7 @@
              if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                  g_focus_gained_ticks = SDL_GetTicks();
                  reload_keys_if_changed();
-@@ -2131,6 +2188,7 @@
+@@ -2249,6 +2306,7 @@
      SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
      draw_menu_sdl();
      SDL_RenderPresent(g_renderer);
@@ -363,7 +363,7 @@
  }
  
  void present() {
-@@ -2229,7 +2287,22 @@
+@@ -2347,7 +2405,22 @@
      }
  }
  
@@ -386,7 +386,7 @@
      // The first blocking readback can land after five frames. Keep the first
      // samples queued until that present returns, then resume normal pacing.
      // Always release before the queue can reach the clock pacing ceiling.
-@@ -2272,11 +2345,19 @@
+@@ -2390,11 +2463,19 @@
          // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
          const double hold = audio_seconds();
          const double before = g_pipe->queued_ms();
@@ -408,7 +408,7 @@
          return;
      }
      if (g_audio && !stuck) {
-@@ -2527,7 +2608,7 @@
+@@ -2653,7 +2734,7 @@
              poll();
              SDL_Delay(10);
          }
@@ -417,7 +417,7 @@
          if (g_pipe) g_pipe->note_wait(audio_seconds() - since);  // the wait is no slowness of the game: no stretched sound after it
          g_last = 0;
      }
-@@ -2539,7 +2620,7 @@
+@@ -2665,7 +2746,7 @@
      const double since = audio_seconds();
      if (g_pipe) g_pipe->hold_menu_audio(true);
      while (g_menu_hold.load(std::memory_order_acquire)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -426,7 +426,7 @@
      if (g_pipe) g_pipe->note_wait(audio_seconds() - since);  // the wait is no slowness of the game: no stretched sound after it
      g_last = 0;
  }
-@@ -2852,7 +2933,8 @@
+@@ -2989,7 +3070,8 @@
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
@@ -436,7 +436,7 @@
  #ifdef __APPLE__
      if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
  #endif
-@@ -2876,6 +2958,7 @@
+@@ -3013,6 +3095,7 @@
      }
      g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
      if (g_window) {
@@ -444,7 +444,7 @@
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
-@@ -2946,6 +3029,11 @@
+@@ -3083,6 +3166,11 @@
      if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
      ps2::set_quick_audio([](ps2::QuickAudio event) {
          if (event == ps2::QuickAudio::hold) {
@@ -835,7 +835,7 @@
 +}  // namespace ps2::startup
 --- a/runtime/src/iop/spu2.cpp
 +++ b/runtime/src/iop/spu2.cpp
-@@ -53,7 +53,7 @@
+@@ -54,7 +54,7 @@
      Envelope vol[2];
      std::uint32_t ssa = 0, lsax = 0, next = 0, block[2] = {};
      bool lsax_written = false, key_on = false, end = false;
@@ -844,7 +844,7 @@
      Phase phase = kOff;
      Envelope env;
      std::int16_t buffer[56] = {};
-@@ -97,6 +97,9 @@
+@@ -98,6 +98,9 @@
  std::uint16_t g_spdif_out = 0, g_spdif_mode = 0, g_spdif_media = 0;
  std::function<void(const std::int16_t *, std::size_t)> g_sink;
  std::uint64_t g_next_tick = 0;
@@ -854,7 +854,7 @@
  bool g_reverb_off = false;  // PS2_SPU2_REVERB=0 leaves the reverb out (to compare with the sound from before it existed)
  bool g_tick_pending = false;
  std::uint64_t g_first_tick = 0, g_last_tick = 0;
-@@ -292,7 +295,20 @@
+@@ -293,7 +296,20 @@
      decode_block(v, v.buffer + 28, v.phase != kOff);
  }
  
@@ -875,7 +875,7 @@
      v.key_on = false;
      v.lsax_written = false;
      v.end = false;
-@@ -974,6 +990,7 @@
+@@ -995,6 +1011,7 @@
      feed_input(0);
      feed_input(1);
      g_next_tick += kBatch * kCyclesPerSample;
@@ -883,7 +883,7 @@
      kernel::schedule(g_next_tick, kernel::Job{kernel::kJobSpuTick});
  }
  
-@@ -983,6 +1000,7 @@
+@@ -1004,6 +1021,7 @@
      if (g_tick_pending) return;
      g_tick_pending = true;
      g_next_tick = kernel::now() + kBatch * kCyclesPerSample;
@@ -891,7 +891,7 @@
      kernel::schedule(g_next_tick, kernel::Job{kernel::kJobSpuTick});
  }
  
-@@ -995,29 +1013,49 @@
+@@ -1016,29 +1034,49 @@
      return now <= batch ? 0u : static_cast<unsigned>(std::min<std::uint64_t>((now - batch) / kCyclesPerSample, kBatch));
  }
  
@@ -954,7 +954,7 @@
          case 0xC: return static_cast<std::uint32_t>(v.vol[0].level);
          default: return static_cast<std::uint32_t>(v.vol[1].level);
          }
-@@ -1071,7 +1109,10 @@
+@@ -1092,7 +1130,10 @@
          case 0x4: v.pitch = static_cast<std::uint16_t>(value); break;
          case 0x6: v.adsr1 = static_cast<std::uint16_t>(value); break;
          case 0x8: v.adsr2 = static_cast<std::uint16_t>(value); break;
@@ -966,7 +966,7 @@
          default: break;
          }
          return;
-@@ -1118,6 +1159,7 @@
+@@ -1139,6 +1180,7 @@
          else if (just_keyed_on(v)) {}
          else if (v.phase != kOff && v.phase != kRelease) {
              v.phase = kRelease;
@@ -974,7 +974,7 @@
              v.env.counter = 0;
          }
          // for the problem report
-@@ -1310,6 +1352,7 @@
+@@ -1331,6 +1373,7 @@
      std::memset(g_reverb_history, 0, sizeof g_reverb_history);
      g_spdif_out = g_spdif_mode = g_spdif_media = 0;
      g_next_tick = 0;
@@ -982,7 +982,7 @@
      g_tick_pending = false;
      if (snapshot::speculating()) return;
      g_reverb_off = os::env("PS2_SPU2_REVERB") == "0";
-@@ -1539,6 +1582,21 @@
+@@ -1560,6 +1603,21 @@
      s.pod(g_spdif_media);
      s.pod(g_next_tick);
      s.pod(g_tick_pending);

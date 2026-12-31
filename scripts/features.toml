@@ -164,6 +164,12 @@ found = ["host/quickmenu.cpp", "Command::mute_background"]
 test = "tests/audio_menu.py"
 
 [[feature]]
+id = "sound.headroom"
+name = "Mix headroom in F1: loud moments keep their shape"
+found = ["runtime/include/ps2/mix_headroom.hpp", "attenuate"]
+test = "ps2spu2mixsaturatetest"
+
+[[feature]]
 id = "sound.none"
 name = "Starts on a computer without a sound driver"
 found = ["host/start_sdl.hpp", "SDL"]

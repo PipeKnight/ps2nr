@@ -196,7 +196,7 @@ keymap::Config read(const std::string &text, std::size_t problems, const std::st
     return c;
 }
 
-bool as_today(const keymap::Config &c) { return c.volume == 100 && !c.mute && !c.mute_background && c.sound_device.empty() && !c.sound_as_it_comes; }
+bool as_today(const keymap::Config &c) { return c.volume == 100 && !c.headroom_db && !c.mute && !c.mute_background && c.sound_device.empty() && !c.sound_as_it_comes; }
 
 void test_settings() {
     check(as_today(keymap::defaults()), "the defaults are today's sound");
@@ -216,6 +216,11 @@ void test_settings() {
     c = read("volume = 60 %\r\nmute = yes\r\nsound_device = Default\r\nsound_when_slow = as it comes\r\n", 0, "other spellings, Windows line ends");
     check(c.volume == 60 && c.mute && c.sound_device.empty() && c.sound_as_it_comes, "other spellings count");
     check(read("volume = 0\n", 0, "0").volume == 0, "volume 0");
+    for (const int db : {3, 6, 9, 12, 0}) {
+        t = keymap::with_headroom(t, db);
+        check(read(t, 0, "headroom").headroom_db == db && t.find("mix_headroom_db") == t.rfind("mix_headroom_db"), "headroom " + std::to_string(db) + " dB comes back, in one line");
+    }
+    check(read("mix_headroom_db = 6\nmix_headroom_db = 4\nmix_headroom_db = -3\nmix_headroom_db = x\n", 3, "broken headroom").headroom_db == 6, "broken headroom changes nothing");
 }
 
 void test_devices() {
@@ -252,7 +257,11 @@ bool to_sound(Menu &m) {
     return false;
 }
 
-const std::vector<Command> kRows = {Command::volume, Command::mute, Command::mute_background, Command::sound_device, Command::sound_slow};
+const std::vector<Command> kRows = [] {
+    std::vector<Command> rows = {Command::volume, Command::mute, Command::mute_background, Command::sound_device, Command::sound_slow};
+    if (quickmenu::kHeadroomOnSoundPage) rows.push_back(Command::headroom);
+    return rows;
+}();
 const std::vector<std::pair<int, int>> kSizes = {{1280, 720}, {960, 720}, {374, 287}, {640, 480}, {1920, 1080}, {3840, 2160}};
 
 void test_page() {
@@ -294,7 +303,9 @@ void test_page() {
         for (int y = 0; y < h; ++y)
             if (m.select_at(p.x + p.width / 2, y) && (rows.empty() || rows.back() != m.side())) rows.push_back(m.side());
         check(percents.size() == 21 && *percents.begin() == 0 && *percents.rbegin() == 100, "all 21 volumes are on the bar in " + size);
-        check(rows == std::vector<Command>{Command::volume, Command::mute, Command::mute_background, Command::sound_device, Command::sound_slow, Command::none}, "the mouse finds every row in " + size);
+        std::vector<Command> all = kRows;
+        all.push_back(Command::none);
+        check(rows == all, "the mouse finds every row in " + size);
         check(m.volume_at(-500, 0, true) == 0 && m.volume_at(w + 500, 0, true) == 100, "a drag past the bar's ends stays 0 and 100");
         m.back();
         check(m.volume_at(w / 2, h / 2, true) == -1, "no bar on the main page");
@@ -385,7 +396,7 @@ void mouse(const std::string &where, bool press) {
             if (m.volume_at(x, y, false) == n) from = from < 0 ? x : from, to = x;
     } else {
         for (int yy = 0; yy < 720; ++yy)
-            if (m.select_at(480, yy) && (n < 5 ? m.side() == kRows[static_cast<std::size_t>(n)] : m.side() == Command::none)) from = from < 0 ? yy : from, to = yy;
+            if (m.select_at(480, yy) && (n < static_cast<int>(kRows.size()) ? m.side() == kRows[static_cast<std::size_t>(n)] : m.side() == Command::none)) from = from < 0 ? yy : from, to = yy;
         y = (from + to) / 2;
         from = to = 480;
     }
@@ -475,6 +486,6 @@ int main(int argc, char **argv) {
     test_settings();
     test_devices();
     test_page();
-    std::printf("audio menu test: %d checks, %d failed\n", g_checks, g_failed);
+    std::printf("rows: %d\naudio menu test: %d checks, %d failed\n", static_cast<int>(kRows.size()), g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

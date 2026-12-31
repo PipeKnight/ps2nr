@@ -24,8 +24,10 @@ enum class Command {
     sound,              // the main menu's entry that opens the Sound page (the menu switches page by itself)
     display_page,  // the main menu's entry that opens the page Display settings (display_settings.hpp)
     window_size, vsync, less_lag, show_speed,
-    volume, mute, mute_background, sound_device, sound_slow  // the Sound page's rows
+    volume, mute, mute_background, sound_device, sound_slow, headroom  // the Sound page's rows
 };
+
+inline constexpr bool kHeadroomOnSoundPage = true;  // false in a game whose menu has it on another page
 
 enum class CaptureColumn : std::uint8_t { None = 0, KeyboardMouse = 1, Controller = 2 };
 
@@ -64,6 +66,7 @@ struct Values {
     std::string key_note;
     // the Sound page
     int volume = 100;              // percent
+    int headroom_db = 0;           // 0, 3, 6, 9 or 12
     bool mute = false, mute_background = false;
     std::string sound_device;      // what plays now: "System default", "Speakers (USB Audio)"
     bool device_locked = false;    // SDL_AUDIO_DEVICE_NAME is set

@@ -16,6 +16,7 @@
 #include "iop/iop.hpp"
 #include "iop/kernel.hpp"
 #include "iop/spu2.hpp"
+#include "ps2/mix_headroom.hpp"
 
 #include <cstdint>
 #include <cstdio>
@@ -92,6 +93,21 @@ int main() {
         const Result neg = play(core, 8, 0x3FFF, 0x4000);  // 0x4000 << 1 is -1.0 as a signed 16-bit level
         check(neg.left <= -32760 && neg.right <= -32760, "8 voices, inverted", core, neg, "-32766 side");
     }
+    // The player's headroom (ps2/mix_headroom.hpp) turns the whole sum down before it is cut, on both cores: three voices keep their sum and are not a
+    // cut one made quieter. 0 dB gives the console's numbers again.
+    for (int core = 0; core < 2; ++core) {
+        ps2::mix::headroom_db = 0;
+        const int base = play(core, 1, 0x3FFF, 0x3FFF).left;
+        ps2::mix::headroom_db = 12;
+        const Result quiet = play(core, 1, 0x3FFF, 0x3FFF), sum = play(core, 3, 0x3FFF, 0x3FFF), half = play(core, 3, 0x2000, 0x3FFF), cut = play(core, 24, 0x3FFF, 0x3FFF);
+        check(near(quiet.left, base * 2512 / 10000, 3) && quiet.left == quiet.right, "1 voice, 12 dB of headroom", core, quiet, "c / 4");
+        check(near(sum.left, 3 * base * 2512 / 10000, 6) && sum.left > 32767 / 4 + 500, "3 voices, 12 dB of headroom", core, sum, "3c / 4, not cut");
+        check(near(half.left, sum.left / 2, 3), "3 voices, half master, 12 dB", core, half, "3c / 8");
+        check(cut.left == 32767 && cut.right == 32767, "24 voices, 12 dB of headroom", core, cut, "too much for 12 dB: cut, no wrapped sign");
+    }
+    ps2::mix::headroom_db = 0;
+    const Result back = play(1, 3, 0x3FFF, 0x3FFF);
+    check(back.left >= 32760, "3 voices, headroom off again", 1, back, "cut at 32767");
     std::printf("spu2 mix saturate: %d failed\n", failed);
     return failed ? 1 : 0;
 }
