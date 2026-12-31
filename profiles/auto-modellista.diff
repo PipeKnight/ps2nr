@@ -594,7 +594,7 @@
 +    set(R2, {SDL_SCANCODE_C, SDL_SCANCODE_R});
      set(L3, {SDL_SCANCODE_X});
 -    set(R3, {SDL_SCANCODE_C});
-+    set(R3, {SDL_SCANCODE_B});
++    set(R3, {SDL_SCANCODE_Z});
      set(Start, {SDL_SCANCODE_ESCAPE});
      set(Select, {SDL_SCANCODE_TAB, SDL_SCANCODE_BACKSPACE});
      set(Roll, {SDL_SCANCODE_LCTRL, kMouseX1});
