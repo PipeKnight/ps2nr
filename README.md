@@ -394,6 +394,8 @@ The choice of 50 or 60 pictures a second comes from the
 `--rates FILE`, where each line names a word that holds a time: address, value at 50 and value at 60, all hexadecimal.
 F1 then has the line "Pictures a second", which counts from the next start on (`hz = 50` or `60` in `keys.ini`; `PS2_HZ` wins).
 The video mode stays the game's own, so the picture keeps all its lines. A quick save made at one rate goes on at the other.
+The rule that keeps one drawing batch when a picture lies in a corner of the depth buffer, and its test, come from the
+[Racing Battle: C1 Grand Prix](https://github.com/PipeKnight/racing-battle-c1-grand-prix) port (MIT, PipeKnight).
 The mix headroom on the F1 Sound page (`mix_headroom_db = 0`, `3`, `6`, `9` or `12` in `keys.ini`)
 comes from the released games' sound headroom patch as well (MIT, PipeKnight) and from the
 Auto Modellista profile. It turns the whole mix down before it is cut to 16 bits, so loud
