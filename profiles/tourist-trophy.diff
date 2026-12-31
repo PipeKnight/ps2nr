@@ -17,7 +17,7 @@
      # cancelled alarms of the IOP leave nothing behind, no game needed: ninja ps2alarmtest
      add_executable(ps2alarmtest EXCLUDE_FROM_ALL tests/iop_alarms.cpp)
      target_include_directories(ps2alarmtest PRIVATE runtime/src)
-@@ -1305,6 +1315,9 @@
+@@ -1309,6 +1319,9 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -355,7 +355,7 @@
  #include "ps2/os.hpp"
  #include "ps2/system.hpp"
  #include "ps2/video.hpp"
-@@ -4641,7 +4642,7 @@
+@@ -4672,7 +4673,7 @@
      wgpuDevicePoll(g_device, false, nullptr);
  #endif
      if (j.view) {
@@ -364,7 +364,7 @@
          wgpuTextureViewRelease(j.view);
          wgpuTextureRelease(j.texture);
      }
-@@ -5232,8 +5233,9 @@
+@@ -5263,8 +5264,9 @@
  };
  void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
      CountWait count;
@@ -375,7 +375,7 @@
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
      wgpuCommandEncoderCopyBufferToBuffer(enc, source, offset, g_readback, 0, bytes);
-@@ -5257,11 +5259,16 @@
+@@ -5288,11 +5290,16 @@
      const void *mapped = wgpuBufferGetConstMappedRange(g_readback, 0, bytes);
      if (mapped) std::memcpy(out, mapped, bytes);
      wgpuBufferUnmap(g_readback);
@@ -397,7 +397,7 @@
  }
  
  void wait_gpu() {
-@@ -6241,6 +6248,7 @@
+@@ -6272,6 +6279,7 @@
      return os::env("PS2_GPU_SOFTWARE_ADAPTER") == "1" || std::getenv("PS2_GPU_FALLBACK") != nullptr;
  #endif
  }
@@ -405,7 +405,7 @@
  // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
  // back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
-@@ -8750,7 +8758,7 @@
+@@ -8790,7 +8798,7 @@
          ps2::hitch::enter_present_stage("presenting the picture (wgpuSurfacePresent)");
          {
              wt::Scope s(wt::kPresent);
@@ -414,7 +414,7 @@
          }
  #endif
          ps2::hitch::enter_present_stage(nullptr);
-@@ -9077,16 +9085,28 @@
+@@ -9117,16 +9125,28 @@
  }
  
  bool display(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
