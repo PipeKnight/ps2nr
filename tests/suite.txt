@@ -162,6 +162,7 @@ push  ps2ipubdecintratest
 # --- the host's parts that need no window
 push  ps2bigstacktest
 push  ps2exitbackgroundtest
+push  ps2exitcompilerstest
 push  ps2hidehometest
 push  @alone ps2pacetest
 push  ps2pacecopytest

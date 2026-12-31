@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -382,6 +382,16 @@
+@@ -386,6 +386,16 @@
      if(WIN32)
          target_link_libraries(ps2savetest PRIVATE synchronization)
      endif()
@@ -17,7 +17,7 @@
      # cancelled alarms of the IOP leave nothing behind, no game needed: ninja ps2alarmtest
      add_executable(ps2alarmtest EXCLUDE_FROM_ALL tests/iop_alarms.cpp)
      target_include_directories(ps2alarmtest PRIVATE runtime/src)
-@@ -1280,7 +1290,11 @@
+@@ -1284,7 +1294,11 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -791,7 +791,7 @@
  #include "ps2/hide_home.hpp"
  #include "ps2/os.hpp"
  #include "ps2/ppm.hpp"
-@@ -755,6 +756,7 @@
+@@ -757,6 +758,7 @@
  #endif
  
  int main(int argc, char **argv) {

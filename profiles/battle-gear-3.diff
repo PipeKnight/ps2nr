@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -415,6 +415,9 @@
+@@ -419,6 +419,9 @@
      add_executable(ps2pacecopytest EXCLUDE_FROM_ALL tests/pace_copy.cpp)
      target_include_directories(ps2pacecopytest PRIVATE runtime/include)
      # the lines of the picture each video mode shows (480p must not be cut like a TV picture): ninja ps2displaylinestest
@@ -10,7 +10,7 @@
      add_executable(ps2displaylinestest EXCLUDE_FROM_ALL tests/display_lines.cpp)
      target_include_directories(ps2displaylinestest PRIVATE runtime/src)
      target_link_libraries(ps2displaylinestest PRIVATE ps2runtime)
-@@ -1280,7 +1283,11 @@
+@@ -1284,7 +1287,11 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -3107,7 +3107,7 @@
 +}  // namespace fullscreen
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -1073,7 +1073,10 @@
+@@ -1081,7 +1081,10 @@
              std::string cache = setting == "1" || setting == "on" ? std::string() : setting;
              if (cache.empty() && use_self_bundle) cache = ps2::disc::ensure_bundle_live_cache("vu1-live");  // libraries packed with the game
              if (cache.empty()) cache = ps2::os::utf8(data_dir / "vu1-live");

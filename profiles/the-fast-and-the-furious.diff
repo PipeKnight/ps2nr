@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -452,7 +452,7 @@
+@@ -456,7 +456,7 @@
          list(APPEND PS2_HW_SOURCES "${PS2_HW_WGSL}" "${PS2_HW_SYNC_WGSL}" "${PS2_CACHE_WGSL}")
      endif()
      if(NOT PS2_PREBUILT)
@@ -9,7 +9,7 @@
      endif()
      target_compile_definitions(ps2runtime ${PS2_API} PS2_GPU)
      if(EMSCRIPTEN)
-@@ -484,6 +484,9 @@
+@@ -488,6 +488,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -19,7 +19,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1153,6 +1156,12 @@
+@@ -1157,6 +1160,12 @@
      endif()
      # when uploads have become too slow for the usual way, no game data and no card: ninja ps2uploadtest
      add_executable(ps2uploadtest EXCLUDE_FROM_ALL tests/slow_uploads.cpp)
@@ -32,7 +32,7 @@
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1281,6 +1290,7 @@
+@@ -1285,6 +1294,7 @@
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
@@ -189,7 +189,7 @@
  #include "ps2/crash.hpp"
  #include "ps2/disc.hpp"
  #include "ps2/disc_bundle.hpp"
-@@ -710,6 +711,7 @@
+@@ -711,6 +712,7 @@
      const std::string pictures = ps2::g_options.frames_dir;
      ps2::g_options.frames_dir.clear();  // the emulation thread must not read the picture back itself
      ps2::g_options.sync_pictures = true;
@@ -197,7 +197,7 @@
      ps2::start_render_thread();
      if (!std::getenv("PS2_NO_VU_THREAD")) {
          ps2::start_vu_thread();
-@@ -734,6 +736,7 @@
+@@ -735,6 +737,7 @@
      while (!done.load())
          if (ps2::render_pending(false, pictures.empty() ? none : save, nullptr, 8.0) == ps2::Rendered::idle) ps2::wait_render_work(4);
      emulation.join();
@@ -205,7 +205,7 @@
  #ifdef PS2_GS_PCSX2
      ps2::gs::close_backend();
  #endif
-@@ -1086,6 +1089,7 @@
+@@ -1094,6 +1097,7 @@
              if (cache.empty() && use_self_bundle) cache = ps2::disc::ensure_bundle_live_cache("iop-live");
              if (cache.empty()) cache = ps2::os::utf8(data_dir / "iop-live");
              while_window_open(window, [&] { ps2::iop::live::start(cache); });
