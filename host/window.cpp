@@ -732,6 +732,7 @@ void plug_virtual(int n, bool on, bool unknown = false) {
     if (on == (v.joystick != nullptr)) return;
     if (!on) {
         const SDL_JoystickID id = SDL_JoystickInstanceID(v.joystick);
+        std::erase_if(g_holds, [n](const Hold &h) { return h.pad == n; });
         SDL_JoystickClose(v.joystick);
         v.joystick = nullptr;
         for (int i = 0; i < SDL_NumJoysticks(); ++i)
@@ -2622,7 +2623,7 @@ void pace() {
     // The first blocking readback can land after five frames. Keep the first
     // samples queued until that present returns, then resume normal pacing.
     // Always release before the queue can reach the clock pacing ceiling.
-    if (g_audio_start_frames && (--g_audio_start_frames == 0 || g_pipe->queued_ms() >= 135.0)) {
+    if (g_audio_start_frames && (--g_audio_start_frames == 0 || g_pipe->pacing_ms() >= 135.0)) {
         g_audio_start_frames = 0;
         SDL_PauseAudioDevice(g_audio, 0);
     }
@@ -2648,7 +2649,7 @@ void pace() {
         g_pipe->frame(audio_seconds());
         const double started = audio_seconds();
         const double frequency = static_cast<double>(SDL_GetPerformanceFrequency());
-        const double steer = std::clamp((g_pipe->queued_ms() - kSteerMs) / kSteerMs * 0.02, -0.01, 0.01);
+        const double steer = std::clamp((g_pipe->pacing_ms() - kSteerMs) / kSteerMs * 0.02, -0.01, 0.01);
         const auto period = static_cast<std::uint64_t>(frequency / (ps2::pictures_a_second()) * (1.0 + steer));
         const std::uint64_t now = SDL_GetPerformanceCounter();
         // more than two frames behind (a load, a hold): start counting again from now rather than rushing to catch up
@@ -2660,12 +2661,12 @@ void pace() {
         }
         // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
         const double hold = audio_seconds();
-        const double before = g_pipe->queued_ms();
-        while (g_pipe->queued_ms() > 3.0 * kSteerMs && audio_seconds() - hold < 0.075) SDL_Delay(1);
+        const double before = g_pipe->pacing_ms();
+        while (g_pipe->pacing_ms() > 3.0 * kSteerMs && audio_seconds() - hold < 0.075) SDL_Delay(1);
         const double waited = audio_seconds() - started;
         g_pipe->note_wait(waited);
         note_audio();
-        if (before > 3.0 * kSteerMs && g_pipe->queued_ms() >= before) device_stopped();
+        if (before > 3.0 * kSteerMs && g_pipe->pacing_ms() >= before) device_stopped();
         return;
     }
     if (g_audio && !stuck) {
@@ -3107,7 +3108,7 @@ void audio_callback(void *, Uint8 *stream, int length) {
     // A final card write or graphics teardown can outlive the last sample.
     // Drain queued audio first, then use the existing click-free fade. Never
     // enter this path for a slow or stalled race that can still produce sound.
-    if (ps2::halted() && (shutdown_fade || g_pipe->queued_ms() <= length / 192.0 + 5.0)) {
+    if (ps2::halted() && (shutdown_fade || g_pipe->pacing_ms() <= length / 192.0 + 5.0)) {
         shutdown_fade = true;
         shutdown_frames += static_cast<std::uint64_t>(length) / 4;
         g_pipe->hold_menu_audio(true);

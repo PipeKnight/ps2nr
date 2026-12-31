@@ -125,6 +125,8 @@ push  ps2savetest {work}
 
 # --- sound
 push  ps2stretchtest
+push  ps2soundreporttest
+push  ps2spu2statetailtest
 push  ps2spu2core0test
 push  ps2spu2mixrandomtest
 push  ps2spu2mixsaturatetest

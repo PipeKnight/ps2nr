@@ -1,6 +1,6 @@
 --- a/host/stretch.cpp
 +++ b/host/stretch.cpp
-@@ -223,7 +223,7 @@
+@@ -225,7 +225,7 @@
  constexpr double kLevelTau = 0.12;     // smoothing of the level the controller looks at (it climbs and falls by 13 ms with every burst)
  constexpr double kFloorMs = Stretcher::lookahead() * 1000.0 / kRate + 4.0;  // below this waiting a step may not be possible
  constexpr double kHealthy = 0.98;      // a game that makes this much sound per second of running time needs no stretching
@@ -35,7 +35,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -847,6 +849,13 @@
+@@ -848,6 +850,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -49,7 +49,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1314,8 +1323,7 @@
+@@ -1315,8 +1324,7 @@
  // --- the quick menu ---
  
  void toggle_fullscreen() {
@@ -59,7 +59,7 @@
  }
  
  void window_pixels(int &w, int &h) {
-@@ -1461,7 +1469,7 @@
+@@ -1462,7 +1470,7 @@
          v.bilinear = g_keys.bilinear;
          v.widescreen = ps2::widescreen_wanted();
          v.widescreen_built = ps2::g_options.widescreen_built;
@@ -68,7 +68,7 @@
          if (g_menu.on_keys_page()) {
              v.input_mode = static_cast<int>(g_keys.input_mode);
              v.input_mode_name = keymap::input_mode_name(g_keys.input_mode);
-@@ -2428,6 +2436,8 @@
+@@ -2429,6 +2437,8 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
@@ -77,7 +77,7 @@
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2503,7 +2513,18 @@
+@@ -2504,7 +2514,18 @@
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
  }
  
@@ -96,7 +96,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2515,11 +2536,28 @@
+@@ -2516,11 +2537,28 @@
          g_tex_w = w;
          g_tex_h = h;
      }
@@ -125,7 +125,7 @@
  }
  
  void present() {
-@@ -2528,7 +2566,14 @@
+@@ -2529,7 +2567,14 @@
          return;
      }
      std::uint32_t w = 0, h = 0;
@@ -141,7 +141,7 @@
  }
  
  double audio_seconds() { return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency()); }
-@@ -3280,7 +3325,8 @@
+@@ -3281,7 +3326,8 @@
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
@@ -151,7 +151,7 @@
  #ifdef __APPLE__
      if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
  #endif
-@@ -3303,9 +3349,11 @@
+@@ -3304,9 +3350,11 @@
          }
      }
      g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
@@ -765,7 +765,7 @@
  // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1343,6 +1343,8 @@
+@@ -1351,6 +1351,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest

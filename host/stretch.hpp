@@ -43,6 +43,7 @@ public:
     double position() const { return stretching_ ? nom_ : static_cast<double>(read_); }
     double waiting() const { return static_cast<double>(head()) - position(); }
     bool stretching() const { return stretching_; }
+    double consumed_position() const { return stretching_ ? stepped_ : double(read_); }
     // Input frames that must lie beyond position() before every step can be made; with less, pull() may stop short while stretching.
     static constexpr int lookahead() { return kSeek + 2 * kHop; }
 
@@ -59,6 +60,7 @@ private:
     std::int64_t read_ = 0;       // plain copying: the next frame to play
     std::int64_t earliest_ = 0;   // never search across a discontinuity
     bool stretching_ = false;
+    double stepped_ = 0.0;        // input available to the last completed overlap
     double nom_ = 0.0;            // stretching: the nominal read position
     std::int64_t cont_ = 0;       // stretching: where the sound of the last step goes on by itself
     std::int16_t pend_[kHop * 2];
@@ -119,9 +121,17 @@ public:
     // Seconds the emulation spent waiting for the sound (that is not slowness of the game).
     void note_wait(double seconds) { wait_since_ += seconds; }
     // Sound waiting, in milliseconds of game time (what the title bar shows).
-    double queued_ms() const { return (static_cast<double>(stretcher_.head()) - position_.load(std::memory_order_relaxed)) / (kRate / 1000.0); }
+    double queued_ms() const {
+        const double depth = static_cast<double>(stretcher_.head()) - accounted_.load(std::memory_order_relaxed);
+        return depth > 0.0 ? depth / (kRate / 1000.0) : 0.0;
+    }
+    // The overlap search can run ahead of the published input. Preserve
+    // its original timing for the device and frame clock across refills.
+    double pacing_ms() const {
+        return (double(stretcher_.head()) - position_.load(std::memory_order_relaxed)) / (kRate / 1000.0);
+    }
     // The emulation waits while this is true.
-    bool full() const { return queued_ms() > pace_limit_ms_; }
+    bool full() const { return pacing_ms() > pace_limit_ms_; }
     // The tempo now: 1 plays as made, 0.5 twice as slow.
     double tempo() const { return tempo_.load(std::memory_order_relaxed); }
     // Stop consuming queued samples only while the producer waits for the menu.
@@ -170,6 +180,10 @@ private:
     std::atomic<double> device_block_ms_{0.0};  // callback granularity, for recovery headroom
     std::atomic<double> rate_{1.0}, frame_gap_{0.0};  // from the emulation thread: speed of the game, longest recent frame (seconds)
 
+    std::atomic<std::uint64_t> push_base_{0};
+    std::atomic<double> pending_push_{-1.0};
+    double request_stamp_ = -1.0;  // device thread only
+
     // emulation thread only
     struct Mark {
         double alive;
@@ -191,6 +205,7 @@ private:
 
     mutable std::mutex stats_mutex_;
     PipeStats stats_;
+    std::atomic<double> accounted_{0.0};
     std::vector<std::int16_t> silence_;
 };
 

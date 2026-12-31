@@ -84,8 +84,8 @@ struct Core {
 alignas(4096) std::array<std::uint16_t, kRamWords> g_ram;
 Core g_cores[2];
 bool g_block_end[2][24][2];
-// What the reverb's filters still need of the samples before this batch (run_reverb): what went in, and the results of its steps. Not in a
-// saved state (it is 0.8 ms of sound), only in the snapshots of running ahead.
+// What the reverb's filters still need of the samples before this batch (run_reverb): what went in, and the results of its steps. In the
+// snapshots of running ahead and behind the end mark of a saved state (disk_tail).
 struct ReverbHistory {
     std::int16_t in[2][39], made[2][19];
 };
@@ -1517,6 +1517,23 @@ void adopt(Core &k) {
 
 }
 
+// The original v13 reader stops at the first end tag. Keep the
+// original prefix and finish the optional record with a second end tag
+// for the Quick file check. An old file has no record at all.
+void disk_tail(ps2::state::Stream &s) {
+    if (s.transient() || s.version()!=13 || (s.loading() && !s.remaining())) return;
+    s.tag("ttspu01");
+    for (auto &core : g_block_end) for (auto &voice : core) for (bool &flag : voice) {
+        std::uint8_t bit = flag ? 1 : 0;
+        s.pod(bit);
+        if (bit>1) throw std::runtime_error("invalid SPU2 block flag");
+        if (s.loading()) flag = bit!=0;
+    }
+    s.pod(g_reverb_history);
+    s.tag("end");
+    if (s.loading() && s.remaining()) throw std::runtime_error("extra SPU2 state data");
+}
+
 void state(ps2::state::Stream &s) {
     s.tag("spu2");
     // Keep the vector length in the disk format. The chip has a fixed amount
@@ -1527,7 +1544,7 @@ void state(ps2::state::Stream &s) {
         s.pod(g_block_end);
         s.pod(g_reverb_history);
     } else if (s.loading()) {
-        // the saved states have no room for the reverb filter's last 39 samples (under 1 ms): always start it empty, so that a state sounds the same each time
+        // empty until disk_tail() reads it; older saved states have no such part and always start this way
         for (ReverbHistory &h : g_reverb_history) h = {};
     }
     for (Core &k : g_cores) {

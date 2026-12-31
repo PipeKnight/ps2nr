@@ -90,7 +90,7 @@ std::size_t Stretcher::pull(std::int16_t *out, std::size_t frames, double tempo)
             }
             stretching_ = true;  // start where the plain copy would go on
             cont_ = read_;
-            nom_ = static_cast<double>(read_);
+            stepped_ = nom_ = static_cast<double>(read_);
         } else if (tempo >= 1.0) {  // between steps: the sound goes on by itself from cont_, which is a plain copy from there
             stretching_ = false;
             read_ = cont_;
@@ -208,6 +208,8 @@ bool Stretcher::step(double tempo) {
     pend_len_ = kHop;
     cont_ = best + kHop;
     nom_ += kHop * tempo;
+    // Audio published after this search belongs to a later step.
+    stepped_ = std::min(nom_, double(head));
     return true;
 }
 
@@ -257,12 +259,14 @@ void SoundPipe::push(const std::int16_t *lr, std::size_t frames, double now) {
     }
     wait_since_ = 0.0;
     last_push_t_ = now;
-    last_push_.store(now, std::memory_order_relaxed);
     if (static_cast<double>(stretcher_.head()) - position_.load(std::memory_order_relaxed) > kDropAbove) {
         dropped_ += frames;
         return;
     }
+    push_base_.store(pushed_, std::memory_order_release);
+    pending_push_.store(now, std::memory_order_release);
     const std::size_t took = stretcher_.push(lr, frames);
+    if (took) last_push_.store(now, std::memory_order_release);
     pushed_ += took;
     dropped_ += frames - took;
 }
@@ -307,7 +311,6 @@ void SoundPipe::rewind(double now) {
     // Both endpoints are stopped here. A deferred flush could also erase
     // samples from the new timeline produced before the next callback.
     flush_.store(false, std::memory_order_relaxed);
-    const double before = stretcher_.position();
     stretcher_.flush();
     position_.store(stretcher_.position(), std::memory_order_relaxed);
     reset_cadence();
@@ -316,14 +319,15 @@ void SoundPipe::rewind(double now) {
     fade_in_ = true;
     prime_until_ = now + 0.120;
     std::lock_guard<std::mutex> lock(stats_mutex_);
-    stats_.discarded += stretcher_.position() - before;
+    accounted_.store(stretcher_.position(), std::memory_order_relaxed);
+    stats_.discarded = stretcher_.position() - stats_.consumed;
 }
 
 // ---- device thread
 
 double SoundPipe::choose_tempo(double now, double waiting_ms) {
     const double rate = rate_.load(std::memory_order_relaxed), gap = frame_gap_.load(std::memory_order_relaxed);
-    const double last = last_push_.load(std::memory_order_relaxed);
+    const double last = request_stamp_;
     if (last >= 0.0 && now - last > kHeld) return 1.0;  // the game is held (a window dragged, a message box): what is left plays out at the plain speed
     double s = 1.0;
     if (rate < kHealthy) s = rate + (level_ms_ - config_.target_ms) / 1000.0 / kTrimSeconds;
@@ -376,12 +380,12 @@ void SoundPipe::render(std::int16_t *out, std::size_t frames, double now, void (
         }
     }
     if (flush_.exchange(false, std::memory_order_relaxed)) {
-        const double before = stretcher_.position();
         stretcher_.flush();
         position_.store(stretcher_.position(), std::memory_order_relaxed);
         {
             std::lock_guard<std::mutex> lock(stats_mutex_);
-            stats_.discarded += stretcher_.position() - before;
+            accounted_.store(stretcher_.position(), std::memory_order_relaxed);
+            stats_.discarded = stretcher_.position() - stats_.consumed;
         }
         if (stretch && playing_) {
             starved_ = true;
@@ -390,7 +394,7 @@ void SoundPipe::render(std::int16_t *out, std::size_t frames, double now, void (
     }
     const bool held = menu_hold_.load(std::memory_order_acquire);
     if (!held && prime_until_ >= 0.0) {
-        if (now >= prime_until_ || queued_ms() >= std::min(config_.pace_ms, 80.0)) prime_until_ = -1.0;
+        if (now >= prime_until_ || pacing_ms() >= std::min(config_.pace_ms, 80.0)) prime_until_ = -1.0;
         else {
             std::lock_guard<std::mutex> lock(stats_mutex_);
             stats_.priming += frames;
@@ -413,7 +417,16 @@ void SoundPipe::render(std::int16_t *out, std::size_t frames, double now, void (
         if (playing_) heard_tap.add(out, frames);
         return;
     }
-    const double waiting_ms = stretcher_.waiting() / (kRate / 1000.0);
+    // Retry only on forward progress. This consumer is the only
+    // thread that can free more room in the ring.
+    std::uint64_t request_head;
+    do {
+        request_head = stretcher_.head();
+        const double pending = pending_push_.load(std::memory_order_acquire);
+        const auto base = push_base_.load(std::memory_order_acquire);
+        request_stamp_ = request_head > base ? pending : last_push_.load(std::memory_order_acquire);
+    } while (request_head != stretcher_.head());
+    const double waiting_ms = (double(request_head) - stretcher_.position()) / (kRate / 1000.0);
     const double dt = last_render_ >= 0.0 ? std::max(0.0, now - last_render_) : 0.0;
     last_render_ = now;
     level_ms_ = level_ms_ < 0.0 ? waiting_ms : level_ms_ + (waiting_ms - level_ms_) * (1.0 - std::exp(-dt / kLevelTau));
@@ -492,7 +505,11 @@ void SoundPipe::render(std::int16_t *out, std::size_t frames, double now, void (
     if (made > 0) stats_.slowest = std::min(stats_.slowest, tempo);
     stats_.first = first_;
     stats_.last = now;
-    stats_.consumed = stretcher_.position() - stats_.discarded;
+    if (made) {
+        const double next = std::max(accounted_.load(std::memory_order_relaxed), stretcher_.consumed_position());
+        accounted_.store(next, std::memory_order_relaxed);
+        stats_.consumed = std::max(stats_.consumed, next - stats_.discarded);
+    }
 }
 
 PipeStats SoundPipe::stats() const {

@@ -815,6 +815,7 @@ void machine_state(state::Stream &s) {
     iop::state(s);
     sif::state(s);
     s.tag("end");
+    iop::spu2::disk_tail(s);
     if (s.loading() && !s.transient()) invalidate_window_instances();
 }
 

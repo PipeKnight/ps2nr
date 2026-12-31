@@ -876,6 +876,7 @@ if(NOT EMSCRIPTEN)
     endif()
     # the queue between the game and the sound device in virtual time, no game and no device needed: ninja ps2stretchtest
     add_executable(ps2stretchtest EXCLUDE_FROM_ALL tests/stretch_test.cpp host/stretch.cpp)
+    add_executable(ps2soundreporttest EXCLUDE_FROM_ALL tests/sound_report_test.cpp host/stretch.cpp)  # what it reports to the clock of the pictures
     # two faults on purpose, for a build with AddressSanitizer and UBSan (tests/suite.py --sanitized): ninja ps2sanitizertest
     add_executable(ps2sanitizertest EXCLUDE_FROM_ALL tests/sanitizer_faults.cpp)
     target_link_libraries(ps2sanitizertest PRIVATE ps2runtime)
@@ -908,6 +909,13 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(ps2spu2mixsaturatetest PRIVATE ps2runtime)
     if(WIN32)
         target_link_libraries(ps2spu2mixsaturatetest PRIVATE synchronization)
+    endif()
+    # what a quick save keeps of the sound chip behind its old end mark, no game needed: ninja ps2spu2statetailtest
+    add_executable(ps2spu2statetailtest EXCLUDE_FROM_ALL tests/spu2_state_tail.cpp)
+    target_include_directories(ps2spu2statetailtest PRIVATE runtime/src)
+    target_link_libraries(ps2spu2statetailtest PRIVATE ps2runtime)
+    if(WIN32)
+        target_link_libraries(ps2spu2statetailtest PRIVATE synchronization)
     endif()
     # the envelope of a voice just keyed on, as a sound driver reads it two samples later (issue #283, no game needed): ninja ps2spu2envxtest
     add_executable(ps2spu2envxtest EXCLUDE_FROM_ALL tests/spu2_envx_key_on.cpp)

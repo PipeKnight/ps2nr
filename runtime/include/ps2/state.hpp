@@ -16,6 +16,7 @@ namespace ps2::state {
 class Stream {
 public:
     explicit Stream(bool saving, bool transient = false) : saving_(saving), transient_(transient) {}
+    virtual std::size_t remaining() const { return 0; }
     virtual ~Stream() = default;
     // Disk readers can distinguish game-specific layouts with the same version
     // by checking the next section at a known offset. Never scan guest data.
@@ -179,6 +180,7 @@ public:
         return offset <= remaining && remaining - offset >= sizeof tag && std::memcmp(at_ + offset, tag, sizeof tag) == 0;
     }
     Reader(const std::uint8_t *data, std::size_t size) : Stream(false), at_(data), end_(data + size) {}
+    std::size_t remaining() const override { return std::size_t(end_ - at_); }
     void bytes(void *data, std::size_t size) override {
         if (static_cast<std::size_t>(end_ - at_) < size) throw std::runtime_error("state file is truncated");
         if (!size) return;  // an empty vector has no address, and memcpy() may not be given none
