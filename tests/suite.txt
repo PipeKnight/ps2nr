@@ -318,4 +318,5 @@ own   ps2bigstacktest_small            # has to crash: the counter-proof of ps2b
 tool  ps2floatfuzz                     # tests/float_fuzz.py builds what it compares
 tool  ps2hwalpha                       # asks the graphics adapter how it blends
 tool  ps2hwprobe                       # the same for its precision
+tool  tests/made_up_game.py            # a game for the group host
 tool  tests/chd_fixtures.py            # data of tests/chd_check.py

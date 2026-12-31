@@ -101,6 +101,8 @@ jobs:
           - { name: linux-pictures, os: ubuntu-24.04, groups: --group card, lavapipe: '1' }   # Vulkan drawn by the processor
           - { name: windows-tests, os: windows-2022, groups: --group push, simd: sse4.1 }   # processors before AVX2; the sanitizers take SSE2
           - { name: windows-made-up-game, os: windows-2022, groups: --group port }
+          - { name: linux-window, os: ubuntu-24.04, groups: --group host }   # menus, keys, virtual controllers, a stand-in for the sound device
+          - { name: windows-window, os: windows-2022, groups: --group host }
           - { name: macos-arm64, os: macos-15, groups: --group push --group port }   # Macs are scarce: one job
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.sanitize && 90 || 60 }}
@@ -187,8 +189,12 @@ jobs:
           fi
           . scripts/cxx.sh
           "$cxx_bin" --version | head -n 1
-          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2_REQUIRE_SDL2=ON -DPS2_WARNINGS_AS_ERRORS=ON "${cxx_flags[@]}"
           PY=$(command -v python3 || command -v python)
+          if [[ "$GROUPS_HERE" == *host* ]]; then  # the window's code is built with a game only
+            "$PY" -B tests/made_up_game.py build/tools/eerecomp build/made-up
+            cxx_flags+=("-DPS2_GENERATED=$(pwd -W 2>/dev/null || pwd)/build/made-up")
+          fi
+          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2_REQUIRE_SDL2=ON -DPS2_WARNINGS_AS_ERRORS=ON "${cxx_flags[@]}"
           extra=
           [ "$FULL" != true ] || [[ "$GROUPS_HERE" != *push* ]] || extra="--group nightly"
           "$PY" -B tests/suite.py --build build/ci $GROUPS_HERE $extra
