@@ -72,6 +72,9 @@ const char *const kEntryPoints[kPipelines] = {"upload", "copy_read", "copy_write
 constexpr std::uint32_t kParamStride = 256;
 constexpr std::uint32_t kClutSlots = 2048;
 constexpr std::uint32_t kClutEntries = 512;
+// Upscaled, a palette the GS drew itself is kept with all its samples as well (CLUT_FINE in gs.wgsl). Tourist Trophy sends every picture of a race
+// through one, 256 pixels at a time, and with one colour per entry the race came out at the console's resolution whatever the setting.
+constexpr std::uint32_t kFineSlots = 640;
 constexpr std::uint32_t kPrimWords = 28;
 static_assert(kPrimWords == tiles::kPrimWords, "the tile lists (tiles.cpp) read the shape records");
 // word 1 of a shape: its kind (0 triangle, 1 sprite, 2 line, 3 point) in the low byte, kUpscaledSource when its texture is an
@@ -426,6 +429,7 @@ struct Arena {
     std::uint32_t &operator[](std::size_t i) { return words[i]; }
 } g_arena;
 std::uint32_t g_clut_slot = 0, g_clut_loads = 0, g_texflushes = 0;
+std::uint32_t g_fine_slot = 0, g_fine_loads = 0, g_fine = 0;  // the last palette kept with all its samples, how many this submit, and the current palette's (1 + slot, 0: none)
 std::uint32_t g_setup_serials = 0;  // numbers the rebuilds of g_setup_cache
 
 struct Image {
@@ -3408,7 +3412,34 @@ void add_shape_span(const std::uint32_t *rec, const std::uint32_t *w, SetupSpan 
 }
 std::vector<SetupRowRange> g_setup_rows;  // per setup of the batch: union of texel row bounds [v0, v1] from read_rect (filled lazily for picture decodes)
 
+// Whether a shape puts one pixel to each entry of a palette: a sprite of 256 pixels, 8-bit indices, one texel to a pixel, nearest. Only such a draw
+// moves pixels through the palette; any other texture has one colour per entry, as on the console.
+bool palette_copy(const std::uint32_t *rec, const std::uint32_t *w) {
+    if ((rec[1] & kKindMask) != 1u || (w[0] & (2u | 16u | 16384u)) != (2u | 16u) || w[14] != PSMT8) return false;
+    float at[4], uv[6];
+    std::memcpy(at, rec + 4, sizeof at), std::memcpy(uv, rec + 15, sizeof uv);
+    const float dx = std::abs(at[2]), dy = std::abs(at[3]);
+    return dx * dy == 256.0f && dx == std::floor(dx) && dy == std::floor(dy) && at[0] == std::floor(at[0]) && at[1] == std::floor(at[1]) &&
+           std::abs(uv[3] - uv[0]) == dx * 16.0f && std::abs(uv[4] - uv[1]) == dy * 16.0f;
+}
+
+// A setup keeps the finer samples of its palette only when all its shapes are such copies.
+void settle_fine_palettes(std::uint32_t prims) {
+    Batch &b = g_batch;
+    const std::uint32_t setups = static_cast<std::uint32_t>(b.setups.size() / kSetupWords);
+    bool any = false;
+    for (std::uint32_t i = 0; i < setups && !any; ++i) any = (b.setups.data()[i * kSetupWords + 22] >> 16) != 0;
+    if (!any) return;
+    for (std::uint32_t q = 0; q < prims; ++q) {
+        const std::uint32_t *rec = b.prims.data() + q * kPrimWords;
+        if (rec[0] >= setups) continue;
+        std::uint32_t *w = b.setups.data() + rec[0] * kSetupWords;
+        if ((w[22] >> 16) && !palette_copy(rec, w)) w[22] &= 0xFFFFu;
+    }
+}
+
 void plan_decodes(std::uint32_t prims) {
+    settle_fine_palettes(prims);
     Batch &b = g_batch;
     g_decodes.clear();
     g_assigned.clear();
@@ -3555,7 +3586,7 @@ void plan_decodes(std::uint32_t prims) {
     std::size_t indexed = 0;
     for (std::uint32_t i = 0; i < setups; ++i) {
         std::uint32_t *w = b.setups.data() + i * kSetupWords;
-        if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
+        if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || (w[22] >> 16) || self_only(i)) continue;  // (a decoded texture has one colour per entry)
         const std::uint32_t tw = w[15] & 0xFFu, th = w[15] >> 8;
         const std::uint32_t mu = (w[7] >> 24) & 3u, mv = (w[7] >> 26) & 3u;
         const auto inside = [](std::uint32_t mode, std::uint32_t region, std::uint32_t size) { return mode < 2 || ((region & 0x3FFu) < (1u << size) && (region >> 16) < (1u << size)); };
@@ -4975,7 +5006,7 @@ void profile_submit(WGPUTextureView present_view) {
     g_arena.clear();
     g_shapes.restart();
     g_decoded_used = 0;
-    g_clut_loads = 0;
+    g_clut_loads = g_fine_loads = 0;
 }
 
 void bench_capture() {
@@ -5208,7 +5239,7 @@ void submit(WGPUTextureView present_view = nullptr) {
     g_arena.clear();
     g_shapes.restart();
     g_decoded_used = 0;
-    g_clut_loads = 0;
+    g_clut_loads = g_fine_loads = 0;
 }
 
 bool readback_log_enabled() {
@@ -5776,7 +5807,7 @@ std::uint32_t make_setup(const State &st, std::uint64_t attr, std::uint32_t *w) 
     w[19] = (static_cast<std::uint32_t>(c.clamp >> 24) & 0x3FFu) | ((static_cast<std::uint32_t>(c.clamp >> 34) & 0x3FFu) << 16);
     w[20] = (static_cast<std::uint32_t>(st.texa) & 0xFFu) | ((static_cast<std::uint32_t>(st.texa >> 32) & 0xFFu) << 8);
     w[21] = static_cast<std::uint32_t>(st.fogcol) & 0xFFFFFFu;
-    w[22] = g_clut_slot;
+    w[22] = g_clut_slot | g_fine << 16;
     w[23] = z_max(zpsm);
     w[24] = 0xFFFFFFFFu;
     fmt_words(w[14], w[12], w[13], w + 25);
@@ -6545,7 +6576,7 @@ static bool prepare_scale(unsigned scale, bool boot) {
     const std::string prefix = boot ? (scale == 1 ? "native:" : "boot:") : "live:";
     const std::uint64_t bytes = std::uint64_t(kMemorySize) * scale * scale;
     if (!checked_scale_step("allocation", [&] {
-        set.vram = make_buffer(bytes, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
+        set.vram = make_buffer(scale > 1 ? bytes + std::uint64_t{kFineSlots} * 256 * 4 * scale * scale : bytes, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
         if (fail == prefix + "allocation" ||
             (scale > 4 && os::env("PS2_TEST_REJECT_ULTRA") == "1")) return false;
         set.scratch = make_buffer(FullPicture::on() ? 2 * bytes + bytes / 4 * 7 : 2 * bytes, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
@@ -7713,7 +7744,7 @@ void local_copy(const State &s) {
 
 void load_clut(std::uint64_t tex0, std::uint64_t texclut) {
     flush_image();
-    if (g_clut_loads + 2 >= kClutSlots) {
+    if (g_clut_loads + 2 >= kClutSlots || g_fine_loads + 2 >= kFineSlots) {
         emit_all();
         submit();
     }
@@ -7739,6 +7770,13 @@ void load_clut(std::uint64_t tex0, std::uint64_t texclut) {
     }
     op.range = csm ? region(cbp, cbw, cpsm, static_cast<int>(cou * 16), static_cast<int>(cov), static_cast<int>(cou * 16 + 255), static_cast<int>(cov))
                    : region(cbp, 1, cpsm, 0, 0, 15, 15);
+    g_fine = 0;
+    if (g_scale > 1 && rec[6] && !g_live && !hw::enabled() &&
+        (rendered(op.range) || (!g_batch.prims.empty() && op.range.overlaps(g_batch.fb_range.lo, g_batch.fb_range.hi)))) {
+        g_fine_slot = (g_fine_slot + 1) % kFineSlots;
+        ++g_fine_loads;
+        op.rec[11] = g_fine = g_fine_slot + 1;
+    }
     queue_pre(op);
     if ((g_tex_dump_enabled || g_tex_overrides_enabled || !g_tex_pack.empty()) && !g_swizzle.empty() &&
         g_state_vram_1x.size() >= kMemorySize) {
@@ -8094,6 +8132,7 @@ void write_state(const std::vector<std::uint32_t> &vram, std::uint32_t scale, co
             wgpuQueueWriteBuffer(g_queue, g_vram, start * to * 4, layers.data(), count * to * 4);
         }
     }
+    g_fine = 0;
     if (clut.size() >= kClutEntries) wgpuQueueWriteBuffer(g_queue, g_clut, static_cast<std::uint64_t>(g_clut_slot) * kClutEntries * 4, clut.data(), kClutEntries * 4);
     if (g_live) hw::pal_state(from == to && to == 1 && vram.size() == words ? vram.data() : nullptr, vram.size());
     if (g_live) hw::live_state_loaded();  // memory is the truth: the card's pictures are dropped, nothing is written back

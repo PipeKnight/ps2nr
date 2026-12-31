@@ -177,7 +177,7 @@
      var sum = vec3<f32>(0.0);
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -204,7 +204,7 @@
+@@ -207,7 +207,7 @@
  WGPUBindGroup g_group = nullptr;
  WGPUComputePipeline g_pipelines[kPipelines] = {};
  // ScaleSet installs the plain, mip and strip pipelines together.
@@ -186,7 +186,7 @@
  // The draw program for batches whose tile lists are kept per strip (PS2_GPU_STRIPS, STRIPS in gs.wgsl), plain and with mipmap levels (built with
  // g_raster_mip); nullptr without strips.
  WGPUComputePipeline g_raster_strips = nullptr, g_raster_strips_mip = nullptr;
-@@ -214,11 +214,14 @@
+@@ -217,11 +217,14 @@
      std::uint32_t param;
      bool mip = false;  // kRaster only: the batch carries a mipmap table, so it needs the draw program built with HAS_MIP (g_raster_mip)
      bool strips = false;  // kRaster only: the batch's tile lists are kept per strip (g_raster_strips)
@@ -201,7 +201,7 @@
      if (!c.mip) return c.strips ? g_raster_strips : g_pipelines[kRaster];
      if (c.strips) return g_raster_strips_mip ? g_raster_strips_mip : g_raster_strips;
      return g_raster_mip ? g_raster_mip : g_pipelines[kRaster];
-@@ -1251,6 +1254,13 @@
+@@ -1255,6 +1258,13 @@
  // (and float rounding for triangles). Whole texture when it cannot be said: lines/points, region repeat, mixed/zero Q, non-finite/huge coords,
  // or upscaled triangles (at g_scale > 1, clamped sub-pixel samples on upright rectangle halves can evaluate slightly outside the triangle's
  // three corners, which on a minified large texture can exceed the fixed 2-texel margin).
@@ -215,7 +215,7 @@
  bool read_rect(const std::uint32_t *rec, const std::uint32_t *setup, int &u0, int &v0, int &u1, int &v1) {
      const int tw = tex_axis_extent((setup[7] >> 24) & 3u, setup[15] & 0xFFu, setup[18]);
      const int th = tex_axis_extent((setup[7] >> 26) & 3u, setup[15] >> 8, setup[19]);
-@@ -1258,7 +1268,7 @@
+@@ -1262,7 +1272,7 @@
      u1 = tw - 1;
      v1 = th - 1;
      const std::uint32_t kind = rec[1] & kKindMask;
@@ -224,7 +224,7 @@
      if (kind != 1u || !(setup[0] & 16u)) return false;
      // Wrap mode 3 (region repeat) reads (u & MINU) | MAXU, which need not lie between the corners of the sprite: no rectangle (repeat_range works out its words instead).
      if (region_repeat(setup)) return false;
-@@ -3686,7 +3696,8 @@
+@@ -3717,7 +3727,8 @@
  
  // An older PS2_GS_SHADER can read the other side of a level transition. Keep every level for those experiments.
  void shader_mip_span(const std::uint32_t *mip, const std::uint32_t *rec, std::uint32_t top, std::uint32_t &lo, std::uint32_t &hi) {
@@ -234,7 +234,7 @@
      lo = 0;
      hi = top;
  }
-@@ -4060,7 +4071,10 @@
+@@ -4091,7 +4102,10 @@
      if (g_bench.capturing && hw::enabled()) hw::capture_batch(static_cast<std::uint32_t>(g_bench.subs.size()), static_cast<std::uint32_t>(g_commands.size()), b.prims.data(), prims, b.setups.data(), static_cast<std::uint32_t>(b.setups.size() / kSetupWords));
      const std::uint32_t groups = raster_groups(lists);
      if (alias_serial && b.zwrite) dispatch_linear(kZMerge, alias_w * alias_h, push_params({setup_offset, alias_list, 0, alias_x, alias_y, alias_w, alias_w * alias_h}));  // clears the list
@@ -246,7 +246,7 @@
      g_shape_params.push_back(param);
      if (job) {  // the helper has the records; the slots wait for its numbers
          job->param = param;
-@@ -5083,7 +5097,7 @@
+@@ -5114,7 +5128,7 @@
          pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
      }
      Pipeline current = kPipelines;
@@ -255,7 +255,7 @@
      ++g_submits;
      ++g_total_passes;
      static const unsigned skip = [] {  // PS2_GPU_SKIP=raster,snapshot: leave these kinds of work out (the picture is wrong; only to see what they cost)
-@@ -5107,12 +5121,13 @@
+@@ -5138,12 +5152,13 @@
              pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
              current = kPipelines;
          }
@@ -270,7 +270,7 @@
          }
          const std::uint32_t offset = c.param * kParamStride;
          {
-@@ -5230,6 +5245,7 @@
+@@ -5261,6 +5276,7 @@
          g_card_wait_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from).count());
      }
  };
@@ -278,7 +278,7 @@
  void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
      CountWait count;
      post::drain();
-@@ -5311,17 +5327,18 @@
+@@ -5342,17 +5358,18 @@
          for (std::size_t i = 0; i < g_bench.subs.size(); ++i) {
              WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, nullptr);
              Pipeline current = kPipelines;
@@ -299,7 +299,7 @@
                  }
                  const std::uint32_t offset = c.param * kParamStride;
                  wgpuComputePassEncoderSetBindGroup(pass, 0, bufs[i].group, 1, &offset);
-@@ -5840,6 +5857,7 @@
+@@ -5871,6 +5888,7 @@
  bool texel_rect(const std::uint32_t *setup, const Vertex *v, int count, std::uint32_t prim, bool fst, int rect[4]) {
      const int tw = 1 << (setup[15] & 0xFFu), th = 1 << (setup[15] >> 8);
      float u0, v0, u1, v1;
@@ -307,7 +307,7 @@
      if (!texel_extent(setup, v, count, prim, fst, u0, v0, u1, v1)) return false;
      const auto axis = [](std::uint32_t mode, float lo, float hi, int size, std::uint32_t clamp, int &a, int &b) {
          if (!(lo >= -1e8f && hi <= 1e8f)) return false;
-@@ -6241,6 +6259,7 @@
+@@ -6272,6 +6290,7 @@
      return os::env("PS2_GPU_SOFTWARE_ADAPTER") == "1" || std::getenv("PS2_GPU_FALLBACK") != nullptr;
  #endif
  }
@@ -315,7 +315,7 @@
  // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
  // back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
-@@ -6433,7 +6452,7 @@
+@@ -6464,7 +6483,7 @@
  struct ScaleSet {
      WGPUBuffer vram{}, scratch{}, readback{};
      WGPUBindGroup group{}, blit{};
@@ -324,7 +324,7 @@
  
      ScaleSet() = default;
      ScaleSet(const ScaleSet &) = delete;
-@@ -6442,6 +6461,7 @@
+@@ -6473,6 +6492,7 @@
          if (group) wgpuBindGroupRelease(group);
          if (blit) wgpuBindGroupRelease(blit);
          for (auto p : programs) if (p) wgpuComputePipelineRelease(p);
@@ -332,7 +332,7 @@
          for (auto p : {mip, strips, strips_mip}) if (p) wgpuComputePipelineRelease(p);
          for (auto b : {vram, scratch, readback}) if (b) wgpuBufferRelease(b);
      }
-@@ -6454,6 +6474,7 @@
+@@ -6485,6 +6505,7 @@
          std::swap(g_blit_group, blit);
          std::swap(g_pipelines, programs);
          std::swap(g_raster_mip, mip);
@@ -340,7 +340,7 @@
          std::swap(g_raster_strips, strips);
          std::swap(g_raster_strips_mip, strips_mip);
          g_scale = scale;
-@@ -6490,6 +6511,7 @@
+@@ -6521,6 +6542,7 @@
  static void exchange_programs(ScaleSet &a, ScaleSet &b) {
      std::swap(a.programs, b.programs);
      std::swap(a.mip, b.mip);
@@ -348,7 +348,7 @@
      std::swap(a.strips, b.strips);
      std::swap(a.strips_mip, b.strips_mip);
  }
-@@ -6890,6 +6912,14 @@
+@@ -6921,6 +6943,14 @@
      // a shader loaded with PS2_GS_SHADER may lack the later constants; TILE, EXPLICIT_FMA, SHARP, EDGE_CLAMP and HAS_MIP are listed only when it declares them
      const bool has_tile = shader_text.empty() || shader_text.find("override TILE") != std::string::npos;
      const bool has_fma = shader_text.empty() || shader_text.find("override EXPLICIT_FMA") != std::string::npos;
@@ -363,7 +363,7 @@
      const bool has_mip = shader_text.empty() || shader_text.find("override HAS_MIP") != std::string::npos;
      const bool has_sharp = shader_text.empty() || shader_text.find("override SHARP") != std::string::npos;
      const bool has_edges = shader_text.empty() || shader_text.find("override EDGE_CLAMP") != std::string::npos;
-@@ -6913,13 +6943,13 @@
+@@ -6944,13 +6974,13 @@
      const bool edges = g_scale_edges;
      // `mip`: the draw program that reads mipmap levels (HAS_MIP in gs.wgsl); without it the program is the plain one. `strips`: the draw program for
      // lists per strip (STRIPS in gs.wgsl, PS2_GPU_STRIPS)
@@ -379,7 +379,7 @@
          std::size_t count = 0;
          const auto set = [&](bool declared, const char *key, double value) {
              if (!declared) return;
-@@ -6934,9 +6964,12 @@
+@@ -6965,9 +6995,12 @@
          set(has_sharp, "SHARP", static_cast<double>(sharp));
          set(has_edges, "EDGE_CLAMP", edges ? 1.0 : 0.0);
          set(has_mip, "HAS_MIP", mip ? 1.0 : 0.0);
@@ -392,7 +392,7 @@
          cd.compute.constantCount = count;
          cd.compute.constants = constants;
          return wgpuDeviceCreateComputePipeline(g_device, &cd);
-@@ -6954,6 +6987,25 @@
+@@ -6985,6 +7018,25 @@
          if (strips && !(set.strips = make_pipeline(kRaster, false, true))) return false;
          if (has_mip && !(set.mip = make_pipeline(kRaster, true))) return false;
          if (has_mip && strips && !(set.strips_mip = make_pipeline(kRaster, true, true))) return false;
@@ -418,7 +418,7 @@
          return true;
      }();
      wgpuShaderModuleRelease(module);
-@@ -7446,7 +7498,70 @@
+@@ -7477,7 +7529,70 @@
      rec[0] = setup_index;
      rec[2] = static_cast<std::uint32_t>(minx) | (static_cast<std::uint32_t>(miny) << 16);
      rec[3] = static_cast<std::uint32_t>(maxx) | (static_cast<std::uint32_t>(maxy) << 16);
@@ -501,7 +501,7 @@
  
  // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
  // Microsoft's DXC another, which moved a colour or a texel position by the last bit on a few pixels (docs/speed.md, section DXC).
-@@ -707,7 +710,7 @@
+@@ -721,7 +724,7 @@
      s.flags = data[at];
      s.fbp = data[at + 1u];
      s.fbw = data[at + 2u];
@@ -510,16 +510,16 @@
      s.fbmsk = data[at + 4u];
      s.zbp = data[at + 5u];
      s.zpsm = data[at + 6u];
-@@ -733,7 +736,7 @@
-     s.ta1 = (data[at + 20u] >> 8u) & 0xFFu;
+@@ -748,7 +751,7 @@
      s.fogcol = data[at + 21u];
-     s.clut = data[at + 22u];
+     s.clut = data[at + 22u] & 0xFFFFu;
+     s.fine = data[at + 22u] >> 16u;
 -    s.zmax = data[at + 23u];
 +    s.zmax = select(data[at + 23u], 0xFFFFu, COLOR32);
      s.dec = data[at + 24u];
      s.tf = fmt_at(at + 25u);
      s.ff = fmt_at(at + 30u);
-@@ -1141,10 +1144,11 @@
+@@ -1163,10 +1166,11 @@
      let linear = select(0u, 1u, mmin >= 4u);
      let mxl = (s.mip >> 1u) & 7u;
      let capped = min(u32(lod), 16u * mxl);
@@ -533,7 +533,7 @@
  }
  
  fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
-@@ -1296,7 +1300,45 @@
+@@ -1318,7 +1322,45 @@
      return true;
  }
  
@@ -580,7 +580,7 @@
      let ux = u32(x);
      let uy = u32(y);
      let z = min(at.z, s.zmax);
-@@ -1369,7 +1411,22 @@
+@@ -1391,7 +1433,22 @@
                      lv = nv * f32(1u << l.th);
                  }
              }
@@ -604,7 +604,7 @@
              if (i == 0u) {
                  t = c;
              } else {
-@@ -1620,6 +1677,7 @@
+@@ -1643,6 +1700,7 @@
      let kind = data[p + 1u] & 0xFFu;
      upscaled_source = (data[p + 1u] & 0x100u) != 0u;
      self_tex = (data[p + 1u] & 0x200u) != 0u;
@@ -612,7 +612,7 @@
      var at: Attr;
      sharp_sprite = false;
      switch kind {
-@@ -1726,6 +1784,7 @@
+@@ -1749,6 +1807,7 @@
                  t.y = floor(t.y * 256.0 + 0.5) / 256.0;
              }
              t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
@@ -620,7 +620,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
          }
          case 1u {
-@@ -1766,7 +1825,14 @@
+@@ -1789,7 +1848,14 @@
              let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
              let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
              // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
@@ -636,7 +636,7 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
-@@ -1863,7 +1929,7 @@
+@@ -1886,7 +1952,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
          }
      }
@@ -1033,7 +1033,7 @@
  // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -503,6 +503,9 @@
+@@ -507,6 +507,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -1043,7 +1043,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1305,6 +1308,8 @@
+@@ -1309,6 +1312,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest

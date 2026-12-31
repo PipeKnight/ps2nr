@@ -481,6 +481,10 @@ if(EMSCRIPTEN OR EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
         add_executable(ps2bytereadstest EXCLUDE_FROM_ALL tests/byte_reads.cpp)
         target_include_directories(ps2bytereadstest PRIVATE runtime/src)
         target_link_libraries(ps2bytereadstest PRIVATE ps2runtime)
+        # a picture sent through palettes at 1x to 4x, no game data: ninja ps2palettecopytest
+        add_executable(ps2palettecopytest EXCLUDE_FROM_ALL tests/palette_copy.cpp)
+        target_include_directories(ps2palettecopytest PRIVATE runtime/src)
+        target_link_libraries(ps2palettecopytest PRIVATE ps2runtime)
         # a picture kept in the depth buffer and drawn back while depth is written, in one go against shape by shape, no game data: ninja ps2depthpagestest
         add_executable(ps2depthpagestest EXCLUDE_FROM_ALL tests/depth_pages.cpp)
         target_include_directories(ps2depthpagestest PRIVATE runtime/src)

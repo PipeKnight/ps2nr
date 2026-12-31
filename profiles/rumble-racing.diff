@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -503,6 +503,9 @@
+@@ -507,6 +507,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -10,7 +10,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1105,6 +1108,13 @@
+@@ -1109,6 +1112,13 @@
      endif()
      # the depth round trip (issue #122) sent back through VIF1 and GIF chains while VU1 kicks, in every thread mode:
      # ninja ps2depthtriptest, then PS2_DEPTH_TRIP=1 ps2depthtriptest vif (without "vif" it prints the lines tests/depth_trip.py compares)
@@ -775,7 +775,7 @@
  #include "ps2/hitch.hpp"
  #include "slow_uploads.hpp"
  #include "ps2/os.hpp"
-@@ -606,6 +608,9 @@
+@@ -610,6 +612,9 @@
      bool busy = false;
      Job job;
      std::atomic<std::uint64_t> ns{0}, jobs{0};  // the thread's time in jobs, for PS2_GPU_WGPU_TIME
@@ -785,7 +785,7 @@
  };
  State *g_state = nullptr;  // made at the first hand-over and never freed (a detached thread may still wait on it at exit)
  void drain();
-@@ -642,6 +647,7 @@
+@@ -646,6 +651,7 @@
  struct Batch {
      Shapes &prims = g_shapes;
      std::vector<std::uint32_t> setups;
@@ -793,7 +793,7 @@
      std::vector<std::uint32_t> mips;  // kMipWords per setup, the same index as `setups` (make_mip)
      bool any_mip = false;             // a setup of the batch has mipmap words that are not zero: the table goes to the chip
      std::uint32_t setup_serial = 0;  // the cache serial of the setup that is the last one of `setups`; 0: none (see draw)
-@@ -1052,13 +1058,25 @@
+@@ -1056,13 +1062,25 @@
      }
  }
  
@@ -825,7 +825,7 @@
      Range r;
      r.add(std::min(page(x0, y0), static_cast<std::uint64_t>(bp) * 256), page(x1, y1) + 8192);
      return r;
-@@ -1288,12 +1306,7 @@
+@@ -1292,12 +1310,7 @@
  }
  
  Range pages(std::uint32_t bp, std::uint32_t bw, std::uint32_t psm, int x0, int y0, int x1, int y1) {
@@ -839,7 +839,7 @@
      Range r;
      r.add(page(x0, y0), page(x1, y1) + 8192);
      return r;
-@@ -3423,7 +3436,9 @@
+@@ -3454,7 +3467,9 @@
                       setups, g_tex_dump_enabled, g_tex_overrides_enabled, g_tex_pack.size(), b.route);
      }
      const auto ensure_setup_taps = [&] {
@@ -850,7 +850,7 @@
              g_setup_taps.assign(setups, 0.0);
              for (std::uint32_t q = 0; q < prims; ++q) {
                  const std::uint32_t *rec = b.prims.data() + q * kPrimWords;
-@@ -3549,10 +3564,10 @@
+@@ -3580,10 +3595,10 @@
      const bool big = prims > kDecodePrims, cache = g_dec_on && !hw::enabled();
      if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
      ++g_dec_batch;
@@ -861,8 +861,8 @@
 +    static const int kKey[] = {12, 13, 14, 15, 16, 17, 20, 22};
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
-         if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
-@@ -3900,6 +3915,7 @@
+         if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || (w[22] >> 16) || self_only(i)) continue;  // (a decoded texture has one colour per entry)
+@@ -3931,6 +3946,7 @@
      exact_reset();
      b.prims.clear();
      b.setups.clear();
@@ -870,7 +870,7 @@
      b.mips.clear();
      b.any_mip = false;
      b.has_self_tex = false;
-@@ -4428,7 +4444,7 @@
+@@ -4459,7 +4475,7 @@
  // back without the kernel's memory type tracking, and the copy of a frame's data (5 MB) fell from 1.2 GB/s to 2.3 MB/s: 0.3 pictures a second until
  // the game was restarted. A buffer for reading back lies in cached memory of the computer, so the copies go through a few of those
  // instead. That needs MappablePrimaryBuffers, as such a buffer is otherwise only a copy target. The memory is coherent (the library asks for it),
@@ -879,7 +879,7 @@
  // or within a second have lost too much time (slow_uploads.hpp), so nothing changes where the usual way works or only hiccups. PS2_GPU_HOST_UPLOADS=0 never changes over, 1 starts this way.
  WGPUBuffer make_buffer(std::uint64_t size, WGPUBufferUsage usage);
  namespace host_uploads {
-@@ -4443,7 +4459,7 @@
+@@ -4474,7 +4490,7 @@
  std::atomic<bool> g_ready{false};                        // the device can do it (set when it is opened)
  std::atomic<bool> g_on{false};                 // uploads go this way
  std::atomic<std::uint64_t> g_jobs{0}, g_bytes{0}, g_direct{0};  // for stats(): uploads made here, their bytes, and those that took the old way
@@ -888,7 +888,7 @@
  Pieces *g_pieces = nullptr;                    // of the submit thread. Never freed: it may run until the program ends
  Pieces *g_later_pieces = nullptr;              // of the drawing thread, for later()
  std::atomic<std::uint64_t> g_later{0}, g_later_bytes{0}, g_later_direct{0}, g_later_full{0};  // for stats(): the same for later(), and pieces that filled up within a picture
-@@ -4518,8 +4534,21 @@
+@@ -4549,8 +4565,21 @@
      return cmd;
  }
  
@@ -911,7 +911,7 @@
  // uploads from the N-th on (every K-th of them) to the 2.3 MB/s of the fault, to test the change without it.
  struct Watch {
      SlowUploads &slow;
-@@ -4597,6 +4626,10 @@
+@@ -4628,6 +4657,10 @@
  }  // namespace host_uploads
  
  namespace post {
@@ -922,7 +922,7 @@
  // The calls submit() makes after recording, in the same order (upload_data, the parameter records, finish, submit, the timestamps' map,
  // the poll; then present()'s present and releases).
  void run(Job &j) {
-@@ -4641,6 +4674,9 @@
+@@ -4672,6 +4705,9 @@
      wgpuDevicePoll(g_device, false, nullptr);
  #endif
      if (j.view) {
@@ -932,7 +932,7 @@
          wgpuSurfacePresent(g_surface);
          wgpuTextureViewRelease(j.view);
          wgpuTextureRelease(j.texture);
-@@ -4660,23 +4696,53 @@
+@@ -4691,23 +4727,53 @@
  extern "C" __declspec(dllimport) void *__stdcall GetModuleHandleW(const wchar_t *name);
  extern "C" __declspec(dllimport) void *__stdcall GetCurrentThread();
  extern "C" __declspec(dllimport) void *__stdcall GetProcAddress(void *module, const char *name);
@@ -993,7 +993,7 @@
      }
  }
  
-@@ -4685,13 +4751,24 @@
+@@ -4716,13 +4782,24 @@
      std::unique_lock<std::mutex> lock(g_state->mutex);
      if (!g_state->busy) return;
      wt::Scope s(wt::kDrain);
@@ -1018,7 +1018,7 @@
          std::thread(loop).detach();
          ps2::os::at_exit([] { drain(); });  // the last picture is submitted before the library is torn down
      }
-@@ -4702,6 +4779,9 @@
+@@ -4733,6 +4810,9 @@
  void go() {
      std::lock_guard<std::mutex> lock(g_state->mutex);
      g_state->busy = true;
@@ -1028,7 +1028,7 @@
      g_state->cv.notify_all();
  }
  }  // namespace post
-@@ -5003,6 +5083,9 @@
+@@ -5034,6 +5114,9 @@
          write_blit();
          return;
      }
@@ -1038,7 +1038,7 @@
      post::drain();  // the last hand-over is submitted (and its picture presented) before anything of this one reaches the queue
      host_uploads::send();
      finish_tiles(true);  // the helper's lists go into the arena before it is measured, copied or uploaded
-@@ -5044,8 +5127,15 @@
+@@ -5075,8 +5158,15 @@
      const bool post_blit = post::g_blit_pending && post_writes && present_view;
      if (!post_blit) write_blit();  // first, as present() did before
      if (!post_writes) {
@@ -1056,7 +1056,7 @@
      }
      if (g_query_ready) {
          wt::Scope s(wt::kCopy);
-@@ -5230,6 +5320,7 @@
+@@ -5261,6 +5351,7 @@
          g_card_wait_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from).count());
      }
  };
@@ -1064,7 +1064,7 @@
  void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
      CountWait count;
      post::drain();
-@@ -6241,6 +6332,7 @@
+@@ -6272,6 +6363,7 @@
      return os::env("PS2_GPU_SOFTWARE_ADAPTER") == "1" || std::getenv("PS2_GPU_FALLBACK") != nullptr;
  #endif
  }
@@ -1072,7 +1072,7 @@
  // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
  // back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
-@@ -6745,6 +6837,19 @@
+@@ -6776,6 +6868,19 @@
      // PS2_SHARP_2D: how upscaled 2D art (text, icons, menus) is filtered, see SHARP in gs.wgsl: 0 plain bilinear, 1 sharp (the
      // default), 2 sharpest
      if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 2u);
@@ -1092,7 +1092,7 @@
      g_scale_edges = os::env("PS2_SCALE_EDGES") != "0";
      if (const int tile = std::atoi(os::env("PS2_TILE").c_str()); tile == 4 || tile == 8 || tile == 16) g_tile = tile;
      g_strips = os::env("PS2_GPU_STRIPS") == "1";
-@@ -7365,6 +7470,7 @@
+@@ -7396,6 +7501,7 @@
              setup_index = static_cast<std::uint32_t>(setups);
              new_setup = true;
              b.setups.insert(b.setups.end(), setup, setup + kSetupWords);
@@ -1100,7 +1100,7 @@
              b.mips.insert(b.mips.end(), cache.mip, cache.mip + kMipWords);
              if (cache.mip[0]) {
                  b.any_mip = true;
-@@ -7457,6 +7563,7 @@
+@@ -7488,6 +7594,7 @@
      }
      if (g_exact.pending_valid || g_exact.state == 1) [[unlikely]] exact_follow(rec, setup);  // it does nothing else (most shapes: a call saved)
      if (g_live && b.route == 1) [[unlikely]] hw::live_shape(cache.look, setup, rec, fresh_batch);  // the card's checks start now
@@ -1108,7 +1108,7 @@
      b.minx = std::min(b.minx, minx);
      b.miny = std::min(b.miny, miny);
      b.maxx = std::max(b.maxx, maxx);
-@@ -7471,7 +7578,13 @@
+@@ -7502,7 +7609,13 @@
  // out of the per-triangle loop and writes triangle records directly into g_batch.prims. Falls back to
  // per-triangle draw() whenever mipmaps, the centred 1:1 copies of an upscaled picture, a smooth texture above 1x that may lie on pages
  // the GS drew (kUpscaledSource; asked once per strip, for all its pages), fb/z texture overlap, a shared fb/z page, or live/trace modes are active so output is bit-for-bit identical (tests/draw_strip.cpp).
@@ -1123,7 +1123,7 @@
      if (verts < 3 || !draw_mask) return;
      const auto fallback = [&](int start) {
          for (int i = start; i <= verts - 3; ++i)
-@@ -7582,15 +7695,27 @@
+@@ -7613,15 +7726,27 @@
      std::uint32_t zpage_w, zpage_h, zcells = ~0u;
      page_size(b.zpsm, zpage_w, zpage_h);
      const int zpage_x = std::countr_zero(zpage_w), zpage_y = std::countr_zero(zpage_h);
@@ -1158,7 +1158,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -7944,6 +8069,53 @@
+@@ -7982,6 +8107,53 @@
      }
  }
  
@@ -1212,7 +1212,7 @@
  void download(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes) {
      flush_all();
      if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
-@@ -8199,6 +8371,7 @@
+@@ -8238,6 +8410,7 @@
      if (target.kind != SurfaceTarget::Win32) return false;
      hwnd.hinstance = target.display;
      hwnd.hwnd = target.surface;
@@ -1220,7 +1220,7 @@
      sd.nextInChain = &hwnd.chain;
  #elif defined(__APPLE__)
      if (target.kind != SurfaceTarget::Metal || !target.surface) return false;
-@@ -9119,6 +9292,12 @@
+@@ -9158,6 +9331,12 @@
          release(p.buffer, wgpuBufferRelease);
          p = PendingDownload{};
      }

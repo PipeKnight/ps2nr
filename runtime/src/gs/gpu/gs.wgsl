@@ -115,6 +115,8 @@ const T_OFF4: u32 = 28672u;
 const T_LOD: u32 = T_OFF4 + 128u * 128u;
 
 const CLUT_ENTRIES: u32 = 512u;
+// Behind the graphics memory (4 MB, SCALE x SCALE samples of each word): palettes the GS drew itself, 256 entries with all their samples (kFineSlots, load_clut in gpu.cpp)
+const CLUT_FINE: u32 = 1048576u;
 
 fn prm(i: u32) -> u32 {
     return params.v[i / 4u][i % 4u];
@@ -424,10 +426,14 @@ fn copy_write(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 // The colour palette load `k` of record `r` reads from graphics memory.
 fn clut_read(r: u32, k: u32) -> u32 {
+    return clut_read_sample(r, k, 0u);
+}
+
+fn clut_read_sample(r: u32, k: u32, q: u32) -> u32 {
     let cbp = data[r + 2u];
     let cpsm = data[r + 3u];
     if (data[r + 4u] != 0u) {
-        return read_pixel(cpsm, cbp, data[r + 7u], data[r + 8u] * 16u + k, data[r + 9u]);
+        return read_sample(cpsm, cbp, data[r + 7u], data[r + 8u] * 16u + k, data[r + 9u], q);
     }
     var x = k & 7u;
     var y = k >> 3u;
@@ -436,7 +442,7 @@ fn clut_read(r: u32, k: u32) -> u32 {
         x = j & 15u;
         y = j >> 4u;
     }
-    return read_pixel(cpsm, cbp, 1u, x, y);
+    return read_sample(cpsm, cbp, 1u, x, y, q);
 }
 
 // Which of its own entries a palette load with the slot entries `d` writes into slot entry j: 0 .. d >> 16 - 1, else d >> 16 or more. `d` is
@@ -500,6 +506,13 @@ fn load_clut(@builtin(local_invocation_index) k: u32, @builtin(workgroup_id) wid
             let dst = data[r + 1u] * CLUT_ENTRIES;
             clut[dst + j0] = v0;
             clut[dst + j1] = v1;
+            if (SCALE > 1u && data[r + 11u] != 0u) {
+                let n2 = SCALE * SCALE;
+                let fine = (CLUT_FINE + (data[r + 11u] - 1u) * 256u + k) * n2;
+                for (var q = 0u; q < n2; q = q + 1u) {
+                    atomicStore(&vram[fine + q], clut_read_sample(r, k, q));
+                }
+            }
         }
     }
 }
@@ -674,6 +687,7 @@ struct Setup {
     ta1: u32,
     fogcol: u32,
     clut: u32,
+    fine: u32,  // 0, or 1 + the place of its palette with all samples (CLUT_FINE)
     zmax: u32,
     dec: u32,
     tf: Fmt,
@@ -732,7 +746,8 @@ fn load_setup(at: u32) -> Setup {
     s.ta0 = data[at + 20u] & 0xFFu;
     s.ta1 = (data[at + 20u] >> 8u) & 0xFFu;
     s.fogcol = data[at + 21u];
-    s.clut = data[at + 22u];
+    s.clut = data[at + 22u] & 0xFFFFu;
+    s.fine = data[at + 22u] >> 16u;
     s.zmax = data[at + 23u];
     s.dec = data[at + 24u];
     s.tf = fmt_at(at + 25u);
@@ -805,6 +820,8 @@ var<private> snapshot_run: u32 = 1u;
 // Devil Saga blends the last frame, 0.2 % larger and half a pixel off, over each new one (an afterimage glow); exact 1:1 copies
 // are unchanged.
 var<private> rt_copy: bool = false;
+// The sample of its pixel that shade_at is at, for a palette with all its samples (Setup.fine)
+var<private> shaded_k: u32 = 0u;
 // 1 / snapshot_stride, so that in_snapshot finds the place in a run without an integer division (the chip has none: it costs a long sequence)
 var<private> snapshot_inv: f32 = 1.0;
 
@@ -930,7 +947,12 @@ fn convert(s: Setup, raw: u32) -> u32 {
             return expand16(raw, s);
         }
         case 0x13u, 0x1Bu {
-            let e = clut[s.clut * CLUT_ENTRIES + (raw & 255u)];
+            var e = 0u;
+            if (SCALE > 1u && s.fine != 0u) {
+                e = atomicLoad(&vram[(CLUT_FINE + (s.fine - 1u) * 256u + (raw & 255u)) * SCALE * SCALE + shaded_k]);
+            } else {
+                e = clut[s.clut * CLUT_ENTRIES + (raw & 255u)];
+            }
             if (s.cpsm == PSMCT32 || s.cpsm == PSMCT24) {
                 return e;
             }
@@ -1614,6 +1636,7 @@ fn line_at(start: f32, end: f32, k: i32, length: i32) -> i32 {
 }
 
 fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
+    shaded_k = k;
     rt_copy = false;
     // word 1: the kind of shape in the low byte, bit 8 when the texture is an upscaled picture the GS drew (gpu.cpp, kUpscaledSource),
     // bit 9 when a nearest triangle reads strictly its own framebuffer pixel (gpu.cpp, kSelfTex)

@@ -264,6 +264,7 @@ host  tests/audio_menu.py {bin}/ps2audiomenutest
 card  ps2mipmaptest
 card  ps2fullpicturetest
 card  ps2bytereadstest
+card  ps2palettecopytest
 card  ps2depthpagestest
 card  ps2bilinearcuttest
 card  ps2linetest
