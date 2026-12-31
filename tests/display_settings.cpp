@@ -37,6 +37,13 @@ int main() {
         problem.clear();
         check(read(name, "maybe", v, problem) && !problem.empty() && v.vsync == 1 && v.less_lag && v.show_speed && v.window == Size{800, 600}, "an unknown value changes nothing and is reported");
     }
+    check(v.hz == 0 && read("hz", "60", v, problem = "") && v.hz == 60 && problem.empty() && read("hz", "59", v, problem) && v.hz == 60 && !problem.empty() && read("hz", "50", v, problem) && v.hz == 50, "pictures a second");
+    problem.clear();
+    Shown rate;
+    rate.sixty_next = true;
+    check(rate_line(rate) == "Pictures a second:  < 60 >" && std::string(rate_help(rate)) == "From the next start on.", "another rate waits for the next start");
+    rate.rate_state = State::locked;
+    check(rate_line(rate) == "Pictures a second: 50" && rate_line(rate).size() <= kPageChars && std::string(rate_help(Shown{})).size() <= kPageChars, "a rate from outside");
     Values autos = v;
     check(read("vsync", "auto", autos, problem) && read("windowsize", "auto", autos, problem) && autos.vsync == -1 && autos.window == Size{}, "auto is the same as no line");
     const Size own{960, 720}, screen{1920, 1040};

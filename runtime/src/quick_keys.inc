@@ -330,6 +330,7 @@ void record_start(const fs::path &file, const fs::path &state, CardAt card_at) {
     g_rec.last_frame = g_frames;
     g_rec.buffer = "ps2-inputs 1\ncheck-every " + std::to_string(kCheckEvery) + " slices " + std::to_string(kSlices) + "\n";
     g_rec.buffer += std::string("pal ") + (g_options.pal ? "1" : "0") + "\n";
+    if (has_rates()) g_rec.buffer += std::string("hz ") + (g_options.sixty ? "60" : "50") + "\n";  // a replay needs PS2_HZ with the same number
     if (!g_options.program_path.empty()) g_rec.buffer += "program " + g_options.program_path + "\n";
     if (g_options.disc_program) g_rec.buffer += "disc-program 1\n";
     if (!g_options.game_dir.empty()) g_rec.buffer += "game-dir " + g_options.game_dir + "\n";
@@ -842,7 +843,7 @@ std::string report_info(bool emergency, const fs::path &dir, bool has_state, boo
     };
     t += "Problem report of ps2run (pressed F9 in the game window)\n\n";
     add("written:", stamp() + " (local time)");
-    const double fps_target = g_options.pal ? 50.0 : 60000.0 / 1001.0;
+    const double fps_target = pictures_a_second();
     add("frame:", std::to_string(g_frames) + " (about " + minutes_text(static_cast<double>(g_frames) / fps_target) + " of game time)");
     add("time since start:", minutes_text(std::chrono::duration<double>(Clock::now() - g_started).count()));
     char speed[200];

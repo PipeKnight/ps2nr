@@ -227,6 +227,7 @@ bool g_sharp_locked = false;
 bool g_note_wanted = false;  // a save or load was asked by the menu: the next message about it is shown over the picture
 std::string g_note_text;  // not empty while the note is up
 std::string g_speed_text;  // the pictures a second of the last second (Show speed)
+bool g_sixty_now = false, g_sixty_next = false, g_sixty_locked = false;  // 60 pictures a second in a game made for 50 (PS2_HZ): this run's, and keys.ini's for the next start
 bool g_vsync_locked = false, g_lag_locked = false, g_size_locked = false;  // set from outside: PS2_PRESENT_MODE, PS2_PICTURE_QUEUE, PS2_WINDOW_SIZE
 int g_menu_retries = 0;  // the first picture of a new swap chain can fail: ask again
 bool set_vsync(bool on);
@@ -1275,6 +1276,8 @@ display_settings::Shown display_shown() {
     s.vsync_state = display_settings::vsync_state(g_vsync_locked, s.vsync, vsync_off_offered());
     s.show_speed = g_keys.display.show_speed;
     s.less_lag = ps2::picture_queue() < display_settings::kUsualQueue;
+    s.sixty_now = g_sixty_now, s.sixty_next = g_sixty_next;
+    s.rate_state = g_sixty_locked ? display_settings::State::locked : display_settings::State::live;
     s.lag_state = g_lag_locked ? display_settings::State::locked : display_settings::State::live;
     SDL_GetWindowSize(g_window, &s.window.w, &s.window.h);
     s.window_state = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) ? display_settings::State::unavailable : g_size_locked ? display_settings::State::locked : display_settings::State::live;
@@ -1425,6 +1428,7 @@ void open_menu(const char *why) {
     }
     g_menu.set_wheel_row(wheel::enabled());
     g_menu.set_stick_line(analog_feel::game().known);
+    g_menu.set_rate_line(ps2::has_rates());
     g_menu.set_tex_pack_usable(ps2::tex_pack_loaded());
     g_menu.set_key_rows(keymap::kChangeableCount);
     g_menu.set_input_mode(static_cast<int>(g_keys.input_mode));
@@ -1935,6 +1939,12 @@ void menu_command(quickmenu::Command c, int step) {
         save_display("lesslag", "less_lag", display_settings::word(g_keys.display.less_lag));
         break;
     case Command::window_size: step_window_size(step); break;
+    case Command::sixty:
+        if (!ps2::has_rates() || g_sixty_locked) break;
+        g_sixty_next = !g_sixty_next;
+        g_keys.display.hz = g_sixty_next ? 60 : 50;
+        save_display("hz", "hz", std::to_string(g_keys.display.hz));
+        break;
     case Command::show_speed:
         g_keys.display.show_speed = !g_keys.display.show_speed;
         save_display("showspeed", "show_speed", display_settings::word(g_keys.display.show_speed));
@@ -2467,7 +2477,7 @@ void pace() {
         const double started = audio_seconds();
         const double frequency = static_cast<double>(SDL_GetPerformanceFrequency());
         const double steer = std::clamp((g_pipe->queued_ms() - kSteerMs) / kSteerMs * 0.02, -0.01, 0.01);
-        const auto period = static_cast<std::uint64_t>(frequency / (ps2::g_options.pal ? 50.0 : 60000.0 / 1001.0) * (1.0 + steer));
+        const auto period = static_cast<std::uint64_t>(frequency / (ps2::pictures_a_second()) * (1.0 + steer));
         const std::uint64_t now = SDL_GetPerformanceCounter();
         // more than two frames behind (a load, a hold): start counting again from now rather than rushing to catch up
         if (g_last && now < g_last + 2 * period) {
@@ -2499,7 +2509,7 @@ void pace() {
         return;
     }
     const std::uint64_t frequency = SDL_GetPerformanceFrequency();
-    const std::uint64_t period = ps2::g_options.pal ? frequency / 50 : frequency * 1001 / 60000;  // NTSC fields are 59.94 a second (system.cpp, frame_cycles)
+    const auto period = static_cast<std::uint64_t>(static_cast<double>(frequency) / ps2::pictures_a_second());  // NTSC fields are 59.94 a second (system.cpp, frame_cycles)
     const std::uint64_t now = SDL_GetPerformanceCounter();
     if (next_picture_due(g_last, now, period)) wait_until(g_last);
 }
@@ -2545,7 +2555,7 @@ void watch_slow(double seconds, double frames, double card_wait) {
     slowhint::Sample s;
     s.seconds = seconds;
     s.frames = frames;
-    s.full_rate = ps2::g_options.pal ? 50.0 : 60000.0 / 1001.0;
+    s.full_rate = ps2::pictures_a_second();
     s.card_wait = card_wait;
     s.scale = g_scale_now;
     s.classic = !g_other_renderer;
@@ -2569,7 +2579,7 @@ void show_speed() {
     static std::uint64_t previous = 0;
     if (g_auto_scale.enabled && cur_scale == 2 && !other) {
         const double ms = previous && !g_menu.is_open() ? (now - previous) * 1000.0 / SDL_GetPerformanceFrequency() : 0;
-        const bool lower = g_auto_scale.observe(ms, ps2::g_options.pal);
+        const bool lower = g_auto_scale.observe(ms, ps2::pictures_a_second() == 50.0);
         if (g_auto_scale.needs_audio_reserve() && g_pipe) g_pipe->cover_scale_change(audio_seconds());
         if (lower) {
             g_auto_lowered = true;
@@ -2612,7 +2622,7 @@ void show_speed() {
     ++frames;
     const double seconds = static_cast<double>(now - start) / static_cast<double>(SDL_GetPerformanceFrequency());
     if (seconds < 1.0) return;
-    const int target_hz = ps2::g_options.pal ? 50 : 60;
+    const int target_hz = ps2::pictures_a_second() == 50.0 ? 50 : 60;
     if (!mixed) {
         const auto size = ps2::render_extent::read();
         if (!size.empty() && size.front() == '0' + cur_scale) {
@@ -3074,6 +3084,10 @@ bool open_window(bool fullscreen) {
     g_scale_next = g_scale_now;
     ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
     // the 2D art filter the same way: PS2_SHARP_2D, else the 'sharp_2d' line of keys.ini, else sharp (gpu.cpp reads it at its start)
+    // PS2_HZ (50, 60), else the line hz of keys.ini, else 50; only for a game whose clocks can follow (--rates)
+    g_sixty_locked = !ps2::os::env("PS2_HZ").empty();
+    g_sixty_now = g_sixty_next = ps2::has_rates() && (g_sixty_locked ? ps2::os::env("PS2_HZ") == "60" : g_keys.display.hz == 60);
+    ps2::choose_rate(g_sixty_now);
     g_sharp_locked = !ps2::os::env("PS2_SHARP_2D").empty();
     if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
     g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
