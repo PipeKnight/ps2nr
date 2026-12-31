@@ -56,7 +56,7 @@
  
  std::string squash(const std::string &text) {
      std::string out;
-@@ -399,7 +400,8 @@
+@@ -400,7 +401,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
  
@@ -66,7 +66,7 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -407,8 +409,8 @@
+@@ -408,8 +410,8 @@
      set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
      set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
      set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
@@ -77,7 +77,7 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
-@@ -446,6 +448,29 @@
+@@ -447,6 +449,29 @@
      return c;
  }
  
@@ -107,7 +107,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -784,6 +809,7 @@
+@@ -792,6 +817,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -115,7 +115,7 @@
      return t;
  }
  
-@@ -820,9 +846,9 @@
+@@ -828,9 +854,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -128,7 +128,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -862,8 +888,15 @@
+@@ -870,8 +896,15 @@
      }
      // what moves to the other button: the keys this line had (without the one it takes)
      std::vector<int> moved;
@@ -146,7 +146,7 @@
      config.inputs[action] = {input};
      changed.push_back(action);
      std::string swapped;
-@@ -885,6 +918,26 @@
+@@ -893,6 +926,26 @@
      return true;
  }
  
@@ -980,7 +980,7 @@
      return g_failed ? 1 : 0;
 --- a/host/quickmenu.cpp
 +++ b/host/quickmenu.cpp
-@@ -415,7 +415,8 @@
+@@ -433,7 +433,8 @@
          const int h = header_rows(), t = table_rows();
          if (selected_ >= h && selected_ < h + t) return Command::key_edit;
          const int f_idx = selected_ - (h + t);
@@ -990,7 +990,7 @@
              defaults_popup_ = true;
              defaults_popup_choice_ = 1;  // default to Cancel for safety
              return Command::none;
-@@ -639,8 +640,9 @@
+@@ -669,8 +670,9 @@
  
      y += page.space.gap * s;
      footer_y_ = out.y + y;
@@ -1004,7 +1004,7 @@
      c.fill(pad * s, y, inner_w, std::max(1, s / 2), kFrame);
 --- a/host/quickmenu.hpp
 +++ b/host/quickmenu.hpp
-@@ -16,6 +16,7 @@
+@@ -18,6 +18,7 @@
      none, resume, save, load, look, renderer, scale, tex_pack, sharp_2d, deinterlace, bilinear, overscan, widescreen, fullscreen, keys, quit,
      change_keys,        // the main menu's entry that opens the controls/keys page
      input_mode,         // controls page: cycle InputMode (Keyboard + Mouse | Controller)
@@ -1012,7 +1012,7 @@
      controller_device,  // controls page: cycle active Port 1 controller
      key_edit,           // controls page: the highlighted cell waits for input (capturing() is true)
      key_defaults,       // controls page: confirmed restore defaults from modal popup
-@@ -144,7 +145,7 @@
+@@ -158,7 +159,7 @@
      int defaults_popup_choice_ = 1;  // 0 = Yes, 1 = Cancel
      int header_rows() const { return input_mode_ == 1 ? 2 : 1; }
      int table_rows() const { return key_rows_; }
@@ -1037,7 +1037,7 @@
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
  #include "ps2/hitch.hpp"
-@@ -105,6 +108,15 @@
+@@ -106,6 +109,15 @@
  #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
  #endif
  
@@ -1053,7 +1053,7 @@
  namespace {
  
  enum Button : std::uint16_t {
-@@ -209,6 +221,7 @@
+@@ -210,6 +222,7 @@
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
  bool g_block_input[4] = {};
@@ -1061,7 +1061,7 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
-@@ -423,6 +436,7 @@
+@@ -428,6 +441,7 @@
          }
          if (other_port > 0) {
              std::swap(g_pads[0], g_pads[other_port]);
@@ -1069,7 +1069,7 @@
              std::fprintf(stderr, "[pad] %s switched to port 1 (swapped with port %d)\n", dev.name.c_str(), other_port + 1);
          } else {
              if (g_pads[0]) {
-@@ -436,6 +450,7 @@
+@@ -441,6 +455,7 @@
                  std::fprintf(stderr, "[pad] cannot open controller %d: %s\n", dev.device_index, SDL_GetError());
          }
      }
@@ -1077,7 +1077,7 @@
      g_keys.controller_port1_guid = dev.guid;
      g_keys.controller_port1_name = dev.name;
      if (persist) {
-@@ -485,24 +500,33 @@
+@@ -490,24 +505,33 @@
      bind_port1_controller(next, true);
  }
  
@@ -1123,7 +1123,7 @@
  }
  
  void close_pad(SDL_JoystickID id) {
-@@ -512,14 +536,96 @@
+@@ -517,14 +541,96 @@
          std::fprintf(stderr, "[pad] %s unplugged from port %d\n", or_unknown(SDL_GameControllerName(pad)), port + 1);
          SDL_GameControllerClose(pad);
          pad = nullptr;
@@ -1220,7 +1220,7 @@
  //   <frame> unplug <n>                        pulls it out again
  //   <frame> button <n> <name> <frames>        holds a button: a b x y back guide start leftstick rightstick leftshoulder
  //                                             rightshoulder dpup dpdown dpleft dpright
-@@ -557,7 +663,7 @@
+@@ -562,7 +668,7 @@
          std::fprintf(stderr, "[pad] frame %llu virtual controller %d rumbles: low %u high %u\n", static_cast<unsigned long long>(ps2::frames_run()), n, low, high);
      v.low = low;
      v.high = high;
@@ -1229,7 +1229,7 @@
  }
  
  Sint16 raw_axis(int control, int value) {
-@@ -588,7 +694,10 @@
+@@ -593,7 +699,10 @@
          step.pad = pad;
          const std::string w = what;
          bool ok = fields >= 3 && pad >= 0 && pad < 4;
@@ -1241,7 +1241,7 @@
          else if (ok && w == "button" && std::sscanf(line, "%*u %*s %*d %*s %llu", &frames) == 1) {
              step.kind = Step::kButton;
              step.control = SDL_GameControllerGetButtonFromString(name);
-@@ -611,7 +720,7 @@
+@@ -616,7 +725,7 @@
      std::fprintf(stderr, "[pad] playing %zu steps from %s on virtual controllers\n", g_script.size(), path.c_str());
  }
  
@@ -1250,7 +1250,7 @@
      VirtualPad &v = g_virtual[n];
      if (on == (v.joystick != nullptr)) return;
      if (!on) {
-@@ -636,6 +745,14 @@
+@@ -641,6 +750,14 @@
      desc.name = kNames[n];
      desc.userdata = reinterpret_cast<void *>(static_cast<std::intptr_t>(n));
      desc.Rumble = virtual_rumble;
@@ -1265,7 +1265,7 @@
      const int device = SDL_JoystickAttachVirtualEx(&desc);
      v.joystick = device >= 0 ? SDL_JoystickOpen(device) : nullptr;
      if (!v.joystick) {
-@@ -671,7 +788,7 @@
+@@ -676,7 +793,7 @@
      for (; g_next_step < g_script.size() && g_script[g_next_step].frame <= now; ++g_next_step) {
          const Step &s = g_script[g_next_step];
          if (s.kind == Step::kPlug || s.kind == Step::kUnplug) {
@@ -1274,7 +1274,7 @@
              continue;
          }
          SDL_Joystick *j = g_virtual[s.pad].joystick;
-@@ -723,6 +840,13 @@
+@@ -728,6 +845,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -1288,7 +1288,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -919,7 +1043,11 @@
+@@ -927,7 +1051,11 @@
  void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
      if (ra::editing()) return;
      static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
@@ -1300,7 +1300,7 @@
      // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
      const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
      const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
-@@ -1011,18 +1139,22 @@
+@@ -1019,18 +1147,22 @@
      static std::uint16_t shifted[4] = {};
      static Uint32 select_since[4] = {}, select_tap_until[4] = {};
      static bool select_combo[4] = {};
@@ -1328,7 +1328,7 @@
      if (!use_pad) {
          shifted[port] = 0;
          select_since[port] = select_tap_until[port] = 0;
-@@ -1087,10 +1219,12 @@
+@@ -1095,10 +1227,12 @@
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
@@ -1343,7 +1343,7 @@
          pressed = 0;
          lx = ly = rx = ry = 0x80;
          l2 = r2 = 0xFF;
-@@ -1698,6 +1832,13 @@
+@@ -1790,6 +1924,13 @@
          std::fprintf(stderr, "[menu] input mode: %s\n", keymap::input_mode_name(g_keys.input_mode));
          break;
      }
@@ -1357,7 +1357,7 @@
      case Command::controller_device:
          cycle_controller_port1(step);
          g_key_note = g_controllers.empty() ? "No controllers detected." : ("Controller: " + g_keys.controller_port1_name);
-@@ -1944,6 +2085,12 @@
+@@ -2062,6 +2203,12 @@
  }
  
  void show_notice() {
@@ -1370,7 +1370,7 @@
      ps2::QuickNotice n;
      if (ps2::quick_notice(n)) {
          if (n.kind == 5) {  // the choice stays for the next start
-@@ -1980,6 +2127,40 @@
+@@ -2098,6 +2245,40 @@
          g_note_until = SDL_GetTicks() + 10000;
          menu_paint(false);
      }
@@ -1411,7 +1411,7 @@
  }
  
  // PS2_HITCH_LOG=<ms>: SDL_PollEvent also pumps the system's messages and looks for controllers; say when it, or the handling of
-@@ -2040,6 +2221,8 @@
+@@ -2158,6 +2339,8 @@
              sound_device_event(e.adevice);
              continue;
          }
@@ -1420,7 +1420,7 @@
          if (wheel::event(e, g_window)) continue;
          if (menu_event(e)) continue;
          if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
-@@ -2061,6 +2244,8 @@
+@@ -2179,6 +2362,8 @@
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
              menu_paint();  // the panel for the new size
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
@@ -1429,7 +1429,7 @@
              if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                  g_focus_gained_ticks = SDL_GetTicks();
                  reload_keys_if_changed();
-@@ -2085,9 +2270,7 @@
+@@ -2203,9 +2388,7 @@
              match_port1_controller();
              if (g_menu.is_open() && g_menu.on_keys_page()) menu_paint();
          }
@@ -1440,7 +1440,7 @@
      }
      if (g_menu.is_open() && g_menu.capturing()) {
          bool timed_out = false;
-@@ -2115,6 +2298,12 @@
+@@ -2233,6 +2416,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -1453,7 +1453,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2414,8 +2603,24 @@
+@@ -2532,8 +2721,24 @@
                           target_hz, size.c_str(), tenths / 10, tenths % 10);
          }
      }
@@ -1479,7 +1479,7 @@
      char title[192];
      const double queued = queued_ms();
      char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
-@@ -2962,6 +3167,8 @@
+@@ -3099,6 +3304,8 @@
      for (int i = 0; i < SDL_NumJoysticks(); ++i)
          if (SDL_IsGameController(i)) open_pad(i);
      match_port1_controller();
@@ -4052,7 +4052,7 @@
 +}
 --- a/runtime/src/iop/spu2.cpp
 +++ b/runtime/src/iop/spu2.cpp
-@@ -1539,6 +1539,13 @@
+@@ -1560,6 +1560,13 @@
      s.pod(g_spdif_media);
      s.pod(g_next_tick);
      s.pod(g_tick_pending);
@@ -4338,7 +4338,7 @@
 +}
 --- a/host/keymap.hpp
 +++ b/host/keymap.hpp
-@@ -144,6 +144,10 @@
+@@ -146,6 +146,10 @@
  // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
  void restore_default_inputs(Config &config, std::vector<int> &changed);
  Config defaults();

@@ -5,6 +5,7 @@
 #include "kernel.hpp"
 #include "spu2_gauss.hpp"
 #include "../load_stats.hpp"
+#include "ps2/mix_headroom.hpp"
 #include "ps2/os.hpp"
 #include "ps2/snapshot.hpp"
 
@@ -886,6 +887,14 @@ void tick() {
     Side core0[2] = {};  // what core 0 hands to core 1, after core 0's master volume
     std::int16_t rings[2][8][kBatch] = {};
     std::int32_t peak_pre[2] = {}, peak_out = 0;  // for the problem report: the loudest sample before and after the master volume
+    static ps2::mix::Gain envelope;
+    int gains[kBatch];
+    envelope.begin(ps2::mix::headroom_db.load(std::memory_order_relaxed));
+    for (int &gain : gains) gain = envelope.advance();
+    // What the console's 16-bit cuts took away, kept beside its own numbers for the player's headroom: the loudest moments are cut in the voices' sum
+    // already, and in core 0 before core 1 gets it.
+    const bool quieter = std::any_of(gains, gains + kBatch, [](int gain) { return gain != ps2::mix::unity; });
+    Side beyond[2], core0_beyond[2] = {};
     static const bool count_enabled = std::getenv("PS2_SPU2_COUNT") != nullptr;
     const bool output = !snapshot::speculating();
     const bool count = count_enabled && output;
@@ -933,6 +942,7 @@ void tick() {
                 rings[c][6 + side][n] = static_cast<std::int16_t>(w);
                 mix[side][n] = (d & route.voices_dry[side]) + (in[side][n] & route.input_dry[side]) + (e & route.core0_dry[side]);
                 wet[side][n] = w + (in[side][n] & route.input_wet[side]) + (e & route.core0_wet[side]);
+                if (quieter) beyond[side][n] = ((dry[side][n] - d) & route.voices_dry[side]) + (c ? ps2::mix::master_sample(core0_beyond[side][n], from_core0) & route.core0_dry[side] : 0);
             }
         }
         if (route.reverb) {
@@ -950,6 +960,13 @@ void tick() {
             for (unsigned n = 0; n < kBatch; ++n) {
                 loudest = std::max(loudest, std::abs(mix[side][n]));
                 made[n] = clamp16(mix[side][n]) * volume[n] >> 15;
+                if (quieter) {
+                    // The player's headroom (mix_headroom.hpp) turns the whole sum down before it is cut to 16 bits, so that loud moments keep their
+                    // shape. Only what is heard changes: the chip's memory, what the game reads and 0 dB stay exactly as on the console.
+                    const std::int32_t whole = ps2::mix::master_sample(mix[side][n] + beyond[side][n], volume[n]);
+                    if (!c) core0_beyond[side][n] = (whole - made[n]) & heard;
+                    else if (gains[n] != ps2::mix::unity) made[n] = ps2::mix::attenuate(whole, gains[n]);
+                }
                 loudest_out = std::max(loudest_out, std::abs(made[n]));
             }
             peak_pre[c] = std::max(peak_pre[c], loudest);

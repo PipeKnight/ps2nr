@@ -75,6 +75,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | New vector programs are compiled while the game runs and kept | Working: with the compiler that setup installs | `ps2vulivetest` |
 | All vector programs prepared before the first start, for every edition | Unavailable: each port has its own way |  |
 | Volume, mute, mute in the background, device, slow-motion sound | Working | `tests/audio_menu.py` |
+| Mix headroom in F1: loud moments keep their shape | Working | `ps2spu2mixsaturatetest` |
 | Starts on a computer without a sound driver | Working | `ps2startsdltest` |
 | Sound goes on with another device when one is unplugged | Working | no test: not written yet |
 | Memory cards with staged writes and backups | Working | `tests/card_writer.py` |

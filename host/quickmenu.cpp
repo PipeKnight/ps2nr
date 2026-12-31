@@ -117,9 +117,9 @@ constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "",
 constexpr int kTableRows = 10, kTableRowsMin = 6;  // lines of the binding table shown at once (fewer in a low window); the table scrolls
 constexpr int kMainPageChars = 48, kKeysPageChars = 64;
 constexpr int kRoomForRows = 19;  // the main page's letters are chosen as if it had this many rows, so they stay the same with 14 or 19
-constexpr Command kSoundRows[] = {Command::volume, Command::mute, Command::mute_background, Command::sound_device, Command::sound_slow};
+constexpr Command kSoundRows[] = {Command::volume, Command::mute, Command::mute_background, Command::sound_device, Command::sound_slow, Command::headroom};
 constexpr int kSoundPageChars = 58;
-constexpr int kSoundRowCount = 5;  // and "Back" below them
+constexpr int kSoundRowCount = 6;  // and "Back" below them
 
 constexpr std::uint32_t rgba(int r, int g, int b, int a) {
     return static_cast<std::uint32_t>(r) | static_cast<std::uint32_t>(g) << 8 | static_cast<std::uint32_t>(b) << 16 | static_cast<std::uint32_t>(a) << 24;
@@ -732,13 +732,14 @@ int Menu::volume_at(int x, int y, bool dragging) const {
 
 void Menu::draw_sound(int window_width, int window_height, const Values &values, Picture &out) {
     static const std::string kTitleText = "Sound - the game waits", kHint = "Left / right: change     Esc / Circle: back";
-    static const char *const kLabels[kSoundRowCount] = {"Volume", "Mute", "Mute in the background", "Output device", "When the game is slow"};
+    static const char *const kLabels[kSoundRowCount] = {"Volume", "Mute", "Mute in the background", "Output device", "When the game is slow", "Mix headroom"};
     // what the highlighted row does, at most kSoundPageChars letters
     static const char *const kHelp[kSoundRowCount + 1] = {"A short tone lets you hear the new volume.",
                                                           "No sound at all. The game itself runs on as before.",
                                                           "Silent while another window is in front.",
                                                           "Where the sound comes out. It changes at once.",
-                                                          "Stretched: slower, no gaps. As it comes: with gaps.", ""};
+                                                          "Stretched: slower, no gaps. As it comes: with gaps.",
+                                                          "Quieter, so that loud moments do not distort.", ""};
     const int pad = 8, bar_pad = 5, value_col = 28, value_chars = kSoundPageChars - value_col;
     const int units_w = 2 * pad + 2 * bar_pad + kSoundPageChars * 6;
     // 238: about the keys page's height, so that both pages come out in the same size of letters
@@ -760,7 +761,8 @@ void Menu::draw_sound(int window_width, int window_height, const Values &values,
     const std::string shown[kSoundRowCount] = {
         "", choice(values.mute ? "on" : "off"), choice(values.mute_background ? "on" : "off"),
         values.device_locked ? "set outside the menu" : choice(values.sound_device),
-        values.slow_locked ? std::string(values.sound_as_it_comes ? "as it comes" : "stretched") + " (set outside)" : choice(values.sound_as_it_comes ? "as it comes" : "stretched")};
+        values.slow_locked ? std::string(values.sound_as_it_comes ? "as it comes" : "stretched") + " (set outside)" : choice(values.sound_as_it_comes ? "as it comes" : "stretched"),
+        choice(values.headroom_db ? std::to_string(values.headroom_db) + " dB" : "0 dB (original)")};
     const int text_x = (pad + bar_pad) * s, inner_w = out.width - 2 * pad * s, value_x = text_x + value_col * 6 * s;
     int y = page.space.edge * s;
     c.text(text_x, y, s, kTitleText, kTitle);

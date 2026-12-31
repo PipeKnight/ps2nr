@@ -381,6 +381,10 @@ The `pad_buttons` line in `keys.ini` comes from the gamepad button patch of the 
 games (MIT, PipeKnight), for example
 [Tourist Trophy](https://github.com/PipeKnight/tourist-trophy/tree/main/patches).
 The engine reads it as today's `pad_` lines.
+The mix headroom on the F1 Sound page (`mix_headroom_db = 0`, `3`, `6`, `9` or `12` in `keys.ini`)
+comes from the released games' sound headroom patch as well (MIT, PipeKnight) and from the
+Auto Modellista profile. It turns the whole mix down before it is cut to 16 bits, so loud
+moments keep their shape. The console's own numbers and 0 dB stay as they are.
 Launchers that set `PS2_EE_LIVE_DRAIN=1` for first-run preparation can set
 `PS2_EE_LIVE_DRAIN_SECONDS` from 1 to 3600 (default 60) to finish compiling
 unpacked code before the preparation process exits.

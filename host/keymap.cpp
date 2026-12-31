@@ -187,6 +187,7 @@ const char *bilinear_word(int mode) {
 std::string with_bilinear(const std::string &file_text, int mode) { return with_line(file_text, "bilinear", std::string("bilinear = ") + bilinear_word(mode)); }
 
 std::string with_volume(const std::string &file_text, int percent) { return with_line(file_text, "volume", "volume = " + std::to_string(percent)); }
+std::string with_headroom(const std::string &file_text, int db) { return with_line(file_text, "mixheadroomdb", "mix_headroom_db = " + std::to_string(db)); }
 std::string with_mute(const std::string &file_text, bool on) { return with_line(file_text, "mute", std::string("mute = ") + (on ? "on" : "off")); }
 std::string with_mute_background(const std::string &file_text, bool on) {
     return with_line(file_text, "muteinbackground", std::string("mute_in_background = ") + (on ? "on" : "off"));
@@ -581,6 +582,11 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             else config.volume = static_cast<int>(v);
             continue;
         }
+        if (name == "mixheadroomdb") {
+            if (value == "0" || value == "3" || value == "6" || value == "9" || value == "12") config.headroom_db = std::atoi(value.c_str());
+            else bad("mix_headroom_db is 0, 3, 6, 9 or 12, ignored");
+            continue;
+        }
         if (name == "mute" || name == "muteinbackground") {
             const std::string v = squash(value);
             bool &on = name == "mute" ? config.mute : config.mute_background;
@@ -773,6 +779,8 @@ std::string default_file_text() {
         "# name as the menu wrote it. sound_when_slow: stretched (no gaps when the game runs slow) or as_it_comes (with gaps);\n"
         "# PS2_AUDIO_STRETCH, when it is set, wins over that line.\n"
         "# volume = 100\n"
+        "# mix_headroom_db (0, 3, 6, 9 or 12) turns the mix down before loud moments are cut off; 0 is the game's own sound.\n"
+        "# mix_headroom_db = 0\n"
         "# mute = off\n"
         "# mute_in_background = off\n"
         "# sound_device = default\n"

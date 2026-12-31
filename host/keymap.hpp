@@ -69,6 +69,7 @@ struct Config {
     display_settings::Values display;  // VSync, speed display, window size
     // the quick menu's Sound page (host/sound_out.hpp)
     int volume = 100;               // percent; 100 is the game's own loudness
+    int headroom_db = 0;            // 0, 3, 6, 9 or 12: how far the mix is turned down before it is cut to 16 bits (ps2/mix_headroom.hpp)
     bool mute = false;
     bool mute_background = false;   // silent while the window is not in front
     std::string sound_device;       // the output device's name, "" for the system's default
@@ -103,6 +104,7 @@ std::string with_bilinear(const std::string &file_text, int mode);
 
 // the same for the lines of the quick menu's Sound page
 std::string with_volume(const std::string &file_text, int percent);
+std::string with_headroom(const std::string &file_text, int db);
 std::string with_mute(const std::string &file_text, bool on);
 std::string with_mute_background(const std::string &file_text, bool on);
 std::string with_sound_device(const std::string &file_text, const std::string &name);  // "" is written as "default"

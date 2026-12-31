@@ -94,6 +94,7 @@
 #include "wheel.hpp"
 #include "wheel_force.hpp"
 #include "ps2/video.hpp"
+#include "ps2/mix_headroom.hpp"
 #include "sound_out.hpp"
 #include "stretch.hpp"
 #include "../runtime/src/gs/backend.hpp"
@@ -738,6 +739,7 @@ void load_keys() {
     }
     for (const std::string &p : problems) std::fprintf(stderr, "[keys] %s, %s\n", g_keys_path.c_str(), p.c_str());
     g_keys = config;
+    ps2::mix::headroom_db.store(g_keys.headroom_db, std::memory_order_relaxed);
     ps2::set_deinterlace_mode(config.deinterlace);
     if (!g_look_forced && config.look >= 0) g_look = config.look;
     g_keys.look = g_look;
@@ -1329,6 +1331,7 @@ void menu_paint(bool show_again = true) {
             v.key_note = g_key_note;
         }
         v.volume = g_keys.volume;
+        v.headroom_db = g_keys.headroom_db;
         v.mute = g_keys.mute;
         v.mute_background = g_keys.mute_background;
         v.sound_device = g_sound_open.empty() ? "System default" : ps2sound::shown_device(g_sound_open, ps2sound::find_device(g_sound_devices, g_sound_open) + 1);
@@ -1848,6 +1851,13 @@ void menu_command(quickmenu::Command c, int step) {
         std::fprintf(stderr, "[menu] output device: %s\n", g_keys.sound_device.empty() ? "the system's default" : g_keys.sound_device.c_str());
         switch_sound_device();
         if (g_beep_on) g_beep_request = kBeepVolumeKind;
+        break;
+    case Command::headroom:
+        g_keys.headroom_db = (g_keys.headroom_db + step * 3 + 15) % 15;
+        ps2::mix::headroom_db.store(g_keys.headroom_db, std::memory_order_relaxed);
+        rewrite_keys_file([](const std::string &t) { return keymap::with_headroom(t, g_keys.headroom_db); }, "mix headroom");
+        set_notice(g_keys.headroom_db ? "Quieter mix to protect loud moments" : "Original mix volume");
+        std::fprintf(stderr, "[menu] mix headroom %d dB\n", g_keys.headroom_db);
         break;
     case Command::sound_slow:
         if (g_slow_locked || !g_pipe) {
