@@ -49,7 +49,7 @@ A program started with `PS2_PAD_PROFILE=wheel` has the entry **Steering wheel** 
 - `Space` leaves a line as it is, `Delete` empties it, `Esc` stops.
 - The page says when something is used twice, refuses the steering as a pedal, and tells when the wheel is not plugged in.
 
-The choices are in `wheel.ini` beside `keys.ini`. A `wheel.ini` of the released versions is read and written anew with the first change.
+The choices are in `wheel.ini` beside `keys.ini`. A `wheel.ini` of the released versions is read. The file is written in two parts: first what a released version understands (steering, both pedals, L1, R1, Circle, Cross and Start), then everything. So the wheel also works after going back to a released version. If that version saves its own setup, only those nine lines are left.
 
 Without more information the lines have the names of the console's buttons. A game names them in one table, `PS2_WHEEL_ACTIONS`:
 
@@ -112,6 +112,8 @@ pad_buttons = Circle, Cross, Square, Triangle, L1, R1, L3, R3
 
 It says what A, B, X, Y, the left and right shoulder button and the left and right stick button do, in this order. Each of the eight names has to stand there once, else the line is ignored with a message. The engine reads it as the `pad_` lines above, so a player who moves to a newer version keeps the buttons. A `pad_` line of its own wins wherever it stands, and F1 writes those. (R: Racing Evolution's own menu still writes `pad_buttons`; there the later line counts.)
 
+F1 keeps this line up to date beside the `pad_` lines, because the released versions read nothing else (Auto Modellista has always read `pad_` lines). It is written when the file has one already or when the buttons are not the usual ones. A choice that the line cannot say, such as Cross on a trigger, leaves it as it was; a released version then has the buttons of the last order that it could say.
+
 ---
 
 ## Testing
@@ -120,5 +122,5 @@ Test targets in `CMakeLists.txt`:
 
 - `ps2keymaptest` (`tests/keymap_input_mode.cpp`) — `keys.ini` `input_mode`, `controller_port1_*`, and `pad_*` binding tests (requires `PS2_GENERATED` and SDL2).
 - `ps2quickmenuinputtest` (`tests/quickmenu_input_test.cpp`) — Quick Menu controls page, 3-second countdown capture, Restore Defaults popup, and K+M vs controller isolation tests (requires `PS2_GENERATED` and SDL2).
-- `PS2_PAD_PROFILE=wheel ps2padtest` — the steering wheel page with a virtual wheel and pedals: every line asked for, refusals, a new start, driving and menus, a `wheel.ini` of the released versions, unplugging.
+- `PS2_PAD_PROFILE=wheel ps2padtest` — the steering wheel page with a virtual wheel and pedals: every line asked for, refusals, a new start, driving and menus, a `wheel.ini` of the released versions, the new file read by the released reader (`tests/released_wheel.hpp`), unplugging.
 - `ps2padtest` (`host/pad_test.cpp`) — virtual controllers through the window's code: remapping, both modes, two controllers of the same model unplugged and plugged in again.

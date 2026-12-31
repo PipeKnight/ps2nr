@@ -31,7 +31,7 @@
          # the keys.ini widescreen line, no game and no window needed: ninja -C build/native-<game> ps2keymapwidescreentest
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
-@@ -408,8 +408,8 @@
+@@ -432,8 +432,8 @@
      set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
      set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
      set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
@@ -44,15 +44,15 @@
      set(L2, {SDL_SCANCODE_Q});
 --- a/host/pad_test.cpp
 +++ b/host/pad_test.cpp
-@@ -20,6 +20,7 @@
- #include <SDL.h>
+@@ -21,6 +21,7 @@
  #include "ps2/os.hpp"
  #include "wheel.hpp"
+ #include "../tests/released_wheel.hpp"
 +#include "start_hint.hpp"
  
  #include <algorithm>
  #include <cmath>
-@@ -104,7 +105,7 @@
+@@ -105,7 +106,7 @@
      v.low = low;
      v.high = high;
      ++v.rumbles;
@@ -61,7 +61,7 @@
  }
  
  void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
-@@ -448,6 +449,22 @@
+@@ -475,6 +476,22 @@
      return g_failed ? 1 : 0;
  }
  
@@ -84,7 +84,7 @@
  int main() {
      std::setvbuf(stdout, nullptr, _IONBF, 0);
      SDL_SetMainReady();
-@@ -471,6 +488,34 @@
+@@ -498,6 +515,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
  
@@ -119,7 +119,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -685,7 +730,7 @@
+@@ -712,7 +757,7 @@
              return bits;
          };
          const auto key = [](SDL_Scancode k, bool down) {  // SDL has no virtual keyboard: its table of held keys is written
@@ -128,7 +128,7 @@
              pump();
          };
          const auto keys_page = [&](int down) {  // Guide, up over Quit to Change keys, and `down` lines into the page
-@@ -876,6 +921,7 @@
+@@ -903,6 +948,7 @@
  
      unplug(0);
      pump();

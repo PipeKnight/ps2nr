@@ -572,7 +572,7 @@
  std::string with_mute(const std::string &file_text, bool on) { return with_line(file_text, "mute", std::string("mute = ") + (on ? "on" : "off")); }
  std::string with_mute_background(const std::string &file_text, bool on) {
      return with_line(file_text, "muteinbackground", std::string("mute_in_background = ") + (on ? "on" : "off"));
-@@ -404,18 +407,18 @@
+@@ -428,18 +431,18 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
@@ -597,7 +597,7 @@
      set(Start, {SDL_SCANCODE_ESCAPE});
      set(Select, {SDL_SCANCODE_TAB, SDL_SCANCODE_BACKSPACE});
      set(Roll, {SDL_SCANCODE_LCTRL, kMouseX1});
-@@ -541,6 +544,14 @@
+@@ -565,6 +568,14 @@
              else bad("renderer is classic or pcsx2, ignored");
              continue;
          }
@@ -612,7 +612,7 @@
          if (name == "sharp2d") {
              const std::string v = squash(value);
              int found = -1;
-@@ -582,11 +593,6 @@
+@@ -606,11 +617,6 @@
              else config.volume = static_cast<int>(v);
              continue;
          }
@@ -624,7 +624,7 @@
          if (name == "mute" || name == "muteinbackground") {
              const std::string v = squash(value);
              bool &on = name == "mute" ? config.mute : config.mute_background;
-@@ -746,15 +752,14 @@
+@@ -770,15 +776,14 @@
          "\n# The inner resolution: 1, 2, 3 or 4 times the console's (sharper, and more work for the graphics chip), up to 8 with the pcsx2\n"
          "# renderer. Used when the game starts; the quick menu (F1) writes it here. PS2_SCALE, when it is set, wins over this line.\n"
          "# scale = 1\n"
@@ -642,7 +642,7 @@
          "\n# The size of the window when the game does not fill the screen. The quick menu (F1) writes it here. PS2_WINDOW_SIZE, when it is\n"
          "# set, wins over this line.\n"
          "# window_size = 1280x960\n"
-@@ -779,8 +784,6 @@
+@@ -803,8 +808,6 @@
          "# name as the menu wrote it. sound_when_slow: stretched (no gaps when the game runs slow) or as_it_comes (with gaps);\n"
          "# PS2_AUDIO_STRETCH, when it is set, wins over that line.\n"
          "# volume = 100\n"
@@ -726,15 +726,15 @@
  #include "ps2/os.hpp"
  #include "ps2/system.hpp"
  #include "window.hpp"
-@@ -20,6 +21,7 @@
- #include <SDL.h>
+@@ -21,6 +22,7 @@
  #include "ps2/os.hpp"
  #include "wheel.hpp"
+ #include "../tests/released_wheel.hpp"
 +#include "start_hint.hpp"
  
  #include <algorithm>
  #include <cmath>
-@@ -104,7 +106,11 @@
+@@ -105,7 +107,11 @@
      v.low = low;
      v.high = high;
      ++v.rumbles;
@@ -747,7 +747,7 @@
  }
  
  void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
-@@ -178,6 +184,22 @@
+@@ -179,6 +185,22 @@
  
  }
  
@@ -770,7 +770,7 @@
  // The page "Steering wheel" (wheel.hpp) with a virtual wheel of 2 axes, 14 buttons and a hat, and pedals with 3 axes. PS2_WHEEL_ACTIONS names the lines.
  int test_wheel() {
      auto file = std::filesystem::temp_directory_path() / ("ps2padtest-" + std::to_string(SDL_GetPerformanceCounter()) + ".ini");  // not the player's
-@@ -511,12 +533,41 @@
+@@ -538,12 +560,41 @@
      // until it is closed, and pressing Guide again closes it
      check(buttons(poll_state(0)) == 0, "Guide/Xbox/PS button: no PS2 button (it has none; it opens the quick menu)");
      button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);
@@ -816,7 +816,7 @@
      const char *profile = SDL_getenv("PS2_PAD_PROFILE");
      const bool racing = profile && std::string(profile) == "racing-triggers";
      std::printf("triggers with pressure (%s layout)\n", racing ? "racing" : "classic");
-@@ -605,9 +656,10 @@
+@@ -632,9 +683,10 @@
          pump();
          check(g_virtual[0].rumbles > 0 && g_virtual[0].high == 0xFFFF && std::abs(g_virtual[0].low - static_cast<int>(std::sqrt(0xC0 / 255.0) * 65535.0)) < 64,
                "game asks for small motor on, large motor 0xC0: the controller gets low %u high %u", g_virtual[0].low, g_virtual[0].high);
@@ -828,7 +828,7 @@
          poll_state(0, 1, 0xFF);
          pump();
          unplug(0);
-@@ -695,10 +747,16 @@
+@@ -722,10 +774,16 @@
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
  
          key(SDL_SCANCODE_SPACE, true);
@@ -847,7 +847,7 @@
  
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -715,15 +773,15 @@
+@@ -742,15 +800,15 @@
  
          keys_page(0);
          press({kRight, kGuide});
@@ -867,7 +867,7 @@
  
          // two controllers of the same model
          unplug(0);
-@@ -876,6 +934,7 @@
+@@ -903,6 +961,7 @@
  
      unplug(0);
      pump();

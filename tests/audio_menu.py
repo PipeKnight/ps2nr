@@ -119,7 +119,9 @@ if rows == 6:
 turns = "".join(f"axis:{n}:{v} wait:1100 axis:{n}:0 wait:400 " for n, v in ((0, -32768), (0, 32767), (1, 32767), (2, 32767)))
 actions = {"PS2_PAD_PROFILE": "wheel", "PS2_WHEEL_ACTIONS": "up|Gear up|12;down|Gear down|11;look|Look back|10"}
 log, keys, _ = window(START, "wheel wait:50 key:F6 wait:50 key:Return wait:1300 " + turns + "button:3:1 wait:50 button:3:0 wait:400 key:Space wait:50 button:1:1 wait:50 button:1:0 wait:400 key:Escape key:Escape", **actions)
-lines = [line.split() for line in wheel_ini.splitlines()]
+old, _, own = wheel_ini.partition("wheel-v2")  # first what a released version reads
+lines = [line.split() for line in ("wheel-v2" + own).splitlines()]
+check(old.startswith("wheel-v1 3 100\n") and len(old.splitlines()) == 10, "the part for released versions comes first", wheel_ini)
 check([(l[0], *l[2:]) for l in lines[1:]] == [("left", "a", "0", "0", "-32768"), ("right", "a", "0", "0", "32767"), ("gas", "a", "1", "0", "32767"), ("brake", "a", "2", "0", "32767"),
                                              ("up", "b", "3", "0", "0"), ("look", "b", "1", "0", "0")], "all lines asked for, one left out", wheel_ini)
 check("the quick menu opens (key F6)" in log and "the quick menu closes (Esc)" in log and keys == START, "F6 opens the page, Esc twice ends it", log[-600:])

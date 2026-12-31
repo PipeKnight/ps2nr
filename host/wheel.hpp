@@ -131,14 +131,15 @@ inline bool enabled() {
     return use;
 }
 
-// wheel.ini: "wheel-v2 <dead zone> <range>", then a line for each action that has something: word, device, kind, number, released, pressed.
-// The version before had nine lines in a fixed order, without words and with buttons only: left, right, throttle, brake, L1, R1, Circle, Cross, Start.
+// wheel.ini has two parts. The released games read the first and stop there, so a player can go back to them: "wheel-v1 <dead zone> <range>", then nine
+// lines in a fixed order, without words and with buttons only: left, right, throttle, brake, L1, R1, Circle, Cross, Start. The second part has everything
+// and counts here: "wheel-v2 <dead zone> <range>", then a line for each action that has something: word, device, kind, number, released, pressed.
+constexpr int kOldButtons[] = {11, 12, 14, 15, 4};
 inline bool parse(std::istream &in, Profile &p) {
     std::string version;
     if (!(in >> version >> p.dead >> p.range)) return false;
     const auto sound = [](const Binding &b) { return b.id.size() >= 33 && b.id.size() <= 40 && b.index >= 0 && b.index <= 255 && std::abs(b.idle) <= 32768 && std::abs(b.end) <= 32768; };
     if (version == "wheel-v1") {
-        constexpr int buttons[] = {11, 12, 14, 15, 4};
         for (int i = 0; i < 9; ++i) {
             Binding b;
             if (!(in >> b.id >> b.index >> b.idle >> b.end)) return false;
@@ -146,12 +147,14 @@ inline bool parse(std::istream &in, Profile &p) {
             if (i < kButtons) p.map[i] = b;
             else
                 for (std::size_t n = kButtons; n < p.map.size(); ++n)
-                    if (actions()[n].button == buttons[i - kButtons]) {
+                    if (actions()[n].button == kOldButtons[i - kButtons]) {
                         b.kind = 'b', p.map[n] = b;
                         break;
                     }
         }
-        return true;
+        if (!(in >> version) || version != "wheel-v2") return true;  // written by a released version
+        p = {};
+        if (!(in >> p.dead >> p.range)) return false;
     }
     if (version != "wheel-v2") return false;
     std::string word;
@@ -171,6 +174,20 @@ inline bool save() {
     auto tmp = file;
     tmp += ".tmp";
     std::ofstream out(tmp);
+    const auto old_line = [&](Binding b) { out << b.id << ' ' << b.index << ' ' << b.idle << ' ' << b.end << '\n'; };
+    out << "wheel-v1 " << active.dead << ' ' << active.range << '\n';
+    for (int i = 0; i < kButtons; ++i) {
+        Binding b = active.map[i];
+        // the released versions want one resting place for both ways of an axis; lines asked for one by one can differ by a little
+        if (const int other = i == kRight ? kLeft : kGas; (i == kRight || i == kBrake) && b.same(active.map[other])) b.idle = active.map[other].idle;
+        old_line(b);
+    }
+    for (const int button : kOldButtons) {
+        Binding b;
+        for (std::size_t n = kButtons; n < active.map.size() && !b.set(); ++n)
+            if (actions()[n].button == button && active.map[n].kind == 'b') b = active.map[n];
+        old_line(b);
+    }
     out << "wheel-v2 " << active.dead << ' ' << active.range << '\n';
     for (std::size_t i = 0; i < active.map.size(); ++i)
         if (const auto &b = active.map[i]; b.set()) out << actions()[i].word << ' ' << b.id << ' ' << b.kind << ' ' << b.index << ' ' << b.idle << ' ' << b.end << '\n';

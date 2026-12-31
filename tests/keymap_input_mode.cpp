@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -198,6 +199,32 @@ int main() {
             c = read(text, 0);
             check(c.pad_inputs[keymap::Cross] == button(SDL_CONTROLLER_BUTTON_Y) && c.pad_inputs[keymap::Circle] == button(SDL_CONTROLLER_BUTTON_A), "a line of its own wins wherever it stands");
         }
+    }
+
+    // 10. the way back to a released version: the old line follows the buttons
+    {
+        const auto button = [](int b) { return keymap::PadBind{keymap::PadBindKind::Button, b}; };
+        keymap::Config c = keymap::defaults();
+        const std::string plain = "# pad_buttons = Cross\ncross = Space\n";
+        check(keymap::with_old_pad_buttons(plain, c) == plain, "the usual buttons need no line");
+        std::swap(c.pad_inputs[keymap::Cross], c.pad_inputs[keymap::Circle]);
+        std::string text = keymap::with_old_pad_buttons(plain, c);
+        check(text == plain + "pad_buttons = Circle, Cross, Square, Triangle, L1, R1, L3, R3\n", "swapped buttons are written");
+        std::swap(c.pad_inputs[keymap::L1], c.pad_inputs[keymap::R3]);
+        text = keymap::with_old_pad_buttons(text, c);
+        check(text == plain + "pad_buttons = Circle, Cross, Square, Triangle, R3, R1, L3, L1\n", "in the same line");
+        keymap::Config again = keymap::defaults();
+        std::vector<std::string> problems;
+        keymap::parse(text, again, problems);
+        bool same = problems.empty();
+        for (int a = 0; a < keymap::ActionCount; ++a) same = same && again.pad_inputs[a] == c.pad_inputs[a];
+        check(same, "and read again");
+        c.pad_inputs[keymap::Cross] = keymap::PadBind{keymap::PadBindKind::AxisPos, SDL_CONTROLLER_AXIS_TRIGGERLEFT};
+        check(keymap::with_old_pad_buttons(text, c) == text, "a choice the line cannot say leaves it");
+        c = keymap::defaults();
+        check(count_lines(keymap::with_old_pad_buttons(text, c), "pad_buttons = Cross, Circle, Square, Triangle, L1, R1, L3, R3") == 1, "back to the usual ones");
+        c.pad_inputs[keymap::Square] = button(SDL_CONTROLLER_BUTTON_A);
+        check(keymap::with_old_pad_buttons(plain, c) == plain, "one button for two is no order of eight");
     }
 
     std::printf("keymap input_mode: %d failed\n", failed);

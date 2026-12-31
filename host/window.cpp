@@ -1480,7 +1480,7 @@ void write_pad_lines(const std::vector<int> &actions) {
         [&](const std::string &text) {
             std::string out = text;
             for (int a : actions) out = keymap::with_pad_input(out, a, g_keys.pad_inputs[a]);
-            return out;
+            return keymap::with_old_pad_buttons(out, g_keys);  // for a player who goes back to a released version
         },
         "new controller bindings");
 }

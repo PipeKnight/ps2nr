@@ -129,6 +129,9 @@ void restore_default_pad_inputs(Config &config, std::vector<int> &changed);
 // for example "Circle, Cross, Square, Triangle, L1, R1, L3, R3". Each of the eight names once, else false. It becomes the pad_ lines of today; `keep`:
 // actions that a line of their own has set already.
 bool read_old_pad_buttons(const std::string &value, Config &config, const bool (&keep)[ActionCount]);
+// ... and the way back, for a player who returns to a released version: that line for the buttons as they are now, where the file has one or they are not the
+// usual ones. A choice that the line cannot say (Cross on a trigger) leaves the text as it is.
+std::string with_old_pad_buttons(const std::string &file_text, const Config &config);
 
 const char *action_name(int action);  // the word used in keys.ini
 

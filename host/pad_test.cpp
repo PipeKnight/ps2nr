@@ -20,6 +20,7 @@
 #include <SDL.h>
 #include "ps2/os.hpp"
 #include "wheel.hpp"
+#include "../tests/released_wheel.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -258,6 +259,26 @@ int test_wheel() {
     }
     check(!wheel::asking() && wheel::ready, "all %d lines are done: %s", count, wheel::notice.c_str());
 
+    // a released version reads the same file: steering, pedals and the five buttons that it knows
+    const auto released_reads = [&] {
+        released_wheel::load(file);
+        bool same = released_wheel::ready && released_wheel::active.dead == wheel::active.dead && released_wheel::active.range == wheel::active.range;
+        for (int i = 0; i < wheel::kButtons; ++i) {
+            const auto &a = released_wheel::active.map[i];
+            const auto &b = wheel::active.map[i];
+            same = same && a.id == b.id && a.index == b.index && std::abs(a.idle - b.idle) <= 1200 && a.end == b.end;
+        }
+        constexpr int buttons[] = {11, 12, 14, 15, 4};
+        for (int i = 0; i < 5; ++i) {
+            const auto &a = released_wheel::active.map[4 + i];
+            const int n = line(buttons[i]);
+            const bool has = n >= 0 && wheel::active.map[n].set() && wheel::active.map[n].kind == 'b';
+            same = same && a.index == (has ? wheel::active.map[n].index : -1) && (!has || a.id == wheel::active.map[n].id);
+        }
+        return same;
+    };
+    check(released_reads(), "a released version reads what was set up");
+
     // after a new start every line does its button, in menus and while driving
     wheel::load(file);
     pump();
@@ -402,6 +423,12 @@ int test_wheel() {
     move(p, 0, 32767), move(p, 1, -32768);
     a = poll_state(0);
     check(!buttons(a) && !a[15] && !a[16], "released pedals");
+
+    // steering asked for once more, with the wheel resting a little to the side
+    move(w, 0, 900), wheel::ask(wheel::kRight, false, now), wait(1200), move(w, 0, -32768), wait(1200), move(w, 0, 0), wait(400);
+    check(!wheel::asking() && wheel::ready && wheel::active.map[wheel::kRight].idle != wheel::active.map[wheel::kLeft].idle && released_reads(), "a released version also reads a line that was asked for alone");
+    wheel::load(file);
+    check(wheel::ready && wheel::active.map[wheel::kRight].idle != wheel::active.map[wheel::kLeft].idle, "this version reads its own part");
 
     // a file of the version before
     wheel::load(file);

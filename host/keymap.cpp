@@ -386,6 +386,30 @@ bool read_old_pad_buttons(const std::string &value, Config &config, const bool (
     return true;
 }
 
+std::string with_old_pad_buttons(const std::string &file_text, const Config &config) {
+    static constexpr int kButtons[8] = {SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
+                                        SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_RIGHTSTICK};
+    static constexpr int kActions[8] = {Cross, Circle, Square, Triangle, L1, R1, L3, R3};
+    static constexpr const char *kNames[8] = {"Cross", "Circle", "Square", "Triangle", "L1", "R1", "L3", "R3"};
+    std::string line;
+    bool usual = true;
+    for (int slot = 0; slot < 8; ++slot) {
+        int at = 0;
+        while (at < 8 && config.pad_inputs[kActions[at]] != PadBind{PadBindKind::Button, kButtons[slot]}) ++at;
+        if (at == 8) return file_text;
+        usual = usual && at == slot;
+        line += std::string(slot ? ", " : "pad_buttons = ") + kNames[at];
+    }
+    bool there = false;
+    for (std::size_t from = 0; from < file_text.size() && !there;) {
+        const std::size_t end = std::min(file_text.find('\n', from), file_text.size());
+        const std::string row = trim(file_text.substr(from, end - from));
+        there = !row.empty() && row[0] != '#' && row[0] != ';' && squash(row.substr(0, row.find('='))) == "padbuttons";
+        from = end + 1;
+    }
+    return usual && !there ? file_text : with_line(file_text, "padbuttons", line);
+}
+
 void restore_default_pad_inputs(Config &config, std::vector<int> &changed) {
     changed.clear();
     const Config d = defaults();

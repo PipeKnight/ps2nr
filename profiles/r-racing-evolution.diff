@@ -122,7 +122,7 @@
  namespace {
  // keys.ini text with its `name` line set to `line` (other lines untouched; the line is added at the end when missing). When the name
  // stands on several lines the last one is replaced, because the reader lets a later line win.
-@@ -157,6 +178,36 @@
+@@ -157,6 +178,60 @@
  
  }  // namespace
  
@@ -156,10 +156,34 @@
 +    return true;
 +}
 +
++std::string with_old_pad_buttons(const std::string &file_text, const Config &config) {
++    static constexpr int kButtons[8] = {SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
++                                        SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_RIGHTSTICK};
++    static constexpr int kActions[8] = {Cross, Circle, Square, Triangle, L1, R1, L3, R3};
++    static constexpr const char *kNames[8] = {"Cross", "Circle", "Square", "Triangle", "L1", "R1", "L3", "R3"};
++    std::string line;
++    bool usual = true;
++    for (int slot = 0; slot < 8; ++slot) {
++        int at = 0;
++        while (at < 8 && config.pad_inputs[kActions[at]] != PadBind{PadBindKind::Button, kButtons[slot]}) ++at;
++        if (at == 8) return file_text;
++        usual = usual && at == slot;
++        line += std::string(slot ? ", " : "pad_buttons = ") + kNames[at];
++    }
++    bool there = false;
++    for (std::size_t from = 0; from < file_text.size() && !there;) {
++        const std::size_t end = std::min(file_text.find('\n', from), file_text.size());
++        const std::string row = trim(file_text.substr(from, end - from));
++        there = !row.empty() && row[0] != '#' && row[0] != ';' && squash(row.substr(0, row.find('='))) == "padbuttons";
++        from = end + 1;
++    }
++    return usual && !there ? file_text : with_line(file_text, "padbuttons", line);
++}
++
  std::string with_look(const std::string &file_text, int look) { return with_line(file_text, "look", std::string("look = ") + look_word(look)); }
  
  std::string with_scale(const std::string &file_text, int scale) { return with_line(file_text, "scale", "scale = " + std::to_string(scale)); }
-@@ -187,7 +238,6 @@
+@@ -187,7 +262,6 @@
  std::string with_bilinear(const std::string &file_text, int mode) { return with_line(file_text, "bilinear", std::string("bilinear = ") + bilinear_word(mode)); }
  
  std::string with_volume(const std::string &file_text, int percent) { return with_line(file_text, "volume", "volume = " + std::to_string(percent)); }
@@ -167,7 +191,7 @@
  std::string with_mute(const std::string &file_text, bool on) { return with_line(file_text, "mute", std::string("mute = ") + (on ? "on" : "off")); }
  std::string with_mute_background(const std::string &file_text, bool on) {
      return with_line(file_text, "muteinbackground", std::string("mute_in_background = ") + (on ? "on" : "off"));
-@@ -363,29 +413,6 @@
+@@ -363,53 +437,6 @@
      return true;
  }
  
@@ -194,10 +218,34 @@
 -    return true;
 -}
 -
+-std::string with_old_pad_buttons(const std::string &file_text, const Config &config) {
+-    static constexpr int kButtons[8] = {SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
+-                                        SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_RIGHTSTICK};
+-    static constexpr int kActions[8] = {Cross, Circle, Square, Triangle, L1, R1, L3, R3};
+-    static constexpr const char *kNames[8] = {"Cross", "Circle", "Square", "Triangle", "L1", "R1", "L3", "R3"};
+-    std::string line;
+-    bool usual = true;
+-    for (int slot = 0; slot < 8; ++slot) {
+-        int at = 0;
+-        while (at < 8 && config.pad_inputs[kActions[at]] != PadBind{PadBindKind::Button, kButtons[slot]}) ++at;
+-        if (at == 8) return file_text;
+-        usual = usual && at == slot;
+-        line += std::string(slot ? ", " : "pad_buttons = ") + kNames[at];
+-    }
+-    bool there = false;
+-    for (std::size_t from = 0; from < file_text.size() && !there;) {
+-        const std::size_t end = std::min(file_text.find('\n', from), file_text.size());
+-        const std::string row = trim(file_text.substr(from, end - from));
+-        there = !row.empty() && row[0] != '#' && row[0] != ';' && squash(row.substr(0, row.find('='))) == "padbuttons";
+-        from = end + 1;
+-    }
+-    return usual && !there ? file_text : with_line(file_text, "padbuttons", line);
+-}
+-
  void restore_default_pad_inputs(Config &config, std::vector<int> &changed) {
      changed.clear();
      const Config d = defaults();
-@@ -400,7 +427,8 @@
+@@ -424,7 +451,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
  
@@ -207,7 +255,7 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -447,6 +475,29 @@
+@@ -471,6 +499,29 @@
      return c;
  }
  
@@ -237,7 +285,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -469,7 +520,6 @@
+@@ -493,7 +544,6 @@
  }
  
  void parse(const std::string &text, Config &config, std::vector<std::string> &problems) {
@@ -245,7 +293,7 @@
      std::map<std::string, int> actions;
      for (int a = 0; a < ActionCount; ++a) actions[kInfo[a].name] = a;
      // a few spellings people will try
-@@ -520,19 +570,37 @@
+@@ -544,19 +594,37 @@
              else config.mouse_deadzone = v / 100.0;
              continue;
          }
@@ -296,7 +344,7 @@
              continue;
          }
          if (name == "renderer") {
-@@ -541,15 +609,6 @@
+@@ -565,15 +633,6 @@
              else bad("renderer is classic or pcsx2, ignored");
              continue;
          }
@@ -312,7 +360,7 @@
          if (name == "widescreen") {
              const std::string v = squash(value);
              if (v == "on" || v == "1" || v == "169") config.widescreen = 1;
-@@ -582,11 +641,6 @@
+@@ -606,11 +665,6 @@
              else config.volume = static_cast<int>(v);
              continue;
          }
@@ -324,7 +372,7 @@
          if (name == "mute" || name == "muteinbackground") {
              const std::string v = squash(value);
              bool &on = name == "mute" ? config.mute : config.mute_background;
-@@ -621,10 +675,6 @@
+@@ -645,10 +699,6 @@
              config.controller_port1_name = value;
              continue;
          }
@@ -335,7 +383,7 @@
          if (name.size() > 3 && name.compare(0, 3, "pad") == 0) {
              std::string sub_under = name_with_underscore.compare(0, 4, "pad_") == 0 ? name_with_underscore.substr(4) : name.substr(3);
              std::string sub_squash = name.substr(3);
-@@ -634,7 +684,7 @@
+@@ -658,7 +708,7 @@
                  PadBind bind;
                  if (const std::string why = pad_row_refusal(pit->second); !why.empty()) bad(why + " Ignored.");
                  else if (parse_pad_bind(value, bind) && is_guide(bind)) bad("Guide opens the quick menu, ignored");
@@ -344,7 +392,7 @@
                  else bad("'" + value + "' is not a controller button or axis, ignored");
                  continue;
              }
-@@ -701,6 +751,21 @@
+@@ -725,6 +775,21 @@
  
  }  // namespace
  
@@ -366,7 +414,7 @@
  std::string default_file_text() {
      const Config c = defaults();
      std::string t =
-@@ -738,6 +803,9 @@
+@@ -762,6 +827,9 @@
          "#   soft          a smooth blend, like an old TV\n"
          "#   soft_edges    soft, and the jagged stairs along edges are smoothed\n"
          "look = " + std::string(look_word(kDefaultLook)) + "\n"
@@ -376,7 +424,7 @@
          "\n# Two more switches for the classic renderer's picture; the quick menu (F1) writes them here. deinterlace: auto (the two\n"
          "# halves of an interlaced picture are blended), off, or blend (also blends neighbouring lines, against combs in films).\n"
          "# bilinear, for the crisp and soft looks only: auto (as the look says), off (hard pixels), smooth or sharp.\n"
-@@ -779,8 +847,6 @@
+@@ -803,8 +871,6 @@
          "# name as the menu wrote it. sound_when_slow: stretched (no gaps when the game runs slow) or as_it_comes (with gaps);\n"
          "# PS2_AUDIO_STRETCH, when it is set, wins over that line.\n"
          "# volume = 100\n"
@@ -385,7 +433,7 @@
          "# mute = off\n"
          "# mute_in_background = off\n"
          "# sound_device = default\n"
-@@ -792,9 +858,31 @@
+@@ -816,9 +882,31 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -417,7 +465,7 @@
  std::string card_text(const Config &c) {
      std::string t = "The game window must be in front.\n\n";
      const auto line = [&](const std::string &label, const std::string &keys) { t += label + ":  " + keys + "\n"; };
-@@ -828,9 +916,9 @@
+@@ -852,9 +940,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -430,7 +478,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -870,8 +958,15 @@
+@@ -894,8 +982,15 @@
      }
      // what moves to the other button: the keys this line had (without the one it takes)
      std::vector<int> moved;
@@ -448,7 +496,7 @@
      config.inputs[action] = {input};
      changed.push_back(action);
      std::string swapped;
-@@ -893,6 +988,21 @@
+@@ -917,6 +1012,21 @@
      return true;
  }
  
@@ -500,7 +548,7 @@
      bool mute = false;
      bool mute_background = false;   // silent while the window is not in front
      std::string sound_device;       // the output device's name, "" for the system's default
-@@ -92,6 +94,18 @@
+@@ -92,6 +94,21 @@
  const char *renderer_word(int renderer);  // "classic", "pcsx2"
  // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)
  std::string with_sharp_2d(const std::string &file_text, int sharp);
@@ -516,10 +564,13 @@
 +bool has_keys(const std::string &file_text);
 +std::string complete_file_text(const std::string &file_text);
 +bool apply_pad_buttons(Config &config, const std::string &word);
++// ... and the way back, for a player who returns to a released version: that line for the buttons as they are now, where the file has one or they are not the
++// usual ones. A choice that the line cannot say (Cross on a trigger) leaves the text as it is.
++std::string with_old_pad_buttons(const std::string &file_text, const Config &config);
  const char *sharp_2d_word(int sharp);  // "soft", "sharp", "sharpest"
  // the same for the 'widescreen' line (on / off; the quick menu writes it the moment it switches)
  std::string with_widescreen(const std::string &file_text, bool on);
-@@ -104,7 +118,6 @@
+@@ -104,7 +121,6 @@
  
  // the same for the lines of the quick menu's Sound page
  std::string with_volume(const std::string &file_text, int percent);
@@ -527,7 +578,7 @@
  std::string with_mute(const std::string &file_text, bool on);
  std::string with_mute_background(const std::string &file_text, bool on);
  std::string with_sound_device(const std::string &file_text, const std::string &name);  // "" is written as "default"
-@@ -125,10 +138,6 @@
+@@ -125,13 +141,6 @@
  std::string pad_row_refusal(int action);  // why this row takes no controller button (the stick directions, Roll); "" when it takes one
  bool assign_pad_input(Config &config, int action, PadBind bind, std::vector<int> &changed, std::string &message);
  void restore_default_pad_inputs(Config &config, std::vector<int> &changed);
@@ -535,10 +586,13 @@
 -// for example "Circle, Cross, Square, Triangle, L1, R1, L3, R3". Each of the eight names once, else false. It becomes the pad_ lines of today; `keep`:
 -// actions that a line of their own has set already.
 -bool read_old_pad_buttons(const std::string &value, Config &config, const bool (&keep)[ActionCount]);
+-// ... and the way back, for a player who returns to a released version: that line for the buttons as they are now, where the file has one or they are not the
+-// usual ones. A choice that the line cannot say (Cross on a trigger) leaves the text as it is.
+-std::string with_old_pad_buttons(const std::string &file_text, const Config &config);
  
  const char *action_name(int action);  // the word used in keys.ini
  
-@@ -146,6 +155,10 @@
+@@ -149,6 +158,10 @@
  // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
  void restore_default_inputs(Config &config, std::vector<int> &changed);
  Config defaults();
@@ -844,17 +898,17 @@
 +}  // namespace pad_guess
 --- a/host/pad_test.cpp
 +++ b/host/pad_test.cpp
-@@ -20,6 +20,9 @@
- #include <SDL.h>
+@@ -21,6 +21,9 @@
  #include "ps2/os.hpp"
  #include "wheel.hpp"
+ #include "../tests/released_wheel.hpp"
 +#include "start_hint.hpp"
 +#include "keymap.hpp"
 +#include "pad_ports.hpp"
  
  #include <algorithm>
  #include <cmath>
-@@ -41,9 +44,12 @@
+@@ -42,9 +45,12 @@
  
  // One pass of the window's input code, then the frame boundary the emulation would reach: the host's pad state only goes on to the
  // console's ports when the emulation takes it over once per frame (latch_pads in runtime/src/system.cpp, since 2026-10-25).
@@ -867,7 +921,7 @@
  }
  
  void check(bool ok, const char *format, ...) {
-@@ -104,7 +110,7 @@
+@@ -105,7 +111,7 @@
      v.low = low;
      v.high = high;
      ++v.rumbles;
@@ -876,7 +930,7 @@
  }
  
  void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
-@@ -448,6 +454,368 @@
+@@ -475,6 +481,368 @@
      return g_failed ? 1 : 0;
  }
  
@@ -1245,7 +1299,7 @@
  int main() {
      std::setvbuf(stdout, nullptr, _IONBF, 0);
      SDL_SetMainReady();
-@@ -627,8 +995,10 @@
+@@ -654,8 +1022,10 @@
          check(buttons(poll_state(0)) == (1u << 14), "plugged in again while running: A -> cross works");
          unplug(0);
          pump();
@@ -1257,7 +1311,7 @@
          plug(0);
          pump();
          axis(0, SDL_CONTROLLER_AXIS_LEFTX, -32768);
-@@ -685,7 +1055,7 @@
+@@ -712,7 +1082,7 @@
              return bits;
          };
          const auto key = [](SDL_Scancode k, bool down) {  // SDL has no virtual keyboard: its table of held keys is written
@@ -1266,7 +1320,7 @@
              pump();
          };
          const auto keys_page = [&](int down) {  // Guide, up over Quit to Change keys, and `down` lines into the page
-@@ -694,11 +1064,11 @@
+@@ -721,11 +1091,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
  
@@ -1281,7 +1335,7 @@
  
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -715,15 +1085,15 @@
+@@ -742,15 +1112,15 @@
  
          keys_page(0);
          press({kRight, kGuide});
@@ -1301,7 +1355,7 @@
  
          // two controllers of the same model
          unplug(0);
-@@ -860,6 +1230,16 @@
+@@ -887,6 +1257,16 @@
          check(!bad && c.renderer == 0 && c.scale == 8, "back to classic: the scale of 8 stays in the file");
          c = read("renderer = PCSX2\r\nscale = 5\r\n", bad);
          check(!bad && c.renderer == 1 && c.scale == 5, "any letter case, Windows line ends");
@@ -1318,7 +1372,7 @@
          c = read("renderer = fast\nscale = 9\n", bad);
          check(bad == 2 && c.renderer == -1 && c.scale == 0, "what is neither is reported and left out: %zu problems", bad);
      }
-@@ -876,6 +1256,17 @@
+@@ -903,6 +1283,17 @@
  
      unplug(0);
      pump();
@@ -4736,7 +4790,7 @@
  void test_devices() {
 --- a/tests/keymap_input_mode.cpp
 +++ b/tests/keymap_input_mode.cpp
-@@ -192,9 +192,9 @@
+@@ -193,9 +193,9 @@
              c = read(std::string("pad_buttons = ") + broken + "\n", 1);
              for (int a = 0; a < keymap::ActionCount; ++a) check(c.pad_inputs[a] == def.pad_inputs[a], "a broken line changes nothing");
          }

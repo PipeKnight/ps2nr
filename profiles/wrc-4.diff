@@ -61,7 +61,7 @@
  
  std::string squash(const std::string &text) {
      std::string out;
-@@ -400,7 +401,8 @@
+@@ -424,7 +425,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
  
@@ -71,7 +71,7 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -408,8 +410,8 @@
+@@ -432,8 +434,8 @@
      set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
      set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
      set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
@@ -82,7 +82,7 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
-@@ -447,6 +449,29 @@
+@@ -471,6 +473,29 @@
      return c;
  }
  
@@ -112,7 +112,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -792,6 +817,7 @@
+@@ -816,6 +841,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -120,7 +120,7 @@
      return t;
  }
  
-@@ -828,9 +854,9 @@
+@@ -852,9 +878,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -133,7 +133,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -870,8 +896,15 @@
+@@ -894,8 +920,15 @@
      }
      // what moves to the other button: the keys this line had (without the one it takes)
      std::vector<int> moved;
@@ -151,7 +151,7 @@
      config.inputs[action] = {input};
      changed.push_back(action);
      std::string swapped;
-@@ -893,6 +926,26 @@
+@@ -917,6 +950,26 @@
      return true;
  }
  
@@ -409,10 +409,10 @@
  #include "iop/sio2.hpp"
  #include "keymap.hpp"
  #include "quickmenu.hpp"
-@@ -20,6 +21,10 @@
- #include <SDL.h>
+@@ -21,6 +22,10 @@
  #include "ps2/os.hpp"
  #include "wheel.hpp"
+ #include "../tests/released_wheel.hpp"
 +#include "start_hint.hpp"
 +#include "pad_ports.hpp"
 +#include "../runtime/src/gs/gpu/rest_programs.hpp"
@@ -420,7 +420,7 @@
  
  #include <algorithm>
  #include <cmath>
-@@ -41,9 +46,12 @@
+@@ -42,9 +47,12 @@
  
  // One pass of the window's input code, then the frame boundary the emulation would reach: the host's pad state only goes on to the
  // console's ports when the emulation takes it over once per frame (latch_pads in runtime/src/system.cpp, since 2026-10-25).
@@ -433,7 +433,7 @@
  }
  
  void check(bool ok, const char *format, ...) {
-@@ -104,7 +112,7 @@
+@@ -105,7 +113,7 @@
      v.low = low;
      v.high = high;
      ++v.rumbles;
@@ -442,7 +442,7 @@
  }
  
  void plug(int n, const char *name = nullptr) {  // two with the same name are the same model for SDL (one GUID)
-@@ -448,6 +456,432 @@
+@@ -475,6 +483,432 @@
      return g_failed ? 1 : 0;
  }
  
@@ -875,7 +875,7 @@
  int main() {
      std::setvbuf(stdout, nullptr, _IONBF, 0);
      SDL_SetMainReady();
-@@ -471,6 +905,34 @@
+@@ -498,6 +932,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
  
@@ -910,7 +910,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -627,8 +1089,10 @@
+@@ -654,8 +1116,10 @@
          check(buttons(poll_state(0)) == (1u << 14), "plugged in again while running: A -> cross works");
          unplug(0);
          pump();
@@ -922,7 +922,7 @@
          plug(0);
          pump();
          axis(0, SDL_CONTROLLER_AXIS_LEFTX, -32768);
-@@ -685,7 +1149,7 @@
+@@ -712,7 +1176,7 @@
              return bits;
          };
          const auto key = [](SDL_Scancode k, bool down) {  // SDL has no virtual keyboard: its table of held keys is written
@@ -931,7 +931,7 @@
              pump();
          };
          const auto keys_page = [&](int down) {  // Guide, up over Quit to Change keys, and `down` lines into the page
-@@ -694,11 +1158,11 @@
+@@ -721,11 +1185,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
  
@@ -946,7 +946,7 @@
  
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -715,15 +1179,15 @@
+@@ -742,15 +1206,15 @@
  
          keys_page(0);
          press({kRight, kGuide});
@@ -966,7 +966,7 @@
  
          // two controllers of the same model
          unplug(0);
-@@ -876,6 +1340,18 @@
+@@ -903,6 +1367,18 @@
  
      unplug(0);
      pump();
@@ -5547,7 +5547,7 @@
  }
 --- a/host/keymap.hpp
 +++ b/host/keymap.hpp
-@@ -146,6 +146,10 @@
+@@ -149,6 +149,10 @@
  // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
  void restore_default_inputs(Config &config, std::vector<int> &changed);
  Config defaults();
