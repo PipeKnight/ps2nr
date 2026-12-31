@@ -90,6 +90,7 @@ void drop_full(int slot);
 void curve_full(int slot, const DisplaySource &field);
 void drop_full();
 std::uint32_t scale();
+unsigned long long batches();  // batches drawn so far
 bool scale_fits(std::uint32_t scale);  // has this device room for the memory of that scale?
 void set_scale(std::uint32_t s);
 double busy_ms();

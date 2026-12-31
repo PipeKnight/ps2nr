@@ -660,6 +660,7 @@ struct Batch {
     PageMask zpages;
     PageMask fb_box_pages, z_box_pages;  // batch bounding-box pages (batch_page_masks)
 } g_batch;
+unsigned long long g_batch_count = 0;  // batches drawn (batches())
 
 struct SetupCache {
     std::uint32_t generation = ~0u, clut = ~0u, serial = 0;
@@ -4077,6 +4078,7 @@ void flush_batch() {
             rec[3] = 0;
         }
     b.prims.commit();
+    ++g_batch_count;
     reset_batch();
 }
 
@@ -5782,6 +5784,9 @@ std::uint32_t make_mip(const State &st, std::uint64_t attr, std::uint32_t *m) {
     const std::uint32_t mmin = static_cast<std::uint32_t>(c.tex1 >> 6) & 7u, l = static_cast<std::uint32_t>(c.tex1 >> 19) & 3u, kraw = static_cast<std::uint32_t>(c.tex1 >> 32) & 0xFFFu;
     const bool min_linear = mmin == 1 || mmin >= 4, levels = mxl > 0 && mmin >= 2;
     if (mmag == (min_linear ? 1u : 0u) && !levels) return 0;
+    // The level of detail is K alone with LCM 1, and with FST too: texel coordinates have a Q of 1 (gs.wgsl), so log2(1/Q) is 0. At K <= 0 every pixel is
+    // a magnified one: level 0 and MMAG's filter, as without these words. Such a setup must not end batches because of levels that nothing reads.
+    if ((lcm || (attr & 0x100u)) && (kraw == 0 || (kraw & 0x800u))) return 0;
     m[0] = 0x80000000u | lcm | (mxl << 1) | (mmag << 4) | (mmin << 5) | (l << 8) | (kraw << 16);
     std::uint32_t bp[7], bw[7];
     mip_levels(c, bp, bw);
@@ -8501,6 +8506,8 @@ void cover_full(int slot, const DisplaySource &field) {
     push_display(field, full_field_base(slot), display_params(field, full_field_base(slot)));
     g_full[slot].over = true;
 }
+
+unsigned long long batches() { return g_batch_count; }
 
 std::uint32_t scale() { return g_installed_scale.load(); }
 

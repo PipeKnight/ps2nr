@@ -872,7 +872,7 @@
  #include "tiles.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/hitch.hpp"
-@@ -3544,10 +3544,10 @@
+@@ -3545,10 +3545,10 @@
      const bool big = prims > kDecodePrims, cache = g_dec_on && !hw::enabled();
      if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
      ++g_dec_batch;
@@ -884,7 +884,7 @@
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
          if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
-@@ -5214,6 +5214,7 @@
+@@ -5216,6 +5216,7 @@
          g_card_wait_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from).count());
      }
  };
@@ -892,7 +892,7 @@
  void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
      CountWait count;
      post::drain();
-@@ -6193,6 +6194,7 @@
+@@ -6198,6 +6199,7 @@
      return os::env("PS2_GPU_SOFTWARE_ADAPTER") == "1" || std::getenv("PS2_GPU_FALLBACK") != nullptr;
  #endif
  }
@@ -900,7 +900,7 @@
  // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
  // back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
-@@ -7893,6 +7895,52 @@
+@@ -7898,6 +7900,52 @@
      }
  }
  
@@ -953,7 +953,7 @@
  void download(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes) {
      flush_all();
      if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
-@@ -8888,6 +8936,7 @@
+@@ -8895,6 +8943,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t size = 0, order = 0;
      std::uint32_t width = 0, height = 0;
@@ -961,7 +961,7 @@
      bool busy = false, ready = false, full = false;
  #ifdef _WIN32
      WGPUSubmissionIndex submitted = 0;
-@@ -8896,7 +8945,8 @@
+@@ -8903,7 +8952,8 @@
  Copy g_copies[3];
  std::uint64_t g_copy_order = 0;
  
@@ -971,7 +971,7 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
-@@ -8966,6 +9016,7 @@
+@@ -8973,6 +9023,7 @@
              width = newest->width;
              height = newest->height;
              if (full) *full = newest->full;
@@ -979,7 +979,7 @@
          }
          // Device polling on the submit thread can complete another mapping.
          // Join it before inspecting the ring. This does not wait for GPU idle.
-@@ -9008,6 +9059,7 @@
+@@ -9015,6 +9066,7 @@
          slot->width = src.width * g_scale;
          slot->height = src.height * g_scale;
          slot->full = whole >= 0;
@@ -987,7 +987,7 @@
          WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
          cb.mode = WGPUCallbackMode_AllowProcessEvents;
          cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void *copy, void *) {
-@@ -9064,6 +9116,9 @@
+@@ -9071,6 +9123,9 @@
          release(p.buffer, wgpuBufferRelease);
          p = PendingDownload{};
      }
