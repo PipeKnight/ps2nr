@@ -132,6 +132,20 @@ public static class StartWindowTest {
         Check(problem != null && problem.StartsWith("The settings could not be kept: ") && !File.Exists(keys + ".new"), "a file that cannot be written is said, and nothing is left behind", problem ?? "nothing said");
     }
 
+    // The texts that do not fit into their places when those have only so much of their width
+    static List<string> Unfit(Form form, int percent) {
+        var all = new List<string>();
+        foreach (Control one in form.Controls) {
+            int width = one.Width * percent / 100;
+            if (one is ComboBox) all.AddRange(((ComboBox)one).Items.Cast<string>().Where(text => TextRenderer.MeasureText(text, one.Font).Width > width - SystemInformation.VerticalScrollBarWidth - 6));
+            else if (!(one is TextBox) && one.Text.Length > 0) {
+                Size need = one.GetPreferredSize(new Size(one is Label ? width : 0, 0));
+                if (need.Width > width || (one is Label && need.Height > one.Height)) all.Add(one.Text);
+            }
+        }
+        return all;
+    }
+
     static void Layout(string folder) {
         string image = "";
         Show(New(folder), ref image, form => {
@@ -141,13 +155,9 @@ public static class StartWindowTest {
                 Check(form.ClientRectangle.Contains(one.Bounds), one.GetType().Name + " " + one.Name + " is inside the window", one.Bounds + " in " + form.ClientRectangle);
                 Control over = all.Skip(all.IndexOf(one) + 1).FirstOrDefault(other => one.Bounds.IntersectsWith(other.Bounds));
                 Check(over == null, "  and nothing lies over it", over == null ? "" : over.Name + " " + over.Text);
-                if (one is TextBox) continue;
-                foreach (string text in one is ComboBox ? ((ComboBox)one).Items.Cast<string>() : new[] {one.Text}) {
-                    Size size = TextRenderer.MeasureText(text, one.Font, new Size(one.Width, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
-                    int room = one is ComboBox ? one.Width - SystemInformation.VerticalScrollBarWidth - 4 : one.Width;
-                    Check((one is ComboBox ? TextRenderer.MeasureText(text, one.Font).Width : size.Width) <= room && (one is ComboBox || size.Height <= one.Height), "the words fit: " + text, size + " in " + one.Size);
-                }
             }
+            Check(Unfit(form, 100).Count == 0, "every text fits into its place", string.Join(" | ", Unfit(form, 100)));
+            Check(Unfit(form, 40).Any(text => text.StartsWith("Wide camera")) && Unfit(form, 40).Any(text => text.StartsWith("Everything else")), "and this test would notice one that does not", string.Join(" | ", Unfit(form, 40)));
             var order = new List<string>();
             form.ActiveControl = Get<TextBox>(form, "image");
             do {
@@ -157,6 +167,13 @@ public static class StartWindowTest {
             Check(string.Join(" ", order) == "image browse fullscreen picture_format scale vsync controls always start quit", "the Tab key comes past everything, from top to bottom", string.Join(" ", order));
             Check(all.Where(one => one is ComboBox || one is TextBox).All(one => one.AccessibleName.Length > 0), "a screen reader can name every field");
         });
+        // a game with more to say: the window grows with it
+        string words = string.Join(" ", Enumerable.Repeat("The wide camera shows more of the road at the sides.", 9));
+        var window = new StartWindow("Some Game Recomp", "Your disc image", words, one => null);
+        window.Add(Known);
+        window.Load(Path.Combine(folder, "start.txt"), Path.Combine(folder, "keys.ini"));
+        Show(window, ref image, form => Check(Unfit(form, 100).Count == 0 && Get<Button>(form, "start").Top >= Get<Label>(form, "hint").Bottom && form.ClientRectangle.Contains(Get<Button>(form, "start").Bounds),
+             "a long hint is shown whole, above the buttons", string.Join(" | ", Unfit(form, 100)) + " " + Get<Label>(form, "hint").Bounds));
     }
 
     public static int Run() {
