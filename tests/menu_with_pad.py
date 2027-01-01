@@ -65,7 +65,7 @@ said = "\n".join(by_keys[0])
 check(said.count("the quick menu opens") == ROWS, "the menu opens for every row", said[-600:])
 for part in ("closes (Resume)", "closes (Quick save)", "closes (Quick load)", "closes (back)", "widescreen", "the keys are shown", "input mode: Controller", "mute on"):
     check(part in said, f"the walk comes past: {part}", said[-1500:])
-for part in ("volume = ", "show_speed = ", "less_lag = ", "input_mode = "):
+for part in ("mute = ", "sound_when_slow = ", "show_speed = ", "less_lag = ", "input_mode = "):  # (not the volume: at 100 % it cannot go up)
     check(re.search("^" + part, by_keys[1], re.M), f"and writes: {part}", by_keys[1][-600:])  # (the file has the same words in its comments)
 for name, got in (("cross", by_cross), ("left stick", by_stick)):
     first = next((f"line {i + 1}: {a!r} by keyboard, {b!r}" for i, (a, b) in enumerate(zip(by_keys[0], got[0])) if a != b), f"{len(by_keys[0])} lines by keyboard, {len(got[0])}")
