@@ -391,7 +391,8 @@ The Steering wheel page of F1 comes from the
 That it always finds a way on, whatever the wheel is like, comes from
 [its later patch](https://github.com/PipeKnight/enthusia-professional-racing/blob/8f50f2c/patches/wheel-page-ways.patch)
 (MIT, PipeKnight), and that the steering counts from the middle of its axis from
-[a third one](https://github.com/PipeKnight/enthusia-professional-racing/blob/d873c79/patches/wheel-centre.patch) (MIT, PipeKnight).
+[a third one](https://github.com/PipeKnight/enthusia-professional-racing/blob/d873c79/patches/wheel-centre.patch) (MIT, PipeKnight),
+with its later repair.
 The page "Sticks and triggers" of F1 comes from the
 [Enthusia Professional Racing analog feel patch](https://github.com/PipeKnight/enthusia-professional-racing/blob/2987c60/patches/analog-feel.patch)
 (MIT, PipeKnight). The triggers can be set in every game, the left stick where a game's own curve is known.

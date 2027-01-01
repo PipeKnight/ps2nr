@@ -236,7 +236,7 @@ struct Question {
     Binding seen;           // the axis that is being moved, as far as it has been
     std::vector<Binding> held;  // buttons that were down already
     int refused = 0;
-    int far = 0;            // how far the wheel has been turned
+    int reached = 0;        // how far the wheel has been turned ("far" is a macro of Windows)
 };
 constexpr std::uint32_t kQuiet = 1000, kQuietLimit = 2500, kLetGoLimit = 1500;  // milliseconds
 inline Question question;
@@ -389,7 +389,7 @@ inline void start_moving(std::uint32_t now) {
     question.stage = Stage::move;
     question.since = now;
     question.seen = {};
-    question.far = 0;
+    question.reached = 0;
     question.held = down_now();
     for (auto &d : devices) {
         look(d, now);
@@ -526,18 +526,20 @@ inline bool tick(std::uint32_t now) {
                 for (int i = 0; i < static_cast<int>(d.axes.size()); ++i) {
                     Axis &a = d.axes[i];
                     if (question.line < kGas) {
-                        // To one side of the middle and further out than it stood. A wheel that stood at its stop already has to come away from it and back.
+                        // To one side of the middle and further out than it stood. A wheel that stood at its stop already has to come away from it and back;
+                        // for the right lock that is the left one once more, and the page says so.
                         const int side = a.last < 0 ? -1 : 1, out = a.last * side;
                         if (a.from * side < 0) a.from = 0;  // it came over the middle
                         const int start = a.from * side;
                         // back where it was released, like a pedal that was pressed by mistake; the wheel itself may have stood at its right stop
-                        const bool back = std::abs(a.last - a.rest) < 4096 && !(question.line == kRight && active.map[kLeft].id == d.id && active.map[kLeft].index == i);
+                        const bool other_end = question.line == kRight && active.map[kLeft].id == d.id && active.map[kLeft].index == i;  // the axis that was turned left
+                        const bool back = std::abs(a.last - a.rest) < 4096 && !other_end;
                         if (a.from * (a.from < 0 ? -1 : 1) - a.last * (a.from < 0 ? -1 : 1) >= 8192) a.inwards = true;
                         if (a.restless() || out <= distance) continue;
                         if (a.first * side > 0 && out < 24000 && out - a.first * side < 4096) continue;  // it has only just told where it is
                         if (out - start >= 4096 && !back) {
                             if (out > most) most = out, best = steering(d.id, i, a.last);
-                        } else if (question.line == kLeft && a.inwards && start >= 24000 && out >= start - 1200 && out > stop_at) stop_at = out, stop = steering(d.id, i, a.last);
+                        } else if ((question.line == kLeft || other_end) && a.inwards && start >= 24000 && out >= start - 1200 && out > stop_at) stop_at = out, stop = steering(d.id, i, a.last);
                         continue;
                     }
                     if (a.first && std::abs(a.last) > 4096 && (a.last < 0) != (a.first < 0)) a.rest = a.from = a.first, a.first = 0;  // it had been released there
@@ -560,9 +562,9 @@ inline bool tick(std::uint32_t now) {
                 gone = now - question.since >= 150;
                 if (!gone) return false;
             }
-            if (best.set() && (!best.same_way(seen) || best.idle != seen.idle)) seen = best, question.since = now, question.far = most;
+            if (best.set() && (!best.same_way(seen) || best.idle != seen.idle)) seen = best, question.since = now, question.reached = most;
             else if (best.set() && question.line < kGas) {
-                if (most > question.far + 700) question.since = now, question.far = most;  // still turning
+                if (most > question.reached + 700) question.since = now, question.reached = most;  // still turning
             } else if (best.set() && reach(best) > reach(seen)) {
                 if (reach(best) > reach(seen) + 700) question.since = now;
                 seen = best;
