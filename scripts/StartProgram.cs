@@ -205,9 +205,11 @@ public class StartProgram {
 
     // play: only what a finished game needs
     void Install(string portable, bool play) {
-        string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"), reason = Path.Combine(tmp, "reason.txt"), key;
+        string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"), reason = Path.Combine(tmp, "reason.txt"), fetched = Path.Combine(tmp, "fetched.txt"), key;
         Environment.SetEnvironmentVariable("PSModulePath", Path.Combine(Path.GetDirectoryName(powershell), "Modules"));  // those of PowerShell 7 do not load there
         Environment.SetEnvironmentVariable("SETUP_REASON", reason);
+        Environment.SetEnvironmentVariable("SETUP_FETCHED", fetched);
+        File.Delete(fetched);
         using (var hash = SHA256.Create()) key = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(Path.GetFullPath(portable).ToUpperInvariant())));
         int status;
         using (var gate = new Mutex(false, @"Local\" + name + ".Tools." + key)) {  // two first starts at once must not unpack into the same folder
@@ -218,7 +220,7 @@ public class StartProgram {
                 }
             } catch (AbandonedMutexException) {}
             try {
-                var options = new List<string> {"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", Path.Combine(tmp, "portable.ps1"), "-Dir", portable};
+                var options = new List<string> {"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", Path.Combine(tmp, "portable.ps1"), "-Dir", portable, "-ForGame"};
                 if (play) options.Add("-Play");
                 status = Start(powershell, options, false);
             } finally {
@@ -227,6 +229,8 @@ public class StartProgram {
         }
         if (status != 0) throw new InvalidOperationException("The build tools could not be installed" +
             (File.Exists(reason) ? ": " + File.ReadAllText(reason) : " (PowerShell ended with code " + status + "); see the messages above."));
+        // The part of the bar that the tools took, when any had to be fetched: the setup goes on from there
+        Environment.SetEnvironmentVariable(variable + "_SETUP_FROM", File.Exists(fetched) ? File.ReadAllText(fetched).Trim() : null);
     }
 
     // --- the start ---
@@ -417,7 +421,7 @@ public class StartProgram {
             if (code != NeedTools || !play || direct) break;
             string again = "The game has to be compiled again, because of an update or because its files changed. That needs " + Download + " from the internet.";
             Console.WriteLine(again);
-            Console.WriteLine("progress 0.01 Downloading " + Download);
+            Console.WriteLine("progress 0.00 Downloading " + Download);
             if (interactive && !Message(again + "\n\nMemory card, keys and quick saves stay as they are.", true)) return 0;
             play = false;
         }

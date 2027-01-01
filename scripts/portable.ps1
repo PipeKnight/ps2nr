@@ -15,6 +15,11 @@
 # -ForApp     also print "@app download <bytes done> <bytes total>" about twice a second while a file downloads, which
 #             the Windows app (app\app.ps1) reads for its progress bar. Without it the output is unchanged.
 #
+# -ForGame    for the start program of a packaged game (scripts\StartProgram.cs, docs\start-program.md): only the compiler, CMake, Ninja and
+#             Python, "progress 0.07 ..." lines for the bar of a setup, and words for a player. The reason of a failure goes into the
+#             file that SETUP_REASON names, and how much of the bar is used into the one that SETUP_FETCHED names
+# -Play       with -ForGame: only what a finished game needs, the compiler and Python
+#
 # The app also dot-sources this file (. scripts\portable.ps1) to read $tools and call Is-Installed; that defines the
 # functions and runs nothing.
 
@@ -24,7 +29,9 @@ param(
     [switch]$Force,
     [switch]$KeepArchives,
     [switch]$NoTar,
-    [switch]$ForApp
+    [switch]$ForApp,
+    [switch]$ForGame,
+    [switch]$Play
 )
 
 $ErrorActionPreference = 'Stop'
@@ -97,6 +104,10 @@ else {
     $busybox.Sha256 = '07bb1e5b095b00d68a695481f9240879f33c5724b40aa2308f999d54ed78f075'; $busybox.Size = 719360
 }
 $busybox.Url = "https://frippery.org/files/busybox/$($busybox.File)"
+if ($ForGame) {
+    $needed = if ($Play) { 'llvm-mingw', 'python' } else { 'llvm-mingw', 'cmake', 'ninja', 'python' }
+    $tools = @($tools | Where-Object { $needed -contains $_.Name })
+}
 # Space to have free on the drive: the zips plus the unpacked tools (measured 1.25 GB) plus room for wgpu and SDL2.
 $neededBytes = 2GB
 
@@ -107,7 +118,25 @@ function Mb([double]$bytes) { '{0:0.#}' -f ($bytes / 1MB) }
 $Dir = [IO.Path]::GetFullPath($Dir)
 $archives = Join-Path $Dir 'downloads'
 $scratch = Join-Path $Dir '.unpack'
-$repo = Split-Path -Parent $PSScriptRoot
+$repo = Split-Path -Parent $(if ($ForGame) { $Dir } else { $PSScriptRoot })  # files saved by hand lie in its folder downloads
+
+# The bar of a game's setup. Fetching the tools is its first fifth; each tool counts by its size, two thirds of it for the download.
+$share = 0.2
+$todo = @()
+function Show-Progress($tool, [double]$part, [string]$text) {
+    if (-not $ForGame) { return }
+    $before = 0.0
+    $all = 0.0
+    foreach ($one in $todo) {
+        if ($one.Name -eq $tool.Name) { $before = $all }
+        $all += $one.Size
+    }
+    if ($all -eq 0) { return }
+    Say ([string]::Format([Globalization.CultureInfo]::InvariantCulture, 'progress {0:0.00} {1}', $share * ($before + $part * $tool.Size) / $all, $text))
+}
+function Show-Unpacked($tool, [int]$files, [int]$all) {
+    Show-Progress $tool (2 / 3 + $files / [Math]::Max(1, $all) / 3) "Unpacking the build tools: $($tool.Name), $files of $all files"
+}
 
 function Marker($tool) { Join-Path (Join-Path $Dir $tool.Name) '.installed' }
 # What the marker file must say for a tool to count as installed: the hash, and for BusyBox also its list of commands.
@@ -137,8 +166,9 @@ function Download-File($tool, [string]$dest) {
                 continue
             }
             $hand = Join-Path $repo 'downloads'
+            $again = if ($ForGame) { 'then start the setup again.' } else { 'then run this again (in the app: press Try again).' }
             Fail ($_.Exception.Message + "`n  To get it by hand: open $($tool.Url) in a browser, save the file as $($tool.File), " +
-                  "put it into $hand, then run this again (in the app: press Try again).")
+                  "put it into $hand, $again")
         }
     }
 }
@@ -181,20 +211,22 @@ function Download-Once($tool, [string]$dest) {
             while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
                 $output.Write($buffer, 0, $read)
                 $done += $read
-                if ($ForApp -and $clock.ElapsedMilliseconds -ge ($lastBytes + 500)) {
+                if (($ForApp -or $ForGame) -and $clock.ElapsedMilliseconds -ge ($lastBytes + 500)) {
                     $lastBytes = $clock.ElapsedMilliseconds
-                    Say "@app download $done $total"
+                    if ($ForApp) { Say "@app download $done $total" }
+                    Show-Progress $tool ($done / $total * 2 / 3) "Downloading the build tools: $($tool.Name), $([Math]::Floor($done / 1MB)) of $([Math]::Ceiling($total / 1MB)) MB"
                 }
-                if ($total -gt 5MB -and ($done * 10 / $total) -ge $nextReport -and $nextReport -le 10) {
+                if (-not $ForGame -and $total -gt 5MB -and ($done * 10 / $total) -ge $nextReport -and $nextReport -le 10) {
                     Say ("  {0} of {1} MB ({2}%)" -f (Mb $done), (Mb $total), ($nextReport * 10))
                     $nextReport++
                 }
             }
+            if ($done -lt $total) { Fail "the connection ended after $done of $total bytes" }  # .NET does not always call that an error
         }
         finally { $output.Dispose(); $stream.Dispose() }
     }
     catch {
-        Fail "The download of $($tool.File) stopped: $($_.Exception.Message)`n  Run this script again; it continues where it stopped."
+        Fail "The download of $($tool.File) stopped: $($_.Exception.Message)`n  $(if ($ForGame) { 'Start the setup again' } else { 'Run this script again' }); it continues where it stopped."
     }
     finally { $response.Close() }
     Move-Item -LiteralPath $part -Destination $dest -Force
@@ -221,8 +253,11 @@ function Get-Verified($tool) {
         if ($attempt -eq 2) {
             Fail ("The file $($tool.File) does not match its pinned SHA-256, so it was deleted and not used.`n" +
                   "  expected $($tool.Sha256)`n  got      $actual`n" +
-                  "  A damaged download or a proxy that rewrites files can cause this. Run the script again; if it fails again, " +
-                  "the file at the source has changed and the pin in scripts\portable.ps1 needs a review.")
+                  "  A damaged download or a proxy that rewrites files can cause this. " + $(if ($ForGame) {
+                      'Start the setup again; if it fails again, please report it.'
+                  } else {
+                      'Run the script again; if it fails again, the file at the source has changed and the pin in scripts\portable.ps1 needs a review.'
+                  }))
         }
         Say '  checksum does not match: downloading it once more'
     }
@@ -258,12 +293,16 @@ function Get-TarExe {
 # Unpacks with .NET, copying the bytes of every file by hand. ZipFile.ExtractToDirectory also sets each file's time, and a drive
 # that refuses that (an SD card or exFAT volume in a handheld, a player's report) stops it as it stopped tar.exe. The times of
 # a toolchain's files do not matter, so none are set.
-function Unpack-ZipNet([string]$zip, [string]$into) {
+function Unpack-ZipNet([string]$zip, [string]$into, $tool = $null) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $root = [IO.Path]::GetFullPath($into).TrimEnd('\') + '\'
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    $done = 0
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
         foreach ($entry in $archive.Entries) {
+            $done++
+            if ($ForGame -and $clock.ElapsedMilliseconds -ge 500) { $clock.Restart(); Show-Unpacked $tool $done $archive.Entries.Count }
             $path = [IO.Path]::GetFullPath((Join-Path $root ($entry.FullName -replace '/', '\')))
             if (-not $path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { Fail "$zip holds a file outside its folder ($($entry.FullName)); not unpacked." }
             if ($entry.FullName.EndsWith('/') -or $entry.FullName.EndsWith('\')) {
@@ -297,7 +336,23 @@ function Test-Unpacked([string]$zip, [string]$into) {
     return $true
 }
 
-function Unpack-Zip([string]$zip, [string]$into) {
+# tar.exe for a game: it names each file (-v), which moves the bar. What else it says is a fault. Returns its exit code.
+function Invoke-TarCounting([string]$tar, [string]$name, [string]$relative, [string]$zip, $tool) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    $all = $archive.Entries.Count
+    $archive.Dispose()
+    $ErrorActionPreference = 'Continue'  # the names come on the error stream, and there every line would count as a failure
+    $done = 0
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    & $tar -xvmf $name -C $relative 2>&1 | ForEach-Object {
+        if ("$_".StartsWith('x ')) { $done++ } elseif ("$_".Trim()) { Say "  $_" }
+        if ($clock.ElapsedMilliseconds -ge 500) { $clock.Restart(); Show-Unpacked $tool ([Math]::Min($done, $all)) $all }
+    }
+    return $LASTEXITCODE
+}
+
+function Unpack-Zip([string]$zip, [string]$into, $tool = $null) {
     $tar = Get-TarExe
     $dir = Split-Path -Parent $zip
     $name = Split-Path -Leaf $zip
@@ -307,8 +362,11 @@ function Unpack-Zip([string]$zip, [string]$into) {
         # time: Invalid argument" on an SD card) makes tar.exe end with exit code 1 after it has written every file.
         Push-Location -LiteralPath $dir
         try {
-            & $tar -xmf $name -C $relative
-            $code = $LASTEXITCODE
+            if ($ForGame) { $code = Invoke-TarCounting $tar $name $relative $zip $tool }
+            else {
+                & $tar -xmf $name -C $relative
+                $code = $LASTEXITCODE
+            }
         }
         finally { Pop-Location }
         if ($code -ne 0) {
@@ -319,12 +377,12 @@ function Unpack-Zip([string]$zip, [string]$into) {
             else {
                 Say "  tar.exe could not unpack it (exit code $code): trying again with .NET"
                 Get-ChildItem -LiteralPath $into -Force | Remove-Item -Recurse -Force
-                Unpack-ZipNet $zip $into
+                Unpack-ZipNet $zip $into $tool
             }
         }
     }
     else {
-        Unpack-ZipNet $zip $into
+        Unpack-ZipNet $zip $into $tool
     }
 }
 
@@ -342,7 +400,8 @@ function Install-Tool($tool) {
     }
     else {
         Say '  unpacking'
-        Unpack-Zip $zip $scratch
+        Show-Progress $tool (2 / 3) "Unpacking the build tools: $($tool.Name)"
+        Unpack-Zip $zip $scratch $tool
         $root = $scratch
         if ($tool.Top) { $root = Join-Path $scratch $tool.Top }
         if (-not (Test-Path -LiteralPath (Join-Path $root $tool.Probe))) {
@@ -407,7 +466,7 @@ function Show-Version([string]$label, [string]$exe, [string[]]$arguments) {
 
 function Main {
     $started = Get-Date
-    if ($Dir.Length -gt 70) {
+    if ($Dir.Length -gt 70 -and -not $ForGame) {
         Write-Host 'Note: the folder path is long. Windows stops at 260 characters, and the compiler has deep folders. A shorter path is safer.' -ForegroundColor Yellow
     }
 
@@ -427,9 +486,11 @@ function Main {
         $root = [IO.Path]::GetPathRoot($Dir)
         if ($root -and -not $root.StartsWith('\\')) {
             $free = (New-Object IO.DriveInfo($root)).AvailableFreeSpace
+            # After an update a game gets CMake and Ninja back and is compiled anew, which takes less than a first setup
+            if ($ForGame -and -not ($todo | Where-Object { $_.Name -eq 'llvm-mingw' })) { $neededBytes = 1GB }
             if ($free -lt $neededBytes) {
                 Fail ("Not enough free disk space on ${root}: $(Mb $free) MB free, about $(Mb $neededBytes) MB needed. " +
-                      "Free some space, or pass -Dir with a folder on another drive.")
+                      "Free some space, or $(if ($ForGame) { 'choose another drive.' } else { 'pass -Dir with a folder on another drive.' })")
             }
         }
     }
@@ -446,36 +507,43 @@ function Main {
         Say "$label : $(Mb $tool.Size) MB"
         $step = Get-Date
         Install-Tool $tool
+        Show-Progress $tool 1 "The build tools: $($tool.Name) is ready"
         $downloaded += $tool.Size
         Say ("  done in {0:N0} s" -f ((Get-Date) - $step).TotalSeconds)
     }
 
-    Write-EnvFiles
+    if (-not $ForGame) { Write-EnvFiles }
     if (-not $KeepArchives -and (Test-Path -LiteralPath $archives) -and -not (Get-ChildItem -LiteralPath $archives -Force)) {
         Remove-Item -LiteralPath $archives
     }
 
     Say 'Checking that every tool starts:'
-    Show-Version 'clang++' (Join-Path $Dir 'llvm-mingw\bin\clang++.exe') @('--version')
-    Show-Version 'cmake' (Join-Path $Dir 'cmake\bin\cmake.exe') @('--version')
-    Show-Version 'ninja' (Join-Path $Dir 'ninja\ninja.exe') @('--version')
-    Show-Version 'python' (Join-Path $Dir 'python\python.exe') @('-I', '--version')
-    Show-Version 'bash' (Join-Path $Dir 'mingit\usr\bin\bash.exe') @('--version')
-    Show-Version 'busybox' (Join-Path $Dir 'busybox\busybox.exe') @('--help')
+    $names = @($tools | ForEach-Object { $_.Name })
+    foreach ($start in @(@('llvm-mingw', 'clang++', 'bin\clang++.exe', '--version'), @('cmake', 'cmake', 'bin\cmake.exe', '--version'), @('ninja', 'ninja', 'ninja.exe', '--version'),
+                         @('python', 'python', 'python.exe', '-I', '--version'), @('mingit', 'bash', 'usr\bin\bash.exe', '--version'), @('busybox', 'busybox', 'busybox.exe', '--help'))) {
+        if ($names -contains $start[0]) { Show-Version $start[1] (Join-Path (Join-Path $Dir $start[0]) $start[2]) $start[3..($start.Count - 1)] }
+    }
 
     $size = (Get-ChildItem -LiteralPath $Dir -Recurse -Force -File | Measure-Object Length -Sum).Sum
     Say ''
     Say ("Ready: {0} MB on disk in {1}, {2} MB downloaded this time, {3:N0} s." -f (Mb $size), $Dir, (Mb $downloaded), ((Get-Date) - $started).TotalSeconds)
+    if ($ForGame) {
+        if ($downloaded -gt 0 -and $env:SETUP_FETCHED) { [IO.File]::WriteAllText($env:SETUP_FETCHED, $share.ToString([Globalization.CultureInfo]::InvariantCulture)) }
+        return
+    }
     Say 'Next: start tools\portable\shell.cmd (or run  . tools\portable\env.ps1  in a fresh PowerShell) and then'
     Say '  bash scripts/setup.sh --native-only'
 }
 
-# Dot-sourcing (. scripts\portable.ps1) only loads $tools and the functions; running the file does the work.
-if ($MyInvocation.InvocationName -ne '.') {
+function Start-Main {
     try { Main }
     catch {
         Write-Host ''
         Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
+        if ($ForGame -and $env:SETUP_REASON) { [IO.File]::WriteAllText($env:SETUP_REASON, $_.Exception.Message) }
         exit 1
     }
 }
+
+# Dot-sourcing (. scripts\portable.ps1) only loads $tools and the functions; running the file does the work.
+if ($MyInvocation.InvocationName -ne '.') { Start-Main }

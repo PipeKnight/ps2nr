@@ -52,15 +52,21 @@ Any other code of `tools/desktop.py` is passed on as it is.
 | Line | Meaning |
 |---|---|
 | `wrong-input game TEXT` | With `--prepare`: this is another disc, ask for the image again |
-| `progress 0.25 TEXT` | How far the setup is, from 0 to 1. `tools/desktop.py` prints them, and the program prints one when it has to fetch the tools again |
+| `progress 0.25 TEXT` | How far the setup is, from 0 to 1. `portable.ps1` prints them up to 0.2, `tools/desktop.py` the rest |
 
 ## What the program does for the two others
 
-`portable.ps1` is called with `-Dir FOLDER`, and with `-Play` when a finished game needs only the tools to start. It ends with 0 when they are there. If it fails, it may write one line with the reason into the file that `SETUP_REASON` names. Two programs never install into the same folder at once.
+`portable.ps1` is the engine's own [scripts/portable.ps1](../scripts/portable.ps1). It is called with `-Dir FOLDER -ForGame`, and with `-Play` too when a finished game needs only the tools to start. It ends with 0 when they are there. Two programs never install into the same folder at once.
+
+- It prints `progress` lines from 0 to 0.2 while it downloads and unpacks, at least twice a second while anything moves. A download that breaks off goes on where it was.
+- If it fails, it writes the reason into the file that `SETUP_REASON` names.
+- If it had to fetch anything, it writes `0.2` into the file that `SETUP_FETCHED` names. The setup's own bar goes on from there.
+- A file that the player downloaded by hand counts when it lies in `cache/downloads`.
 
 `tools/desktop.py` runs on the fetched Python (`-I -X utf8 -B`), with this around it:
 
 - `SOME_GAME_DATA` is the folder with the game's files. `SOME_GAME_TOOLS` is `tidied` when only the tools to start are there.
+- `SOME_GAME_SETUP_FROM` is how much of the bar is used already, such as `0.2`. It is missing when no tool was fetched.
 - `PATH` has the build tools and the system folder, nothing else. `CXX` is `clang++`.
 - Its input is empty. `TEMP` lies in the game's folder, unless the caller chose the folder.
 - It writes the setup's log to `logs/setup-*.log`. When it fails, it ends the log with `The setup stopped: ` and the reason, which the player then sees.
@@ -81,4 +87,4 @@ If the start program is ended by force, everything it started ends with it. When
 
 ## Not in it yet
 
-Linux and macOS, one shared `tools/desktop.py`, progress while the tools are fetched, and a `Launcher.cs` written from the game's profile.
+Linux and macOS, one shared `tools/desktop.py`, and a `Launcher.cs` written from the game's profile.

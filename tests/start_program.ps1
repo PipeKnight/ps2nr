@@ -51,6 +51,7 @@ class Python {
         Say("PYTHON " + String.Join("|", args));
         Say("DATA " + Env("MADE_UP_DATA"));
         Say("TOOLS " + Env("MADE_UP_TOOLS"));
+        Say("FROM " + Env("MADE_UP_SETUP_FROM"));
         Say("TEMP " + Env("TEMP"));
         Say("PATH " + Env("PATH"));
         Say("SUPPORT " + (args.Length > 4 && File.Exists(args[4])));
@@ -82,9 +83,11 @@ class Python {
 }
 '@
 $portable = @'
-param([string]$Dir, [switch]$Play)
+param([string]$Dir, [switch]$ForGame, [switch]$Play)
 $ErrorActionPreference = 'Stop'
 [IO.File]::AppendAllText($env:TEST_RECORD, "PORTABLE $Dir play=$Play`n")
+if (-not $ForGame) { exit 9 }
+if (-not (Test-Path -LiteralPath "$Dir\python\python.exe")) { [IO.File]::WriteAllText($env:SETUP_FETCHED, '0.2') }
 if ($env:TEST_TOOLS -eq 'fail') { [IO.File]::WriteAllText($env:SETUP_REASON, 'no connection to the made-up site'); exit 1 }
 foreach ($sub in 'python', 'cmake\bin', 'cmake\doc') { [void][IO.Directory]::CreateDirectory("$Dir\$sub") }
 if ($env:TEST_TOOLS -ne 'no python') { [IO.File]::Copy($env:TEST_PYTHON, "$Dir\python\python.exe", $true) }
@@ -215,7 +218,7 @@ try {
     $r = Run "--prepare --data-dir `"$odd`" --disc `"$disc`" --name `"a \`"b\`" c\\`" end"
     Check ($r.Code -eq 0 -and $r.Calls -eq 'PORTABLE PYTHON' -and (Did $r "PORTABLE $odd\cache\portable play=False")) 'the tools first, then the setup' $r.All
     Check ((Did $r "|--prepare|--data-dir|$odd|--disc|$disc|--name|a `"b`" c\|end`n") -and $r.Did -match 'PYTHON -I\|-X\|utf8\|-B\|[^|]*\\tools\\desktop\.py\|') 'every option arrives as it was given' $r.All
-    Check ((Did $r "DATA $odd`n") -and (Did $r "TOOLS `n") -and (Did $r 'SUPPORT True') -and (Did $r 'INPUT -1') -and (Said $r 'python speaks')) 'folder, support files, an empty input, and its words' $r.All
+    Check ((Did $r "DATA $odd`n") -and (Did $r "TOOLS `n") -and (Did $r 'SUPPORT True') -and (Did $r "FROM 0.2`n") -and (Did $r 'INPUT -1') -and (Said $r 'python speaks')) 'folder, support files, an empty input, and its words' $r.All
     Check ($r.Did -match "PATH ([^\n]*?)\\cmake\\bin;[^\n]*python;" -and -not $Matches[1].Contains('[')) 'CMake runs from a folder without brackets' $r.All
     $temporary = if ($r.Did -match 'PYTHON -I\|-X\|utf8\|-B\|([^|]*)\\tools\\desktop\.py') { $Matches[1] }
     Check ($temporary -and -not (Test-Path -LiteralPath $temporary) -and -not (Test-Path -LiteralPath "$odd\disc.txt")) 'the support files are gone afterwards, and nothing is remembered' $temporary
@@ -235,6 +238,7 @@ try {
     Check ([IO.File]::ReadAllText("$beside\disc.txt") -eq $disc -and [IO.File]::ReadAllText("$beside\start.txt").Contains('controls = --controls wheel') -and (Test-Path -LiteralPath "$beside\About this folder.txt")) 'image and settings are kept' $r.All
     $r = Run '--prepare'
     Check ($r.Code -eq 0 -and (Did $r "|--prepare|--disc|$disc`n") -and -not (Said $r 'WINDOW')) 'with options alone the last image counts' $r.All
+    Check (Did $r "FROM `n") 'nothing was fetched: the bar of the setup begins at 0' $r.All
 
     # --- the next starts
     $r = Run '' ($start + @{ TEST_ALWAYS = 'off' })
@@ -279,7 +283,7 @@ try {
     $r = Run '' ($start + @{ TEST_CANCEL = '1' }) '8'
     Check ($r.Code -eq 0 -and $r.Calls -eq 'PORTABLE PYTHON' -and (Said $r 'needs nothing at all from the internet') -and (Test-Path -LiteralPath $tidied)) 'it has to be built again, but not now' $r.All
     $r = Run '' $start '8', '0'
-    Check ($r.Code -eq 0 -and $r.Calls -eq 'PORTABLE PYTHON PORTABLE PYTHON' -and (Did $r 'play=False') -and (Said $r 'progress 0.01 Downloading') -and -not (Test-Path -LiteralPath $tidied)) 'all tools are fetched, and the setup goes on' $r.All
+    Check ($r.Code -eq 0 -and $r.Calls -eq 'PORTABLE PYTHON PORTABLE PYTHON' -and (Did $r 'play=False') -and (Said $r 'progress 0.00 Downloading') -and -not (Test-Path -LiteralPath $tidied)) 'all tools are fetched, and the setup goes on' $r.All
 
     # --- nothing stays behind, except what the player opened
     [IO.File]::WriteAllText($answers, "child`n")

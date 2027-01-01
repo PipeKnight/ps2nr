@@ -254,6 +254,7 @@ push  @windows tests/app-tex-pack.ps1
 push  @windows tests/app-wrong-processor.ps1
 push  @windows tests/portable_busybox.ps1
 push  @windows tests/portable_unpack.ps1
+push  @windows @seconds=600 tests/portable_for_game.ps1
 
 # --- a made-up game, built the way a developer builds a real one
 port  @seconds=2400 tests/exec_chain.py
