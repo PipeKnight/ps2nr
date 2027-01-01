@@ -394,7 +394,11 @@ That it always finds a way on, whatever the wheel is like, comes from
 The page "Sticks and triggers" of F1 comes from the
 [Enthusia Professional Racing analog feel patch](https://github.com/PipeKnight/enthusia-professional-racing/blob/2987c60/patches/analog-feel.patch)
 (MIT, PipeKnight). The triggers can be set in every game, the left stick where a game's own curve is known.
-`picture_format = 4:3` or `16:9`, the word of Bomberman Kart and Enthusia in `keys.ini`, counts as `widescreen`.
+The picture format in F1 comes from
+[WRC II Extreme](https://github.com/PipeKnight/wrc-2-extreme) (MIT, PipeKnight): 4:3, 16:9 or, in a game with a camera adapter
+(`runtime/include/ps2/wide_game.hpp`), the wide camera, which shows more and stretches nothing. It is `picture_format = 4:3`, `16:9` or
+`wide` in `keys.ini`. An older `widescreen` line still counts. `PS2_PICTURE_FORMAT` with the same words counts for one run and locks the
+line in F1. A start window also sets `PS2_PICTURE_FORMAT_KEEP=1`, and then it is the player's choice from now on.
 The choice of 50 or 60 pictures a second comes from the
 [Bomberman Kart rate choice patch](https://github.com/PipeKnight/bomberman-kart/blob/main/patches/rate-choice.patch)
 (MIT, PipeKnight). A European game can have it when its clocks can follow another pace. Its port gives the program

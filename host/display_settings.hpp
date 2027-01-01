@@ -51,6 +51,21 @@ inline Size next(const std::vector<Size> &list, Size now, int step) {
     return list.back();
 }
 
+// The shape of the picture: as the game has it, the whole picture at 16:9, or the game's own camera made wider (only with an adapter,
+// ps2/wide_game.hpp). In keys.ini and PS2_PICTURE_FORMAT: 4:3, 16:9 and wide.
+enum Format { kOriginal, kStretched, kWideCamera, kFormats };
+inline constexpr const char *kFormatWords[kFormats] = {"4:3", "16:9", "wide"};
+inline bool parse_format(const std::string &word, int &out) {
+    for (int i = 0; i < kFormats; ++i)
+        if (word == kFormatWords[i]) return out = i, true;
+    return false;
+}
+// The next one (step 1) or the one before (-1), round at the ends
+inline int next_format(int now, int step, bool camera) {
+    const int count = camera ? kFormats : kWideCamera;
+    return (now + (step < 0 ? count - 1 : 1)) % count;
+}
+
 // What keys.ini says. The start values are the program's own choice.
 struct Values {
     int hz = 0;               // 50 or 60 pictures a second in a game that can do both, 0 no line
@@ -125,6 +140,10 @@ inline std::string line(const char *name, const std::string &value, State state)
 inline std::string vsync_line(const Shown &s) { return line("VSync", word(s.vsync), s.vsync_state); }
 inline std::string lag_line(const Shown &s) { return line("Less input lag", word(s.less_lag), s.lag_state); }
 inline std::string speed_line(const Shown &s) { return line("Show speed", word(s.show_speed), State::live); }
+// real: the game itself draws a 16:9 picture then (its patch or its own option), so nothing is stretched
+inline std::string format_line(int format, State state, bool real = false, const char *original = "4:3") {
+    return line("Picture format", format == kOriginal ? original : format == kWideCamera ? "wide camera" : real ? "16:9" : "16:9 stretched", state);
+}
 inline std::string window_line(const Shown &s) { return line("Window size", text(s.window), s.window_state); }
 
 inline std::string rate_line(const Shown &s) { return line("Pictures a second", s.rate_state == State::locked ? (s.sixty_now ? "60" : "50") : s.sixty_next ? "60" : "50", s.rate_state); }

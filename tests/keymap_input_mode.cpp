@@ -227,19 +227,24 @@ int main() {
         check(keymap::with_old_pad_buttons(plain, c) == plain, "one button for two is no order of eight");
     }
 
-    // 11. picture_format, the released word for widescreen in two games
+    // 11. the picture format, and its older form
     {
-        const auto wide = [](const std::string &text, std::size_t want) {
+        using display_settings::kOriginal, display_settings::kStretched, display_settings::kWideCamera;
+        const auto format = [](const std::string &text, std::size_t want) {
             keymap::Config c = keymap::defaults();
             std::vector<std::string> problems;
             keymap::parse(text, c, problems);
             check(problems.size() == want, "picture_format: the number of complaints");
-            return c.widescreen;
+            return c.picture_format;
         };
-        check(wide("picture_format = 16:9\n", 0) == 1 && wide("picture_format = 4:3\n", 0) == 0 && wide("picture_format = 21:9\n", 1) == -1, "picture_format is read");
-        check(wide("widescreen = off\npicture_format = 16:9\n", 0) == 0 && wide("picture_format = 16:9\nwidescreen = off\n", 0) == 0, "a line widescreen wins wherever it stands");
-        check(keymap::with_widescreen("picture_format = 4:3\n", true) == "picture_format = 16:9\nwidescreen = on\n", "both follow the menu");
-        check(count_lines(keymap::with_widescreen("# picture_format = 4:3\n", true), "picture_format = 16:9") == 0, "without such a line none is added");
+        check(format("picture_format = 16:9\n", 0) == kStretched && format("picture_format = 4:3\n", 0) == kOriginal && format("picture_format = wide\n", 0) == kWideCamera && format("picture_format = 21:9\n", 1) == -1, "picture_format is read");
+        check(format("widescreen = off\npicture_format = wide\n", 0) == kWideCamera && format("picture_format = wide\nwidescreen = off\n", 0) == kWideCamera && format("picture_format = 16:9\nwidescreen = on\n", 0) == kStretched, "both lines, in step");
+        check(format("widescreen = off\npicture_format = 16:9\n", 0) == kOriginal && format("picture_format = 16:9\nwidescreen = off\n", 0) == kOriginal && format("picture_format = wide\nwidescreen = on\n", 0) == kStretched, "when they disagree, the older form was changed later, wherever it stands");
+        for (const int chosen : {kOriginal, kStretched, kWideCamera}) {
+            const std::string both = keymap::with_picture_format("widescreen = on\n", chosen), one = keymap::with_picture_format("# widescreen = on\n", chosen);
+            check(format(both, 0) == chosen && count_lines(both, chosen == kStretched ? "widescreen = on" : "widescreen = off") == 1, "both follow the menu");
+            check(format(one, 0) == chosen && count_lines(one, "widescreen =") == 0, "without the older line none is added");
+        }
     }
     // 12. sticks and triggers
     {

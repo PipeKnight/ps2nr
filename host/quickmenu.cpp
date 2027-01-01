@@ -110,7 +110,7 @@ constexpr const char *kFont[95] = {
 constexpr int kEntries = 19;
 constexpr Command kCommands[kEntries] = {Command::resume,      Command::save,     Command::load,       Command::look,       Command::renderer,
                                          Command::scale,       Command::tex_pack, Command::sharp_2d, Command::deinterlace, Command::bilinear,   Command::overscan,
-                                         Command::widescreen,  Command::display_page, Command::sound,   Command::keys,       Command::feel_page, Command::change_keys,
+                                         Command::picture_format,  Command::display_page, Command::sound,   Command::keys,       Command::feel_page, Command::change_keys,
                                          Command::wheel,       Command::quit};
 // the program's key for the same thing, shown dim at the right end of the entry
 constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", "", "F6", ""};
@@ -242,9 +242,9 @@ std::string entry_text(int i, const Values &v, bool quit_armed, bool usable) {
         static const char *const kCrop[] = {"off", "3%", "5%", "7%", "10%"};
         return std::string("Overscan crop:  < ") + kCrop[v.overscan >= 0 && v.overscan <= 4 ? v.overscan : 0] + " >";
     }
-    case Command::widescreen:
-        if (v.widescreen_built) return "Widescreen: 16:9 (built into this game)";
-        return std::string("Widescreen:  < ") + (v.widescreen ? "16:9" : "4:3") + " >";
+    case Command::picture_format:
+        if (v.format_built) return "Picture format: 16:9 (built into this game)";
+        return display_settings::format_line(v.format, v.format_locked ? display_settings::State::locked : display_settings::State::live, v.format_real);
     case Command::display_page: return "Display settings";
     case Command::sound: return v.mute ? "Sound: muted" : "Sound: volume " + std::to_string(v.volume) + "%";
     case Command::keys: return "Show keys";
@@ -550,7 +550,7 @@ Command Menu::side(int delta) {
     if (page_ == Page::wheel || page_ == Page::card) return Command::none;
     const Command c = kCommands[selected_];
     return c == Command::look || c == Command::renderer || c == Command::scale || c == Command::sharp_2d || c == Command::deinterlace ||
-                   c == Command::bilinear || c == Command::overscan || c == Command::widescreen || c == Command::fullscreen ||
+                   c == Command::bilinear || c == Command::overscan || c == Command::picture_format || c == Command::fullscreen ||
                    (c == Command::tex_pack && tex_pack_usable_)
                ? c
                : Command::none;

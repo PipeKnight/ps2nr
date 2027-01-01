@@ -177,15 +177,18 @@
      motor.drive(usb::millis());
 --- a/host/window.cpp
 +++ b/host/window.cpp
-@@ -2,6 +2,7 @@
+@@ -2,9 +2,9 @@
  #include "big_stack_thread.hpp"
  #include "stick_map.hpp"
  
 +#include "ps2/wide.hpp"
  #include "ps2/system.hpp"
  #include "ps2/vu_live.hpp"
+-#include "ps2/wide.hpp"
  
-@@ -85,13 +86,13 @@
+ #ifdef _WIN32
+ #define NOMINMAX
+@@ -86,13 +86,13 @@
  #include <vector>
  
  #include "keymap.hpp"
@@ -201,7 +204,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -263,6 +264,16 @@
+@@ -278,6 +278,16 @@
  }
  
  bool create_renderer() {
@@ -218,7 +221,7 @@
      g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_ACCELERATED);
      if (!g_renderer) g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_SOFTWARE);
      if (!g_renderer) {
-@@ -281,7 +292,7 @@
+@@ -296,7 +306,7 @@
  #endif
  
  bool attach_gpu() {
@@ -227,7 +230,7 @@
      SDL_SysWMinfo info;
      SDL_VERSION(&info.version);
      if (!SDL_GetWindowWMInfo(g_window, &info)) return false;
-@@ -859,6 +870,13 @@
+@@ -874,6 +884,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -241,7 +244,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1115,20 +1133,28 @@
+@@ -1130,20 +1147,28 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
@@ -273,16 +276,7 @@
      static std::uint64_t last[4] = {~0ull, ~0ull, ~0ull, ~0ull};
      const std::uint64_t state = pressed | (static_cast<std::uint64_t>(rx) << 16) | (static_cast<std::uint64_t>(ry) << 24) | (static_cast<std::uint64_t>(lx) << 32) |
                                  (static_cast<std::uint64_t>(ly) << 40) | (static_cast<std::uint64_t>(l2) << 48) | (static_cast<std::uint64_t>(r2) << 56);
-@@ -2338,6 +2364,8 @@
-             else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
-             else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
-         }
-+        if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
-+            ps2::wide::resize(e.window.data1, e.window.data2);
-         if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
-             int w = 0, h = 0;
-             SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2418,7 +2446,18 @@
+@@ -2469,7 +2494,18 @@
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
  }
  
@@ -298,19 +292,13 @@
 +    // Headless timing tests may omit the final SDL software copy.
 +    static const bool skip = std::getenv("PS2_NO_SDL_PICTURE") != nullptr;
 +    if (skip) return;
-     static bool tex_wide = false;
-     if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
-         if (w != g_tex_w || h != g_tex_h) {
-@@ -2430,11 +2469,28 @@
-         g_tex_w = w;
-         g_tex_h = h;
-     }
-+    if (ps2::wide::enabled()) {
-+        int lw, lh;
-+        SDL_RenderGetLogicalSize(g_renderer, &lw, &lh);
-+        const int height = static_cast<int>(w / ps2::wide::aspect(false) + 0.5f);
-+        if (lw != static_cast<int>(w) || lh != height) SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), height);
-+    }
+     if (w != g_tex_w || h != g_tex_h) {
+         if (g_texture) SDL_DestroyTexture(g_texture);
+         g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
+@@ -2481,11 +2517,22 @@
+     int logical_w = 0, logical_h = 0;
+     SDL_RenderGetLogicalSize(g_renderer, &logical_w, &logical_h);
+     if (logical_w != static_cast<int>(w) || logical_h != shaped) SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), shaped);
 +    const double limit = sdl_timing_limit();
 +    const auto upload = limit > 0 ? ps2::hitch::now_ns() : 0;
      SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
@@ -330,7 +318,7 @@
  }
  
  void present() {
-@@ -2443,7 +2499,14 @@
+@@ -2494,7 +2541,14 @@
          return;
      }
      std::uint32_t w = 0, h = 0;
@@ -346,14 +334,6 @@
  }
  
  double audio_seconds() { return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency()); }
-@@ -3230,6 +3293,7 @@
-         if (guard) ::fullscreen::set(g_window, true);
-         int actual_w = 0, actual_h = 0;
-         SDL_GetWindowSize(g_window, &actual_w, &actual_h);
-+        ps2::wide::resize(actual_w, actual_h);
-         std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
-                      fullscreen ? "desktop fullscreen" : "windowed");
-     }
 --- a/recomp/codegen.cpp
 +++ b/recomp/codegen.cpp
 @@ -320,7 +320,7 @@
@@ -1964,7 +1944,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -860,6 +884,7 @@
+@@ -869,6 +893,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -1972,7 +1952,7 @@
      return t;
  }
  
-@@ -883,9 +908,9 @@
+@@ -892,9 +917,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -1985,7 +1965,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -955,6 +980,26 @@
+@@ -964,6 +989,26 @@
      return true;
  }
  
@@ -2182,14 +2162,15 @@
  }
 --- a/runtime/include/ps2/wide_game.hpp
 +++ b/runtime/include/ps2/wide_game.hpp
-@@ -1,19 +1,33 @@
+@@ -1,20 +1,33 @@
  #pragma once
 -// The game's adapter for ps2/wide.hpp, which includes this file. This one is empty: a game without an adapter keeps its 4:3 camera.
 -// A profile replaces it. It has to say:
 -//   adapter       true
 -//   centre        the middle of the picture in pixels of the game's frame
 -//   tick          every vblank: finds the camera in the game's memory, widens it to `target` and says so in `active`, or puts `active` back to
--//                 `original` when it does not find it. A camera that the translated code widens sets `active` there, and `remaining`.
+-//                 `original` when it does not find it. The player can switch the wide camera off at any time: a changed value in memory goes
+-//                 back then, so follow wish() and not `target`, and after a quick load (after_load) a changed value from the save too. A camera that the translated code widens sets `active` there, and `remaining`.
 -//   flat          whether a shape belongs to the flat layer, which keeps its form
 -//   clips         whether a scissor around such a shape has to move with it
 -// Recognise the camera by its values or by the code that uses it, never by an address alone: another edition has other addresses, and

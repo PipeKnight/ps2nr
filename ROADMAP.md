@@ -36,7 +36,7 @@ The first three milestones establish a reproducible baseline, share code between
 | 0 | Reproducible exports of all 22 profiles, offline checks of recordings, cards, frame times and cached programs, run manifests and paired comparisons. All tests without a disc run on Windows, Linux and macOS, and inside each of the 22 exported SDKs. | [More tests on GitHub](docs/qa-plan.md#continuous-integration): sanitizers, and pictures without a graphics card. Then compare pictures, chip audio and card operations of real scenes. |
 | 1 | Shared by all profiles: start without a sound driver, steady speed without sound, refresh rate and controllers after a quick load, cancelled IOP timers, and saving the memory card in the background. `scripts/profile_trees.py` moves shared code from the games into the engine without changing a game. | The other large groups of identical helpers, then the [audit's list for the common base](docs/game-feature-audit.md#for-the-common-base), then the profile schema with the capability report, then WRC 3 and 4 |
 | 2 | Not started | Observe-only GPU timing |
-| 3 | Begun. In F1 and `keys.ini`: VSync, less input lag, window size, pictures a second, mix headroom. Full screen without a window manager. A second start is refused, every button is shown inside the menu, and the whole menu works with a controller. | The picture format, then the setup kit, beginning with the start window |
+| 3 | Begun. In F1 and `keys.ini`: VSync, less input lag, window size, pictures a second, mix headroom. Full screen without a window manager. A second start is refused, every button is shown inside the menu, and the whole menu works with a controller. | The picture format in a real game, then the setup kit, beginning with the start window |
 | 4 to 7 | Not started | |
 | 8 | Not started. The engine can already load texture packs and write textures out. | FSR 1 as a picture look, when it fits between the steps above |
 
@@ -44,9 +44,9 @@ The first three milestones establish a reproducible baseline, share code between
 
 Five settings come before the rest of Milestone 3, because players asked for them: the installation folder, 16:9 without black bars, VSync with less input lag, resolution and picture rate. The last four belong in F1 and in `keys.ini`. The folder is chosen at the first start.
 
-Two pieces that the games have already worked out come next, in this order:
+Two pieces that the games have already worked out belong here, in this order:
 
-1. **Picture format, before Wave 1.** One choice of 4:3, 16:9 stretched or wide camera in F1, in `keys.ini` and as a start option, in the form of WRC II Extreme (`picture_format`). It replaces the switch for 16:9. WRC II Extreme moves in Wave 1, and a game moves only when ps2nr has everything its old version had. The choice itself is the same for every game. Where the camera is stays the adapter's part (Milestone 5), and without an adapter the menu offers the first two only. An old `widescreen` line keeps its meaning.
+1. **Picture format, before Wave 1.** Built, tested without a game so far. One choice of 4:3, 16:9 stretched or wide camera in F1, in `keys.ini` and as a start option, in the form of WRC II Extreme (`picture_format`). It replaces the switch for 16:9. WRC II Extreme moves in Wave 1, and a game moves only when ps2nr has everything its old version had. Its own camera comes with its profile. The choice itself is the same for every game. Where the camera is stays the adapter's part (Milestone 5), and without an adapter the menu offers the first two only. An old `widescreen` line keeps its meaning.
 2. **Start window for Windows, as the first large part of the setup kit** (Milestone 3, item 6). It asks for the disc image, the folder and the settings, in the form of Kaido Battle 2 and Rumble Racing, where the accepted file types are a parameter. It lives in a game's package and not in the engine, so no wave waits for it: a game keeps its own window until the shared one is there.
 
 ## When the games move

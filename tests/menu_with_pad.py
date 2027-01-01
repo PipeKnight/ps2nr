@@ -4,7 +4,7 @@
 
 The same walk three times, with the keys, with the controller's cross and with its left stick: into every row of the main page, through the page
 behind it and back. The log and the keys.ini it leaves have to be the same. Then the page "Show keys" alone: it was a message box of the system
-before, and a player with nothing but a controller could not close it. No game, no screen."""
+before, and a player with nothing but a controller could not close it. Last the picture format. No game, no screen."""
 import os
 import re
 import subprocess
@@ -26,12 +26,14 @@ def check(ok, what, more=""):
     print("ok  " if ok else "FAIL", what, "" if ok else more, flush=True)
 
 
-def run(commands):
-    """The exit code, the log, and the keys.ini it left"""
+def run(commands, before="", extra={}):
+    """The exit code, the log, and the keys.ini it left. before: the keys.ini it finds; extra: for its environment"""
     with tempfile.TemporaryDirectory(prefix="menu ", ignore_cleanup_errors=True) as folder:
         keys = Path(folder, "keys.ini")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("PS2_", "SDL_"))}
-        env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_KEYS=str(keys), PS2_PAD_NO_HARDWARE="1", PS2_AUDIO_WAIT_VIDEO="0")
+        env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_KEYS=str(keys), PS2_PAD_NO_HARDWARE="1", PS2_AUDIO_WAIT_VIDEO="0", **extra)
+        if before:
+            keys.write_text(before, encoding="utf-8")
         done = subprocess.run([program, "window", *commands.split()], env=env, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=240)
         log = done.stderr.decode("utf-8", "replace").replace("\r\n", "\n")
         return done.returncode, log, keys.read_text(encoding="utf-8") if keys.exists() else ""
@@ -63,9 +65,9 @@ with ThreadPoolExecutor(3) as pool:
 said = "\n".join(by_keys[0])
 # the walk reaches what it should; without this an empty log would pass
 check(said.count("the quick menu opens") == ROWS, "the menu opens for every row", said[-600:])
-for part in ("closes (Resume)", "closes (Quick save)", "closes (Quick load)", "closes (back)", "widescreen", "the keys are shown", "input mode: Controller", "mute on"):
+for part in ("closes (Resume)", "closes (Quick save)", "closes (Quick load)", "closes (back)", "picture format 16:9", "the keys are shown", "input mode: Controller", "mute on"):
     check(part in said, f"the walk comes past: {part}", said[-1500:])
-for part in ("mute = ", "sound_when_slow = ", "show_speed = ", "less_lag = ", "input_mode = "):  # (not the volume: at 100 % it cannot go up)
+for part in ("mute = ", "sound_when_slow = ", "picture_format = ", "show_speed = ", "less_lag = ", "input_mode = "):  # (not the volume: at 100 % it cannot go up)
     check(re.search("^" + part, by_keys[1], re.M), f"and writes: {part}", by_keys[1][-600:])  # (the file has the same words in its comments)
 for name, got in (("cross", by_cross), ("left stick", by_stick)):
     first = next((f"line {i + 1}: {a!r} by keyboard, {b!r}" for i, (a, b) in enumerate(zip(by_keys[0], got[0])) if a != b), f"{len(by_keys[0])} lines by keyboard, {len(got[0])}")
@@ -84,5 +86,25 @@ check(code == 0 and len(answers) == len(steps) + 1, "the page Show keys is opene
 for i, ((step, wanted), answer) in enumerate(zip(steps, answers)):
     menu = [line for line in answer.splitlines() if line.startswith("[menu]")]
     check(menu and wanted in menu[-1] if wanted else not menu, f"step {i + 1}, {step}: {wanted or 'nothing is said'}", str(menu))
+# The picture format: what was chosen outside the menu, the older line in keys.ini, and what the menu writes. Right is pressed once in every row.
+def formats(before="", **extra):
+    code, log, keys = run(" ".join(KEYS[step] for step in ["menu"] + ["right", "down"] * ROWS + ["back"]), before, extra)
+    said = re.findall(r"^\[(?:menu|video)\] picture format[: ]*(.*)$", log, re.M)
+    return said if code == 0 else [f"exit code {code}: {log[-400:]}"], dict(re.findall(r"^(picture_format|widescreen) = (\S+)", keys, re.M)), log
+
+
+with ThreadPoolExecutor(5) as pool:
+    plain, locked, kept, older, wide = [job.result() for job in (pool.submit(formats), pool.submit(formats, PS2_PICTURE_FORMAT="16:9"), pool.submit(formats, PS2_PICTURE_FORMAT="16:9", PS2_PICTURE_FORMAT_KEEP="1"),
+                                                                 pool.submit(formats, "widescreen = on\n"), pool.submit(formats, "picture_format = wide\n"))]
+camera = not any("no wide camera" in line for line in wide[0])  # this game's camera can be made wider
+after = "wide" if camera else "4:3"  # what comes after 16:9
+check(plain[0] == ["16:9"] and plain[1] == {"picture_format": "16:9"}, "the menu goes from 4:3 to 16:9 and writes it", str(plain[:2]))
+check(locked[0] == ["16:9", "set at the start, not switched"] and not locked[1], "a format from outside stays for the run and is not written", str(locked[:2]))
+check(kept[0] == ["16:9", "16:9", after] and kept[1] == {"picture_format": after}, "one from a start window is written, and the menu can change it", str(kept[:2]))
+check(older[0] == ["16:9", after] and older[1] == {"picture_format": after, "widescreen": "off"}, "the older line counts, and both lines follow the menu", str(older[:2]))
+check(wide[0][1:] == (["4:3"] if camera else ["16:9"]), "the wide camera from keys.ini", str(wide[:2]))
+for name, got, size in (("4:3", plain, "960x720"), ("16:9", locked, "1280x720"), ("the older line", older, "1280x720"), ("wide", wide, "1280x720" if camera else "960x720")):
+    check(f"[video] requested {size}" in got[2], f"the window opens in the shape of the picture: {name}", "\n".join(line for line in got[2].splitlines() if "[video]" in line))
+
 print(f"menu with a controller: {failed} failed")
 sys.exit(1 if failed else 0)

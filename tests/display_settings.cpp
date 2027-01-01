@@ -55,6 +55,11 @@ int main() {
     s2.window = own;
     check(vsync_line(s2) == "VSync:  < on >" && lag_line(s2) == "Less input lag:  < off >" && speed_line(s2) == "Show speed:  < off >" && window_line(s2) == "Window size:  < 960x720 >", "lines that can be changed");
     check(std::string(lag_help(s2)) == "Less input lag; can cost speed on slow PCs.", "the price of less lag is beside it");
+    check(format_line(kOriginal, State::live) == "Picture format:  < 4:3 >" && format_line(kStretched, State::live) == "Picture format:  < 16:9 stretched >" &&
+              format_line(kWideCamera, State::locked) == "Picture format: wide camera" && format_line(kStretched, State::live, true) == "Picture format:  < 16:9 >" &&
+              format_line(kOriginal, State::live, false, "as set in the game") == "Picture format:  < as set in the game >", "the lines of the picture format");
+    check(next_format(kOriginal, 1, true) == kStretched && next_format(kStretched, 1, true) == kWideCamera && next_format(kWideCamera, 1, true) == kOriginal && next_format(kOriginal, -1, true) == kWideCamera, "three formats with a camera adapter");
+    check(next_format(kOriginal, 1, false) == kStretched && next_format(kStretched, 1, false) == kOriginal && next_format(kOriginal, -1, false) == kStretched, "two without");
     s2.vsync_state = vsync_state(false, true, false);
     s2.window_state = State::unavailable;
     check(vsync_line(s2) == "VSync: on" && window_line(s2) == "Window size: 960x720" && std::string(vsync_help(s2)) == "This system offers nothing else.", "lines that cannot, with the reason");

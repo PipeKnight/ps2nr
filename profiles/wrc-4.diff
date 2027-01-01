@@ -104,7 +104,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -860,6 +885,7 @@
+@@ -869,6 +894,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -112,7 +112,7 @@
      return t;
  }
  
-@@ -883,9 +909,9 @@
+@@ -892,9 +918,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -125,7 +125,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -955,6 +981,26 @@
+@@ -964,6 +990,26 @@
      return true;
  }
  
@@ -509,15 +509,18 @@
  } // namespace wheel_force
 --- a/host/window.cpp
 +++ b/host/window.cpp
-@@ -2,6 +2,7 @@
+@@ -2,9 +2,9 @@
  #include "big_stack_thread.hpp"
  #include "stick_map.hpp"
  
 +#include "ps2/wide.hpp"
  #include "ps2/system.hpp"
  #include "ps2/vu_live.hpp"
+-#include "ps2/wide.hpp"
  
-@@ -86,12 +87,12 @@
+ #ifdef _WIN32
+ #define NOMINMAX
+@@ -87,12 +87,12 @@
  
  #include "keymap.hpp"
  #include "full_screen.hpp"
@@ -532,7 +535,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -859,6 +860,13 @@
+@@ -874,6 +874,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -546,76 +549,27 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -2293,7 +2301,36 @@
-     }
- };
- 
-+// A window that still has the size it was opened with takes the shape of the picture when the game's own option changes it: the same
-+// height, wider or narrower around the same middle, as far as the screen allows. A size chosen by the player stays.
-+int g_own_width = 0, g_own_height = 0;  // the size this program gave the window; 0: chosen by the player
-+
-+void follow_shape() {
-+    static bool was = false;
-+    const bool wide = !ps2::wide::enabled() && ps2::wide::game_wide.load(std::memory_order_relaxed);
-+    if (wide == was || !g_window || !g_own_width) return;
-+    if (fullscreen::is_on(g_window) || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))) return;  // look again afterwards
-+    was = wide;
-+    int w = 0, h = 0, x = 0, y = 0;
-+    SDL_GetWindowSize(g_window, &w, &h);
-+    if (w != g_own_width || h != g_own_height) {
-+        g_own_width = 0;
-+        return;
-+    }
-+    SDL_GetWindowPosition(g_window, &x, &y);
-+    int shaped = wide ? h * 16 / 9 : h * 4 / 3, left = x + (w - shaped) / 2;
-+    SDL_Rect screen;
-+    if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(g_window), &screen) == 0) {
-+        shaped = std::min(shaped, screen.w);
-+        left = std::clamp(x + (w - shaped) / 2, screen.x, screen.x + screen.w - shaped);
-+    }
-+    g_own_width = shaped;
-+    SDL_SetWindowSize(g_window, shaped, h);
-+    SDL_SetWindowPosition(g_window, left, y);
-+}
-+
- void poll() {
-+    follow_shape();
-     window_stage("window thread: starting a pass of poll()");
-     if (!g_script.empty()) play_pad_script();
-     ps2::quick_watchdog();
-@@ -2338,6 +2375,8 @@
-             else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
-             else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
-         }
-+        if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
-+            ps2::wide::resize(e.window.data1, e.window.data2);
-         if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
-             int w = 0, h = 0;
-             SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2419,17 +2458,25 @@
+@@ -2470,17 +2477,25 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
--    static bool tex_wide = false;
--    if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
--        if (w != g_tex_w || h != g_tex_h) {
--            if (g_texture) SDL_DestroyTexture(g_texture);
--            g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
--        }
--        tex_wide = ps2::g_options.widescreen;  // the quick menu can switch it while the game runs
--        SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w) * (tex_wide ? 9 : 3) / (tex_wide ? 16 : 4));
 +    // PS2_NO_SDL_PICTURE=1 (a test aid): a machine without a screen draws every picture with SDL's software renderer. This leaves that
 +    // step out, so a timing run shows what the game itself costs.
 +    static const bool skip = std::getenv("PS2_NO_SDL_PICTURE") != nullptr;
 +    if (skip) {
 +        return;
 +    }
-+    if (w != g_tex_w || h != g_tex_h) {
-+        if (g_texture) SDL_DestroyTexture(g_texture);
-+        g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
+     if (w != g_tex_w || h != g_tex_h) {
+         if (g_texture) SDL_DestroyTexture(g_texture);
+         g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
          g_tex_w = w;
          g_tex_h = h;
      }
+-    // The picture's shape can change while its size stays: by the menu, by the game's own option, or with the window and a wide camera.
+-    const int shaped = static_cast<int>(static_cast<float>(w) / ps2::wide::aspect(ps2::g_options.widescreen) + 0.5f);
+-    int logical_w = 0, logical_h = 0;
+-    SDL_RenderGetLogicalSize(g_renderer, &logical_w, &logical_h);
+-    if (logical_w != static_cast<int>(w) || logical_h != shaped) SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), shaped);
 +    // The game can change its own format without changing the texture.
 +    const float aspect = ps2::wide::aspect(ps2::g_options.widescreen);
 +    const int lw = ps2::wide::enabled() ? static_cast<int>(aspect * 1080.f + 0.5f) : static_cast<int>(w);
@@ -626,7 +580,7 @@
      SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
      SDL_RenderClear(g_renderer);
      SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
-@@ -3100,17 +3147,29 @@
+@@ -3151,17 +3166,29 @@
  // (exit code CFFFFFFF, no crash line in the log). So the work runs on a helper thread (with the emulation's big stack)
  // while this thread lets SDL take the window's messages. SDL_PumpEvents only queues the events: a close request waits in the queue for
  // run_window, which handles it as usual.
@@ -657,7 +611,7 @@
  }
  
  // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
-@@ -3186,8 +3245,6 @@
+@@ -3249,8 +3276,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -666,26 +620,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3214,6 +3271,10 @@
-     // Window dimensions and the guest's aspect ratio are independent.
-     int width = ps2::g_options.widescreen ? 1280 : 960, height = 720;
-     const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
-+    if (requested.empty() && !ps2::g_options.widescreen) {
-+        g_own_width = width;
-+        g_own_height = height;
-+    }
-     if (!requested.empty()) {
-         int w = 0, h = 0;
-         char tail = 0;
-@@ -3230,6 +3291,7 @@
-         if (guard) ::fullscreen::set(g_window, true);
-         int actual_w = 0, actual_h = 0;
-         SDL_GetWindowSize(g_window, &actual_w, &actual_h);
-+        ps2::wide::resize(actual_w, actual_h);
-         std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
-                      fullscreen ? "desktop fullscreen" : "windowed");
-     }
-@@ -3444,8 +3506,8 @@
+@@ -3513,8 +3538,8 @@
      // (while_window_answers). The live resolution switch, the same kind of work, gets the same through while_busy (system.hpp). wgpu's
      // device, queue and pipelines may be made on any thread; the surface is made and set up below (attach_gpu), on this thread as before.
      // Only on Windows: the other systems keep their path as it was.
@@ -696,7 +631,7 @@
  #else
      ps2::init_graphics();
  #endif
-@@ -3478,6 +3540,9 @@
+@@ -3547,6 +3572,9 @@
          // Windows marks the window "not responding" and ends the program when it is clicked (ee_live.cpp, while_pumping).
          ps2::g_options.keep_alive = [] { poll(); };
          const int result = emulate();
@@ -706,7 +641,7 @@
          ps2::gs::close_backend();  // before its window and the libraries under it go, as in the branch with threads below
          finish_audio();
  #ifdef __APPLE__
-@@ -3555,6 +3620,9 @@
+@@ -3624,6 +3652,9 @@
          if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
      }
      emulation.join();
@@ -4510,14 +4445,15 @@
      }
 --- a/runtime/include/ps2/wide_game.hpp
 +++ b/runtime/include/ps2/wide_game.hpp
-@@ -1,19 +1,147 @@
+@@ -1,20 +1,148 @@
  #pragma once
 -// The game's adapter for ps2/wide.hpp, which includes this file. This one is empty: a game without an adapter keeps its 4:3 camera.
 -// A profile replaces it. It has to say:
 -//   adapter       true
 -//   centre        the middle of the picture in pixels of the game's frame
 -//   tick          every vblank: finds the camera in the game's memory, widens it to `target` and says so in `active`, or puts `active` back to
--//                 `original` when it does not find it. A camera that the translated code widens sets `active` there, and `remaining`.
+-//                 `original` when it does not find it. The player can switch the wide camera off at any time: a changed value in memory goes
+-//                 back then, so follow wish() and not `target`, and after a quick load (after_load) a changed value from the save too. A camera that the translated code widens sets `active` there, and `remaining`.
 -//   flat          whether a shape belongs to the flat layer, which keeps its form
 -//   clips         whether a scissor around such a shape has to move with it
 -// Recognise the camera by its values or by the code that uses it, never by an address alone: another edition has other addresses, and
@@ -4530,6 +4466,7 @@
 +struct Camera {
 +    unsigned code = 0, cursor = 0x100000;
 +    float last = .75f;
++    float own = .75f;  // what the game's own option chose, as far as it could be seen
 +
 +    static unsigned word(const unsigned char *p, int i) {
 +        unsigned value;
@@ -4544,8 +4481,9 @@
 +               word(p, 31) == 0xe6200640;
 +    }
 +    void update(unsigned char *ram, unsigned size) {
-+        const float ratio = target.load(std::memory_order_relaxed);
-+        if (!code && ratio <= original) return;
++        const float ratio = wish();
++        const bool saved = after_load > 0;  // the value can come from a quick save made in a window of another shape
++        if (!code && ratio <= original && !saved) return;
 +        if (code && !match(ram + code)) code = 0;
 +        if (!code) {
 +            active.store(original, std::memory_order_relaxed);
@@ -4567,11 +4505,13 @@
 +        float value;
 +        std::memcpy(&value, ram + offset, 4);
 +        // 0.75 and 0.5625 are what the game's own Aspect Ratio option writes: 4:3 and 16:9. The window decides in both cases.
-+        if (value != .75f && value != .5625f && value != last) {
++        const bool option = value == .75f || value == .5625f;
++        if (option && value != last) own = value;
++        if (!option && value != last && !(saved && value < .75f && value >= 1.f / widest)) {
 +            active.store(original, std::memory_order_relaxed);
 +            return;
 +        }
-+        last = 1.f / ratio;
++        last = enabled() ? 1.f / ratio : own;
 +        std::memcpy(ram + offset, &last, 4);
 +        active.store(ratio, std::memory_order_relaxed);
 +    }
@@ -4656,12 +4596,9 @@
 +inline constexpr int centre = 256;
 +
 +inline void tick(unsigned char *ram, unsigned size) {
-+    if (!enabled()) {
-+        follow_format(ram, size);
-+        return;
-+    }
 +    static Camera camera;
 +    camera.update(ram, size);
++    if (!enabled()) follow_format(ram, size);
 +}
 +
  template <class Shape>

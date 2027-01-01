@@ -183,10 +183,10 @@ const char *sharp_2d_word(int sharp) {
 
 std::string with_sharp_2d(const std::string &file_text, int sharp) { return with_line(file_text, "sharp2d", std::string("sharp_2d = ") + sharp_2d_word(sharp)); }
 
-std::string with_widescreen(const std::string &file_text, bool on) {
-    const std::string out = with_line(file_text, "widescreen", std::string("widescreen = ") + (on ? "on" : "off"));
-    // the word of Bomberman Kart and Enthusia: kept in step for a player who goes back
-    return has_line(out, "pictureformat") ? with_line(out, "pictureformat", on ? "picture_format = 16:9" : "picture_format = 4:3") : out;
+std::string with_picture_format(const std::string &file_text, int format) {
+    const std::string out = with_line(file_text, "pictureformat", std::string("picture_format = ") + display_settings::kFormatWords[format]);
+    // the older line: kept in step for a player who goes back to an older version
+    return has_line(out, "widescreen") ? with_line(out, "widescreen", format == display_settings::kStretched ? "widescreen = on" : "widescreen = off") : out;
 }
 
 const char *deinterlace_word(int mode) {
@@ -522,7 +522,12 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
     // a few spellings people will try
     actions["jump"] = Cross, actions["x"] = Cross, actions["pause"] = Start, actions["keycard"] = Help;
     int number = 0;
-    bool own_wide = false;  // a line 'widescreen' counts before 'picture_format', wherever it stands
+    // 'picture_format' and its older form 'widescreen'. The menu keeps both in step, so when they disagree, somebody changed the older one later.
+    int old_format = -1, new_format = -1;
+    const auto choose_format = [&] {
+        const bool agree = old_format < 0 || (new_format >= 0 && old_format == (new_format == display_settings::kStretched));
+        config.picture_format = agree ? new_format : old_format;
+    };
     std::size_t pos = 0;
     while (pos <= text.size()) {
         std::size_t end = text.find('\n', pos);
@@ -600,14 +605,15 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
         }
         if (name == "widescreen") {
             const std::string v = squash(value);
-            if (v == "on" || v == "1" || v == "169") config.widescreen = 1, own_wide = true;
-            else if (v == "off" || v == "0" || v == "43") config.widescreen = 0, own_wide = true;
+            if (v == "on" || v == "1" || v == "169") old_format = 1;
+            else if (v == "off" || v == "0" || v == "43") old_format = 0;
             else bad("widescreen is on or off, ignored");
+            choose_format();
             continue;
         }
         if (name == "pictureformat") {
-            if (value != "4:3" && value != "16:9") bad("picture_format is 4:3 or 16:9, ignored");
-            else if (!own_wide) config.widescreen = value == "16:9";
+            if (!display_settings::parse_format(trim(value), new_format)) bad("picture_format is 4:3, 16:9 or wide, ignored");
+            choose_format();
             continue;
         }
         if (name == "deinterlace") {
@@ -839,9 +845,12 @@ std::string default_file_text() {
         "# 60 copy (or 60 flip, for a game that swaps two buffers) is for a menu that is slow because the game draws several pictures per\n"
         "# refresh and the TV shows only one: the game then waits for the next refresh. Speed and pictures a second stay the same.\n"
         "# pace = 30\n"
-        "\n# Widescreen: on shows a 16:9 picture (with the game's widescreen patch, when it has one), off the console's 4:3. The quick\n"
-        "# menu (F1) switches it while the game runs and writes it here. Without this line the game's own setting is used.\n"
-        "# widescreen = on\n"
+        "\n# The picture format. The quick menu (F1) switches it while the game runs and writes it here. PS2_PICTURE_FORMAT, when it is\n"
+        "# set, wins over this line. Without both the game's own setting is used.\n"
+        "#   4:3    the console's picture\n"
+        "#   16:9   the whole picture at 16:9: stretched, or with more to see when the game has a widescreen patch\n"
+        "#   wide   the game's camera shows more and nothing is stretched, in games that have this choice in the menu\n"
+        "# picture_format = 16:9\n"
         "\n# The sound; the quick menu (F1, Sound) changes these while the game runs and writes them here. volume: 0 to 100 percent, 100 is\n"
         "# the game's own loudness. mute_in_background: silent while another window is in front. sound_device: default, or a device's\n"
         "# name as the menu wrote it. sound_when_slow: stretched (no gaps when the game runs slow) or as_it_comes (with gaps);\n"

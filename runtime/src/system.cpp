@@ -840,6 +840,7 @@ bool load_state(const std::uint8_t *data, std::size_t size) {
         machine_state(r);
         achievements_restored = true;
         program_after_load();
+        wide::loaded();
         // The state's memory may come from a build with other patches (a cave's data words, a table): put the patches that hold
         // every frame back now, before the first frame runs, not at its end.
         apply_patches(false);

@@ -4,7 +4,8 @@
 //   adapter       true
 //   centre        the middle of the picture in pixels of the game's frame
 //   tick          every vblank: finds the camera in the game's memory, widens it to `target` and says so in `active`, or puts `active` back to
-//                 `original` when it does not find it. A camera that the translated code widens sets `active` there, and `remaining`.
+//                 `original` when it does not find it. The player can switch the wide camera off at any time: a changed value in memory goes
+//                 back then, so follow wish() and not `target`, and after a quick load (after_load) a changed value from the save too. A camera that the translated code widens sets `active` there, and `remaining`.
 //   flat          whether a shape belongs to the flat layer, which keeps its form
 //   clips         whether a scissor around such a shape has to move with it
 // Recognise the camera by its values or by the code that uses it, never by an address alone: another edition has other addresses, and

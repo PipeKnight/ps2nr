@@ -67,7 +67,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -860,6 +884,7 @@
+@@ -869,6 +893,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -75,7 +75,7 @@
      return t;
  }
  
-@@ -883,9 +908,9 @@
+@@ -892,9 +917,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -88,7 +88,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -955,6 +980,26 @@
+@@ -964,6 +989,26 @@
      return true;
  }
  
@@ -341,7 +341,7 @@
      SDL_Quit();
 --- a/host/window.cpp
 +++ b/host/window.cpp
-@@ -86,12 +86,12 @@
+@@ -87,12 +87,12 @@
  
  #include "keymap.hpp"
  #include "full_screen.hpp"
@@ -356,7 +356,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -859,6 +859,13 @@
+@@ -874,6 +874,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -370,7 +370,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1024,6 +1031,30 @@
+@@ -1039,6 +1046,30 @@
      }
  }
  
@@ -401,7 +401,7 @@
  void poll_port(int port) {
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
-@@ -1103,11 +1134,11 @@
+@@ -1118,11 +1149,11 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -415,7 +415,7 @@
          }
          const bool pad_steers = lx == 0x80;  // no key steers
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
-@@ -1115,7 +1146,13 @@
+@@ -1130,7 +1161,13 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
@@ -430,7 +430,7 @@
      // In the background the system sends nothing new, but the last stick and trigger would stay as they were: the game would go on with them.
      // (A test script goes on without the window in front.)
      const bool unfocused = g_background && g_script.empty();
-@@ -2419,6 +2456,12 @@
+@@ -2470,6 +2507,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -440,9 +440,9 @@
 +    if (skip) {
 +        return;
 +    }
-     static bool tex_wide = false;
-     if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
-         if (w != g_tex_w || h != g_tex_h) {
+     if (w != g_tex_w || h != g_tex_h) {
+         if (g_texture) SDL_DestroyTexture(g_texture);
+         g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
 @@ -1,5 +1,3 @@

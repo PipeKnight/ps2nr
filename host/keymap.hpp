@@ -64,7 +64,7 @@ struct Config {
     int renderer = -1;         // who draws at the next start: 0 classic (the painter), 1 pcsx2 (PCSX2's renderer), -1 when the file has no 'renderer' line
     int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
     std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
-    int widescreen = -1;       // the quick menu's widescreen switch: 1 on (16:9), 0 off (4:3), -1 when the file has no 'widescreen' line
+    int picture_format = -1;   // the quick menu's picture format (display_settings::Format), -1 when the file has no line for it
     int deinterlace = 0;       // 0 auto (an interlaced picture's two fields blended), 1 off (the field alone), 2 blend (three lines of each picture)
     int bilinear = -1;         // the soft and crisp looks' filter: -1 auto (as the look says), 0 off (nearest), 1 smooth, 2 sharp
     display_settings::Values display;  // VSync, speed display, window size
@@ -95,8 +95,8 @@ const char *renderer_word(int renderer);  // "classic", "pcsx2"
 // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)
 std::string with_sharp_2d(const std::string &file_text, int sharp);
 const char *sharp_2d_word(int sharp);  // "soft", "sharp", "sharpest"
-// the same for the 'widescreen' line (on / off; the quick menu writes it the moment it switches)
-std::string with_widescreen(const std::string &file_text, bool on);
+// the same for the 'picture_format' line (4:3 / 16:9 / wide; the quick menu writes it the moment it switches). An older 'widescreen' line follows.
+std::string with_picture_format(const std::string &file_text, int format);
 // the same for the 'deinterlace' line (auto / off / blend)
 const char *deinterlace_word(int mode);
 std::string with_deinterlace(const std::string &file_text, int mode);

@@ -16,7 +16,7 @@
 namespace quickmenu {
 
 enum class Command {
-    none, resume, save, load, look, renderer, scale, tex_pack, sharp_2d, deinterlace, bilinear, overscan, widescreen, fullscreen, keys, quit,
+    none, resume, save, load, look, renderer, scale, tex_pack, sharp_2d, deinterlace, bilinear, overscan, picture_format, fullscreen, keys, quit,
     change_keys,        // the main menu's entry that opens the controls/keys page
     input_mode,         // controls page: cycle InputMode (Keyboard + Mouse | Controller)
     edit_keys,          // the page Show keys: keys.ini in the system's editor (Windows)
@@ -59,8 +59,8 @@ struct Values {
     int overscan = 0;           // overscan crop preset (0 off, 1 3%, 2 5%, 3 7%, 4 10%)
     int deinterlace = 0;        // 0 auto, 1 off, 2 blend (classic renderer only; hidden with PCSX2's)
     int bilinear = -1;          // -1 auto (as the look says), 0 off (nearest), 1 smooth, 2 sharp (classic renderer only; hidden with PCSX2's)
-    bool widescreen = false;    // 16:9 picture (and the game's widescreen patch words, when the run has them)
-    bool widescreen_built = false;  // the 16:9 picture is built into the game (its patch): the row cannot switch it
+    int format = 0;             // the picture format (display_settings::Format)
+    bool format_built = false, format_locked = false, format_real = false;  // 16:9 is built into the game (its patch); set from outside; the game itself draws 16:9 then
     bool fullscreen = false;
     // the controls/keys page: input mode, controller selector, 2-column binding rows, and status note
     int input_mode = 0;            // 0 KeyboardMouse, 1 Controller

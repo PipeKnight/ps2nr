@@ -4,6 +4,7 @@
 
 #include "ps2/system.hpp"
 #include "ps2/vu_live.hpp"
+#include "ps2/wide.hpp"
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -243,6 +244,20 @@ std::string g_note_text;  // not empty while the note is up
 std::string g_speed_text;  // the pictures a second of the last second (Show speed)
 bool g_sixty_now = false, g_sixty_next = false, g_sixty_locked = false;  // 60 pictures a second in a game made for 50 (PS2_HZ): this run's, and keys.ini's for the next start
 bool g_vsync_locked = false, g_lag_locked = false, g_size_locked = false;  // set from outside: PS2_PRESENT_MODE, PS2_PICTURE_QUEUE, PS2_WINDOW_SIZE
+int g_format = display_settings::kOriginal;  // the picture format of this run
+bool g_format_locked = false;                // set from outside: PS2_PICTURE_FORMAT, PS2_WIDE_CAMERA
+
+// At once; the game's own widescreen words follow at its next frame (ps2::set_widescreen).
+void use_picture_format(int format) {
+    if (format == display_settings::kWideCamera && !ps2::wide::game::adapter) format = display_settings::kOriginal;
+    g_format = format;
+    ps2::wide::wanted = format == display_settings::kWideCamera;
+    ps2::set_widescreen(format == display_settings::kStretched);
+}
+
+// Whether a window of the program's own size should be wide
+bool wide_window() { return ps2::wide::enabled() || ps2::widescreen_wanted() || ps2::wide::game_wide.load(std::memory_order_relaxed); }
+
 int g_menu_retries = 0;  // the first picture of a new swap chain can fail: ask again
 bool set_vsync(bool on);
 Uint32 g_note_until = 0;
@@ -1309,7 +1324,7 @@ void step_window_size(int step) {
     SDL_GetWindowSize(g_window, &now.w, &now.h);
     SDL_GetWindowPosition(g_window, &x, &y);
     const display_settings::Size room{screen.w - left - right, screen.h - top - bottom};
-    const auto size = display_settings::next(display_settings::offered(room, ps2::g_options.widescreen), now, step);
+    const auto size = display_settings::next(display_settings::offered(room, wide_window()), now, step);
     SDL_SetWindowSize(g_window, size.w, size.h);
     const auto inside = [](int at, int low, int high) { return std::max(low, std::min(at, high)); };
     SDL_SetWindowPosition(g_window, inside(x + (now.w - size.w) / 2, screen.x + left, screen.x + screen.w - right - size.w),
@@ -1347,8 +1362,10 @@ void menu_paint(bool show_again = true) {
         v.overscan = g_overscan;
         v.deinterlace = g_keys.deinterlace;
         v.bilinear = g_keys.bilinear;
-        v.widescreen = ps2::widescreen_wanted();
-        v.widescreen_built = ps2::g_options.widescreen_built;
+        v.format = g_format;
+        v.format_built = ps2::g_options.widescreen_built;
+        v.format_locked = g_format_locked;
+        v.format_real = !ps2::g_options.wide_patches.empty();
         v.fullscreen = fullscreen::is_on(g_window);
         if (g_menu.on_keys_page()) {
             v.input_mode = static_cast<int>(g_keys.input_mode);
@@ -1746,6 +1763,14 @@ void show_key_page(const char *why) {
 }
 
 // what an entry does; step is -1 or 1 for left and right (Enter and a click go forward)
+// The player's choice from now on
+void keep_picture_format(int format) {
+    use_picture_format(format);
+    g_keys.picture_format = format;
+    std::fprintf(stderr, "[menu] picture format %s\n", display_settings::kFormatWords[format]);
+    rewrite_keys_file([format](const std::string &t) { return keymap::with_picture_format(t, format); }, "picture format");
+}
+
 void menu_command(quickmenu::Command c, int step) {
     using quickmenu::Command;
     switch (c) {
@@ -1823,19 +1848,14 @@ void menu_command(quickmenu::Command c, int step) {
         std::fprintf(stderr, "[menu] overscan crop: %s\n", kCrop[g_overscan]);
         break;
     }
-    case Command::widescreen: {
-        // takes effect at the game's next frame (the 16:9 stretch and the game's widescreen words together; ps2::set_widescreen)
-        if (ps2::g_options.widescreen_built) {
-            set_notice("Widescreen: 16:9 is built into this game");
-            std::fprintf(stderr, "[menu] widescreen: 16:9 is built into this game, not switched\n");
+    case Command::picture_format: {
+        if (ps2::g_options.widescreen_built || g_format_locked) {
+            set_notice(ps2::g_options.widescreen_built ? "Picture format: 16:9 is built into this game" : "Picture format: set at the start, outside this menu");
+            std::fprintf(stderr, "[menu] picture format: %s, not switched\n", ps2::g_options.widescreen_built ? "16:9 is built into this game" : "set at the start");
             break;
         }
-        const bool on = !ps2::widescreen_wanted();
-        ps2::set_widescreen(on);
-        g_keys.widescreen = on ? 1 : 0;
-        set_notice(std::string("Widescreen: ") + (on ? "16:9" : "4:3"));
-        std::fprintf(stderr, "[menu] widescreen %s\n", on ? "on" : "off");
-        rewrite_keys_file([on](const std::string &t) { return keymap::with_widescreen(t, on); }, "widescreen setting");
+        keep_picture_format(display_settings::next_format(g_format, step, ps2::wide::game::adapter));
+        set_notice(std::string("Picture format: ") + display_settings::kFormatWords[g_format]);
         break;
     }
     case Command::fullscreen: toggle_fullscreen(); break;
@@ -2293,7 +2313,36 @@ struct EventTimer {
     }
 };
 
+// A window that still has the size it was opened with takes the shape of the picture when the menu or the game's own option changes it: the
+// same height, wider or narrower around the same middle, as far as the screen allows. A size chosen by the player stays.
+int g_own_width = 0, g_own_height = 0;  // the size this program gave the window; 0: chosen by the player
+bool g_own_wide = false;                // and whether that was the wide shape
+
+void follow_shape() {
+    const bool wide = wide_window();
+    if (wide == g_own_wide || !g_window || !g_own_width) return;
+    if (fullscreen::is_on(g_window) || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))) return;  // look again afterwards
+    g_own_wide = wide;
+    int w = 0, h = 0, x = 0, y = 0;
+    SDL_GetWindowSize(g_window, &w, &h);
+    if (w != g_own_width || h != g_own_height) {
+        g_own_width = 0;
+        return;
+    }
+    SDL_GetWindowPosition(g_window, &x, &y);
+    int shaped = wide ? h * 16 / 9 : h * 4 / 3, left = x + (w - shaped) / 2;
+    SDL_Rect screen;
+    if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(g_window), &screen) == 0) {
+        shaped = std::min(shaped, screen.w);
+        left = std::clamp(x + (w - shaped) / 2, screen.x, screen.x + screen.w - shaped);
+    }
+    g_own_width = shaped;
+    SDL_SetWindowSize(g_window, shaped, h);
+    SDL_SetWindowPosition(g_window, left, y);
+}
+
 void poll() {
+    follow_shape();
     window_stage("window thread: starting a pass of poll()");
     if (!g_script.empty()) play_pad_script();
     ps2::quick_watchdog();
@@ -2338,6 +2387,8 @@ void poll() {
             else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
             else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
         }
+        if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
+            ps2::wide::resize(e.window.data1, e.window.data2);
         if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
             int w = 0, h = 0;
             SDL_GetWindowSizeInPixels(g_window, &w, &h);
@@ -2419,17 +2470,17 @@ void poll() {
 }
 
 void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
-    static bool tex_wide = false;
-    if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
-        if (w != g_tex_w || h != g_tex_h) {
-            if (g_texture) SDL_DestroyTexture(g_texture);
-            g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
-        }
-        tex_wide = ps2::g_options.widescreen;  // the quick menu can switch it while the game runs
-        SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w) * (tex_wide ? 9 : 3) / (tex_wide ? 16 : 4));
+    if (w != g_tex_w || h != g_tex_h) {
+        if (g_texture) SDL_DestroyTexture(g_texture);
+        g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
         g_tex_w = w;
         g_tex_h = h;
     }
+    // The picture's shape can change while its size stays: by the menu, by the game's own option, or with the window and a wide camera.
+    const int shaped = static_cast<int>(static_cast<float>(w) / ps2::wide::aspect(ps2::g_options.widescreen) + 0.5f);
+    int logical_w = 0, logical_h = 0;
+    SDL_RenderGetLogicalSize(g_renderer, &logical_w, &logical_h);
+    if (logical_w != static_cast<int>(w) || logical_h != shaped) SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), shaped);
     SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
     SDL_RenderClear(g_renderer);
     SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
@@ -3147,12 +3198,24 @@ bool open_window(bool fullscreen) {
     }
     g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
     load_keys();
-    // Widescreen: the 'widescreen' line of keys.ini (the quick menu writes it) wins over --widescreen, so the player's last choice stays.
-    if (g_keys.widescreen >= 0 && ps2::g_options.widescreen_built) {
-        std::fprintf(stderr, "[video] widescreen = %s in %s is ignored: this game's 16:9 patch is built in\n", g_keys.widescreen ? "on" : "off", g_keys_path.c_str());
-    } else if (g_keys.widescreen >= 0) {
-        ps2::g_options.widescreen = g_keys.widescreen != 0;
-        std::fprintf(stderr, "[video] widescreen %s from %s\n", g_keys.widescreen ? "on" : "off", g_keys_path.c_str());
+    // The picture format from outside counts for this run and locks the line in the menu. With PS2_PICTURE_FORMAT_KEEP=1 (a start window) it is the
+    // player's choice from now on, as if made in the menu. Then comes the line in keys.ini, which wins over --widescreen: the last choice stays.
+    int format = ps2::wide::enabled() ? display_settings::kWideCamera : -1;
+    if (const std::string word = ps2::os::env("PS2_PICTURE_FORMAT"); !word.empty() && !display_settings::parse_format(word, format))
+        std::fprintf(stderr, "[video] PS2_PICTURE_FORMAT=%s is not 4:3, 16:9 or wide, ignored\n", word.c_str());
+    const bool keep_format = format >= 0 && ps2::os::env("PS2_PICTURE_FORMAT_KEEP") == "1";
+    g_format_locked = format >= 0 && !keep_format;
+    if (format < 0) format = g_keys.picture_format;
+    if (ps2::g_options.widescreen_built) {
+        if (format >= 0) std::fprintf(stderr, "[video] the picture format %s is ignored: this game's 16:9 patch is built in\n", display_settings::kFormatWords[format]);
+        g_format = display_settings::kStretched;
+    } else if (format >= 0) {
+        if (keep_format && format != g_keys.picture_format) keep_picture_format(format);
+        else use_picture_format(format);
+        ps2::g_options.widescreen = g_format == display_settings::kStretched;  // before the window is made
+        std::fprintf(stderr, "[video] picture format %s%s\n", display_settings::kFormatWords[g_format], g_format == format ? "" : ": this game has no wide camera");
+    } else {
+        g_format = ps2::g_options.widescreen ? display_settings::kStretched : display_settings::kOriginal;
     }
     // The inner resolution: PS2_SCALE when it is set, else the 'scale' line of keys.ini (the quick menu writes it), else 1. It is read
     // when the graphics start (run_window, after this), so setting it here is in time.
@@ -3212,8 +3275,13 @@ bool open_window(bool fullscreen) {
     g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
     const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
     // Window dimensions and the guest's aspect ratio are independent.
-    int width = ps2::g_options.widescreen ? 1280 : 960, height = 720;
+    int width = wide_window() ? 1280 : 960, height = 720;
     const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
+    if (requested.empty()) {
+        g_own_width = width;
+        g_own_height = height;
+        g_own_wide = wide_window();
+    }
     if (!requested.empty()) {
         int w = 0, h = 0;
         char tail = 0;
@@ -3230,6 +3298,7 @@ bool open_window(bool fullscreen) {
         if (guard) ::fullscreen::set(g_window, true);
         int actual_w = 0, actual_h = 0;
         SDL_GetWindowSize(g_window, &actual_w, &actual_h);
+        ps2::wide::resize(actual_w, actual_h);
         std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
                      fullscreen ? "desktop fullscreen" : "windowed");
     }

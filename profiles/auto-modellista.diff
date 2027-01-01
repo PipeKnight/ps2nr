@@ -608,7 +608,7 @@
      set(Start, {SDL_SCANCODE_ESCAPE});
      set(Select, {SDL_SCANCODE_TAB, SDL_SCANCODE_BACKSPACE});
      set(Roll, {SDL_SCANCODE_LCTRL, kMouseX1});
-@@ -589,6 +593,14 @@
+@@ -594,6 +598,14 @@
              else bad("renderer is classic or pcsx2, ignored");
              continue;
          }
@@ -623,7 +623,7 @@
          if (name == "sharp2d") {
              const std::string v = squash(value);
              int found = -1;
-@@ -635,11 +647,6 @@
+@@ -641,11 +653,6 @@
              else config.volume = static_cast<int>(v);
              continue;
          }
@@ -635,7 +635,7 @@
          if (name == "mute" || name == "muteinbackground") {
              const std::string v = squash(value);
              bool &on = name == "mute" ? config.mute : config.mute_background;
-@@ -735,7 +742,7 @@
+@@ -741,7 +748,7 @@
              if (!lookup(token, input)) {
                  bad("'" + token + "' is not a key or mouse button, that one is ignored");
              } else if (is_reserved(input)) {
@@ -644,7 +644,7 @@
              } else if (std::find(inputs.begin(), inputs.end(), input) == inputs.end()) {
                  inputs.push_back(input);
              }
-@@ -770,8 +777,8 @@
+@@ -776,8 +783,8 @@
          "# Keys are written the English way: Space, Enter, Esc, Tab, Left Shift, Left Ctrl, Backspace, Up, Down, A, B, 1, 2, ...\n"
          "# and mean the place on the keyboard, whatever is printed there: on a German keyboard 'Z' is the key labelled Y.\n"
          "# Mouse: Left Mouse, Right Mouse, Middle Mouse, Mouse X1 and Mouse X2 (the two side buttons), Wheel Up, Wheel Down.\n"
@@ -655,7 +655,7 @@
          "# A line that cannot be read is ignored and written to the log (logs folder); the rest still works.\n"
          "\n";
      for (int a = 0; a < ActionCount; ++a) {
-@@ -803,15 +810,14 @@
+@@ -809,15 +816,14 @@
          "\n# The inner resolution: 1, 2, 3 or 4 times the console's (sharper, and more work for the graphics chip), up to 8 with the pcsx2\n"
          "# renderer. Used when the game starts; the quick menu (F1) writes it here. PS2_SCALE, when it is set, wins over this line.\n"
          "# scale = 1\n"
@@ -673,7 +673,7 @@
          "\n# The size of the window when the game does not fill the screen. The quick menu (F1) writes it here. PS2_WINDOW_SIZE, when it is\n"
          "# set, wins over this line.\n"
          "# window_size = 1280x960\n"
-@@ -847,8 +853,6 @@
+@@ -856,8 +862,6 @@
          "# name as the menu wrote it. sound_when_slow: stretched (no gaps when the game runs slow) or as_it_comes (with gaps);\n"
          "# PS2_AUDIO_STRETCH, when it is set, wins over that line.\n"
          "# volume = 100\n"
@@ -926,7 +926,15 @@
          unplug(0);
 --- a/host/quickmenu.cpp
 +++ b/host/quickmenu.cpp
-@@ -117,9 +117,9 @@
+@@ -110,16 +110,16 @@
+ constexpr int kEntries = 19;
+ constexpr Command kCommands[kEntries] = {Command::resume,      Command::save,     Command::load,       Command::look,       Command::renderer,
+                                          Command::scale,       Command::tex_pack, Command::sharp_2d, Command::deinterlace, Command::bilinear,   Command::overscan,
+-                                         Command::picture_format,  Command::display_page, Command::sound,   Command::keys,       Command::feel_page, Command::change_keys,
++                                         Command::widescreen,  Command::display_page, Command::sound,   Command::keys,       Command::feel_page, Command::change_keys,
+                                          Command::wheel,       Command::quit};
+ // the program's key for the same thing, shown dim at the right end of the entry
+ constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "", "", "", "", "", "F6", ""};
  constexpr int kTableRows = 10, kTableRowsMin = 6;  // lines of the binding table shown at once (fewer in a low window); the table scrolls
  constexpr int kMainPageChars = 48, kKeysPageChars = 64;
  constexpr int kRoomForRows = 19;  // the main page's letters are chosen as if it had this many rows, so they stay the same with 14 or 19
@@ -942,9 +950,9 @@
          static const char *const kCrop[] = {"off", "3%", "5%", "7%", "10%"};
          return std::string("Overscan crop:  < ") + kCrop[v.overscan >= 0 && v.overscan <= 4 ? v.overscan : 0] + " >";
      }
--    case Command::widescreen:
--        if (v.widescreen_built) return "Widescreen: 16:9 (built into this game)";
--        return std::string("Widescreen:  < ") + (v.widescreen ? "16:9" : "4:3") + " >";
+-    case Command::picture_format:
+-        if (v.format_built) return "Picture format: 16:9 (built into this game)";
+-        return display_settings::format_line(v.format, v.format_locked ? display_settings::State::locked : display_settings::State::live, v.format_real);
 +    case Command::widescreen: return "Aspect:  < " + v.aspect + " >";
      case Command::display_page: return "Display settings";
      case Command::sound: return v.mute ? "Sound: muted" : "Sound: volume " + std::to_string(v.volume) + "%";
@@ -1103,7 +1111,7 @@
      if (page_ == Page::wheel || page_ == Page::card) return Command::none;
      const Command c = kCommands[selected_];
      return c == Command::look || c == Command::renderer || c == Command::scale || c == Command::sharp_2d || c == Command::deinterlace ||
--                   c == Command::bilinear || c == Command::overscan || c == Command::widescreen || c == Command::fullscreen ||
+-                   c == Command::bilinear || c == Command::overscan || c == Command::picture_format || c == Command::fullscreen ||
 +                   c == Command::bilinear || c == Command::overscan || c == Command::widescreen || c == Command::hud_mode || c == Command::hud_margin || c == Command::vsync || c == Command::fullscreen ||
                     (c == Command::tex_pack && tex_pack_usable_)
                 ? c
@@ -1288,7 +1296,7 @@
  namespace quickmenu {
  
  enum class Command {
--    none, resume, save, load, look, renderer, scale, tex_pack, sharp_2d, deinterlace, bilinear, overscan, widescreen, fullscreen, keys, quit,
+-    none, resume, save, load, look, renderer, scale, tex_pack, sharp_2d, deinterlace, bilinear, overscan, picture_format, fullscreen, keys, quit,
 +    none, resume, save, load, look, renderer, scale, tex_pack, sharp_2d, deinterlace, bilinear, overscan, widescreen, hud_mode, hud_margin, vsync, fullscreen, keys, quit,
 +    aspect, performance_overlay, reset_hud, reset_graphics, headroom,
 +    image_filter, sharpening, reset_image, crt_profile, crt_scanline, crt_mask,
@@ -1315,10 +1323,14 @@
  
  enum class CaptureColumn : std::uint8_t { None = 0, KeyboardMouse = 1, Controller = 2 };
  
-@@ -61,6 +64,24 @@
+@@ -59,8 +62,26 @@
+     int overscan = 0;           // overscan crop preset (0 off, 1 3%, 2 5%, 3 7%, 4 10%)
+     int deinterlace = 0;        // 0 auto, 1 off, 2 blend (classic renderer only; hidden with PCSX2's)
      int bilinear = -1;          // -1 auto (as the look says), 0 off (nearest), 1 smooth, 2 sharp (classic renderer only; hidden with PCSX2's)
-     bool widescreen = false;    // 16:9 picture (and the game's widescreen patch words, when the run has them)
-     bool widescreen_built = false;  // the 16:9 picture is built into the game (its patch): the row cannot switch it
+-    int format = 0;             // the picture format (display_settings::Format)
+-    bool format_built = false, format_locked = false, format_real = false;  // 16:9 is built into the game (its patch); set from outside; the game itself draws 16:9 then
++    bool widescreen = false;    // 16:9 picture (and the game's widescreen patch words, when the run has them)
++    bool widescreen_built = false;  // the 16:9 picture is built into the game (its patch): the row cannot switch it
 +    std::string aspect = "4:3";
 +    bool aspect_locked = false;
 +    bool vsync = true;
@@ -1374,7 +1386,7 @@
      bool display_page_ = false;  // the page "Display settings" is shown instead of the main page, or "Sticks and triggers"
 --- a/host/window.cpp
 +++ b/host/window.cpp
-@@ -1,3 +1,7 @@
+@@ -1,10 +1,13 @@
 +#include "ps2/am_filters.hpp"
 +#include "../ally/ally_game.hpp"
 +#include "../ally/ally_steering.hpp"
@@ -1382,7 +1394,14 @@
  #include "window.hpp"
  #include "big_stack_thread.hpp"
  #include "stick_map.hpp"
-@@ -76,6 +80,8 @@
+ 
+ #include "ps2/system.hpp"
+ #include "ps2/vu_live.hpp"
+-#include "ps2/wide.hpp"
+ 
+ #ifdef _WIN32
+ #define NOMINMAX
+@@ -77,6 +80,8 @@
  #include <chrono>
  #include <cmath>
  #include <filesystem>
@@ -1391,7 +1410,7 @@
  #include <functional>
  #include <cstdint>
  #include <cstdio>
-@@ -84,8 +90,8 @@
+@@ -85,8 +90,8 @@
  #include <thread>
  #include <vector>
  
@@ -1401,7 +1420,7 @@
  #include "auto_scale.hpp"
  #include "mic.hpp"
  #include "quickmenu.hpp"
-@@ -97,10 +103,10 @@
+@@ -98,10 +103,10 @@
  #include "ps2/crash.hpp"
  #include "ps2/hitch.hpp"
  #include "ps2/os.hpp"
@@ -1413,7 +1432,7 @@
  #include "sound_out.hpp"
  #include "stretch.hpp"
  #include "../runtime/src/gs/backend.hpp"
-@@ -229,9 +235,20 @@
+@@ -230,9 +235,20 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
@@ -1435,16 +1454,30 @@
  bool g_renderer_locked = false, g_other_renderer = false;  // PS2_GS was set before the start; PCSX2's renderer drew when the scale was last looked at
  bool g_scale_locked = false;  // PS2_SCALE was set before the start: keys.ini does not count
  // The filter of upscaled 2D art (PS2_SHARP_2D: 0 soft, 1 sharp, 2 sharpest), the same way: this run's and keys.ini's for the next start.
-@@ -242,7 +259,7 @@
+@@ -243,21 +259,7 @@
  std::string g_note_text;  // not empty while the note is up
  std::string g_speed_text;  // the pictures a second of the last second (Show speed)
  bool g_sixty_now = false, g_sixty_next = false, g_sixty_locked = false;  // 60 pictures a second in a game made for 50 (PS2_HZ): this run's, and keys.ini's for the next start
 -bool g_vsync_locked = false, g_lag_locked = false, g_size_locked = false;  // set from outside: PS2_PRESENT_MODE, PS2_PICTURE_QUEUE, PS2_WINDOW_SIZE
+-int g_format = display_settings::kOriginal;  // the picture format of this run
+-bool g_format_locked = false;                // set from outside: PS2_PICTURE_FORMAT, PS2_WIDE_CAMERA
+-
+-// At once; the game's own widescreen words follow at its next frame (ps2::set_widescreen).
+-void use_picture_format(int format) {
+-    if (format == display_settings::kWideCamera && !ps2::wide::game::adapter) format = display_settings::kOriginal;
+-    g_format = format;
+-    ps2::wide::wanted = format == display_settings::kWideCamera;
+-    ps2::set_widescreen(format == display_settings::kStretched);
+-}
+-
+-// Whether a window of the program's own size should be wide
+-bool wide_window() { return ps2::wide::enabled() || ps2::widescreen_wanted() || ps2::wide::game_wide.load(std::memory_order_relaxed); }
+-
 +bool g_lag_locked = false, g_size_locked = false;  // set from outside: PS2_PICTURE_QUEUE, PS2_WINDOW_SIZE
  int g_menu_retries = 0;  // the first picture of a new swap chain can fail: ask again
  bool set_vsync(bool on);
  Uint32 g_note_until = 0;
-@@ -269,6 +286,9 @@
+@@ -284,6 +286,9 @@
          std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
          return false;
      }
@@ -1454,7 +1487,7 @@
      return true;
  }
  
-@@ -651,7 +671,8 @@
+@@ -666,7 +671,8 @@
  // Lines starting with # are comments. Controller input then counts while the window is in the background too, so a test
  // does not depend on which window has the focus.
  struct Step {
@@ -1464,7 +1497,7 @@
      std::uint64_t frame = 0, frames = 0;
      Kind kind = kPlug;
      int pad = 0, control = 0, value = 0;
-@@ -661,7 +682,19 @@
+@@ -676,7 +682,19 @@
      std::uint64_t until = 0;
      int pad = 0, control = 0;
      bool axis = false;
@@ -1484,7 +1517,7 @@
  
  struct VirtualPad {
      SDL_Joystick *joystick = nullptr;
-@@ -719,6 +752,12 @@
+@@ -734,6 +752,12 @@
              step.kind = Step::kButton;
              step.control = SDL_GameControllerGetButtonFromString(name);
              ok = step.control != SDL_CONTROLLER_BUTTON_INVALID;
@@ -1497,7 +1530,7 @@
          } else if (ok && w == "axis" && std::sscanf(line, "%*u %*s %*d %*s %d %llu", &value, &frames) == 2) {
              step.kind = Step::kAxis;
              step.control = SDL_GameControllerGetAxisFromString(name);
-@@ -798,7 +837,8 @@
+@@ -813,7 +837,8 @@
              ++h;
              continue;
          }
@@ -1507,7 +1540,7 @@
              if (h->axis) SDL_JoystickSetVirtualAxis(j, h->control, raw_axis(h->control, 0));
              else SDL_JoystickSetVirtualButton(j, h->control, SDL_RELEASED);
          }
-@@ -806,6 +846,19 @@
+@@ -821,6 +846,19 @@
      }
      for (; g_next_step < g_script.size() && g_script[g_next_step].frame <= now; ++g_next_step) {
          const Step &s = g_script[g_next_step];
@@ -1527,7 +1560,7 @@
          if (s.kind == Step::kPlug || s.kind == Step::kUnplug) {
              plug_virtual(s.pad, s.kind == Step::kPlug, s.control);
              continue;
-@@ -840,7 +893,7 @@
+@@ -855,7 +893,7 @@
  void sound_settings_changed();
  
  // Reads keys.ini; writes it with the defaults when it is missing. A line that cannot be read is logged and ignored.
@@ -1536,7 +1569,7 @@
      std::string text;
      bool have = false;
      if (std::FILE *f = ps2::os::open(g_keys_path, "rb")) {
-@@ -871,11 +924,11 @@
+@@ -886,11 +924,11 @@
      for (const std::string &p : problems) std::fprintf(stderr, "[keys] %s, %s\n", g_keys_path.c_str(), p.c_str());
      g_keys = config;
      analog_feel::now = config.analog.settings();
@@ -1551,7 +1584,7 @@
      if (!g_lag_locked) ps2::set_picture_queue(display_settings::picture_queue(g_keys.display.less_lag));
      apply_video_options();
      remember_keys_time();
-@@ -951,7 +1004,7 @@
+@@ -966,7 +1004,7 @@
          case keymap::kMouseX2: return (mouse & SDL_BUTTON_X2MASK) != 0;
          case keymap::kWheelUp: return static_cast<Sint32>(g_wheel_up_until - now) > 0;
          case keymap::kWheelDown: return static_cast<Sint32>(g_wheel_down_until - now) > 0;
@@ -1560,7 +1593,7 @@
          }
      };
      const auto any = [&](int action) {
-@@ -1024,7 +1077,15 @@
+@@ -1039,7 +1077,15 @@
      }
  }
  
@@ -1576,7 +1609,7 @@
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
      // the buttons that brake and accelerator press: with a wheel its table can name others (wheel.hpp)
-@@ -1080,7 +1141,7 @@
+@@ -1095,7 +1141,7 @@
              const bool pending = !now || now - select_since[port] < 300;
              if (triggers && !st && (pending || select_combo[port]))
                  shifted[port] |= pressed & (kL1 | kR1);
@@ -1585,7 +1618,7 @@
                  select_combo[port] = true;
                  select_tap_until[port] = 0;
              }
-@@ -1110,10 +1171,25 @@
+@@ -1125,10 +1171,25 @@
              r2 = r2_p;
          }
          const bool pad_steers = lx == 0x80;  // no key steers
@@ -1612,7 +1645,7 @@
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
      if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
      // In the background the system sends nothing new, but the last stick and trigger would stay as they were: the game would go on with them.
-@@ -1140,7 +1216,7 @@
+@@ -1155,7 +1216,7 @@
          std::string names;
          for (int i = 0; i < 16; ++i)
              if (pressed & (1u << i)) names += std::string(" ") + kNames[i];
@@ -1621,7 +1654,7 @@
                       static_cast<unsigned long long>(ps2::frames_run()), port + 1, pressed, names.empty() ? " none" : names.c_str(), lx, ly, rx, ry,
                       pressed & pedal_bits[0] ? l2 : 0, pressed & pedal_bits[1] ? r2 : 0);
      }
-@@ -1197,13 +1273,28 @@
+@@ -1212,13 +1273,28 @@
      refresh_title();
      std::fprintf(stderr, "[video] picture look %d: %s\n", g_look, keymap::look_name(g_look));
      if (g_look_forced) return;
@@ -1651,7 +1684,7 @@
  }
  
  void window_pixels(int &w, int &h) {
-@@ -1212,7 +1303,7 @@
+@@ -1227,7 +1303,7 @@
      else SDL_GetWindowSizeInPixels(g_window, &w, &h);
  }
  
@@ -1660,7 +1693,7 @@
  int max_scale() {
      const ps2::gs::Backend *b = ps2::gs::backend_on() ? ps2::gs::g_backend.load() : nullptr;
      return b ? static_cast<int>(b->max_scale) : 4;
-@@ -1220,7 +1311,8 @@
+@@ -1235,7 +1311,8 @@
  
  // The resolution of now into keys.ini for the next start.
  void keep_scale(int scale) {
@@ -1670,7 +1703,16 @@
      rewrite_keys_file([scale](const std::string &t) { return keymap::with_scale(t, scale); }, "resolution");
  }
  
-@@ -1322,7 +1414,7 @@
+@@ -1324,7 +1401,7 @@
+     SDL_GetWindowSize(g_window, &now.w, &now.h);
+     SDL_GetWindowPosition(g_window, &x, &y);
+     const display_settings::Size room{screen.w - left - right, screen.h - top - bottom};
+-    const auto size = display_settings::next(display_settings::offered(room, wide_window()), now, step);
++    const auto size = display_settings::next(display_settings::offered(room, ps2::g_options.widescreen), now, step);
+     SDL_SetWindowSize(g_window, size.w, size.h);
+     const auto inside = [](int at, int low, int high) { return std::max(low, std::min(at, high)); };
+     SDL_SetWindowPosition(g_window, inside(x + (now.w - size.w) / 2, screen.x + left, screen.x + screen.w - right - size.w),
+@@ -1337,7 +1414,7 @@
  void menu_paint(bool show_again = true) {
      if (show_again) g_menu_redraw = true;
      const bool speed = g_keys.display.show_speed && !g_speed_text.empty();
@@ -1679,7 +1721,7 @@
      if (!g_overlay_on) {
          if (g_gpu_present) show_panel(nullptr);
          return;
-@@ -1330,14 +1422,14 @@
+@@ -1345,14 +1422,14 @@
      int w = 0, h = 0;
      window_pixels(w, h);
      if (g_menu.is_open()) {
@@ -1696,10 +1738,15 @@
          v.scale_locked = false;
          v.sharp_now = g_sharp_now;
          v.sharp_next = g_sharp_next;
-@@ -1348,6 +1440,34 @@
+@@ -1362,10 +1439,36 @@
+         v.overscan = g_overscan;
          v.deinterlace = g_keys.deinterlace;
          v.bilinear = g_keys.bilinear;
-         v.widescreen = ps2::widescreen_wanted();
+-        v.format = g_format;
+-        v.format_built = ps2::g_options.widescreen_built;
+-        v.format_locked = g_format_locked;
+-        v.format_real = !ps2::g_options.wide_patches.empty();
++        v.widescreen = ps2::widescreen_wanted();
 +        v.aspect = ps2::aspect_name(ps2::g_options.aspect);
 +        v.hud_edge_anchored = ps2::hud_edge_anchored();
 +        v.hud_margin = ps2::hud_edge_margin();
@@ -1728,10 +1775,11 @@
 +        v.frame_time = g_frame_time;
 +        v.simulation_fps = g_simulation_fps;
 +        v.game_speed = g_game_speed;
-         v.widescreen_built = ps2::g_options.widescreen_built;
++        v.widescreen_built = ps2::g_options.widescreen_built;
          v.fullscreen = fullscreen::is_on(g_window);
          if (g_menu.on_keys_page()) {
-@@ -1370,7 +1490,6 @@
+             v.input_mode = static_cast<int>(g_keys.input_mode);
+@@ -1387,7 +1490,6 @@
              }
          }
          v.volume = g_keys.volume;
@@ -1739,7 +1787,7 @@
          v.mute = g_keys.mute;
          v.mute_background = g_keys.mute_background;
          v.sound_device = g_sound_open.empty() ? "System default" : ps2sound::shown_device(g_sound_open, ps2sound::find_device(g_sound_devices, g_sound_open) + 1);
-@@ -1379,8 +1498,17 @@
+@@ -1396,8 +1498,17 @@
          v.slow_locked = g_slow_locked;
          v.sound_note = g_sound_note;
          g_menu.draw(w, h, v, g_menu_picture);
@@ -1758,7 +1806,7 @@
      } else {
          quickmenu::Menu::draw_note(w, h, g_note_text, g_menu_picture);
      }
-@@ -1428,6 +1556,7 @@
+@@ -1445,6 +1556,7 @@
      SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
      draw_menu_sdl();
      SDL_RenderPresent(g_renderer);
@@ -1766,7 +1814,7 @@
  }
  
  void open_menu(const char *why) {
-@@ -1466,13 +1595,12 @@
+@@ -1483,13 +1595,12 @@
  void close_menu(const char *why) {
      if (!g_menu.is_open()) return;
      wheel::stop();
@@ -1785,9 +1833,18 @@
      g_slow_watch.reset();
      for (bool &blocked : g_block_input) blocked = true;
      menu_paint();  // takes the panel away (shown at once, before the game's next picture)
-@@ -1747,6 +1875,11 @@
+@@ -1763,15 +1874,12 @@
+ }
  
  // what an entry does; step is -1 or 1 for left and right (Enter and a click go forward)
+-// The player's choice from now on
+-void keep_picture_format(int format) {
+-    use_picture_format(format);
+-    g_keys.picture_format = format;
+-    std::fprintf(stderr, "[menu] picture format %s\n", display_settings::kFormatWords[format]);
+-    rewrite_keys_file([format](const std::string &t) { return keymap::with_picture_format(t, format); }, "picture format");
+-}
+-
  void menu_command(quickmenu::Command c, int step) {
 +    const auto apply_filters = [] {
 +        configure_filters();
@@ -1797,7 +1854,7 @@
      using quickmenu::Command;
      switch (c) {
      case Command::none: menu_paint(); return;  // (Quit asked once: the entry shows the question)
-@@ -1767,20 +1900,12 @@
+@@ -1792,20 +1900,12 @@
          ps2::quick_request(ps2::QuickKey::renderer);
          return;
      case Command::look: cycle_look(step); break;
@@ -1823,7 +1880,7 @@
      case Command::tex_pack:
          if (!ps2::tex_pack_loaded()) {
              set_notice("This renderer found no file it can use in the texture pack");
-@@ -1796,7 +1921,8 @@
+@@ -1821,7 +1921,8 @@
              break;
          }
          g_sharp_next = (g_sharp_next + step + 3) % 3;
@@ -1833,10 +1890,14 @@
          rewrite_keys_file([](const std::string &t) { return keymap::with_sharp_2d(t, g_sharp_next); }, "2D art filter");
          set_notice(std::string("Text and menus: ") + keymap::sharp_2d_word(g_sharp_next) + (g_sharp_next == g_sharp_now ? "" : ", used when the game starts the next time"));
          std::fprintf(stderr, "[menu] 2D art %s for the next start (this run: %s)\n", keymap::sharp_2d_word(g_sharp_next), keymap::sharp_2d_word(g_sharp_now));
-@@ -1823,21 +1949,141 @@
+@@ -1848,16 +1949,141 @@
          std::fprintf(stderr, "[menu] overscan crop: %s\n", kCrop[g_overscan]);
          break;
      }
+-    case Command::picture_format: {
+-        if (ps2::g_options.widescreen_built || g_format_locked) {
+-            set_notice(ps2::g_options.widescreen_built ? "Picture format: 16:9 is built into this game" : "Picture format: set at the start, outside this menu");
+-            std::fprintf(stderr, "[menu] picture format: %s, not switched\n", ps2::g_options.widescreen_built ? "16:9 is built into this game" : "set at the start");
 +    case Command::image_filter:
 +        if (g_image_filter_locked) {
 +            set_notice("Image filtering is set by the command line or PS2_IMAGE_FILTER");
@@ -1849,8 +1910,10 @@
 +    case Command::sharpening:
 +        if (g_sharpening_locked) {
 +            set_notice("Sharpening is set by the command line or PS2_SHARPENING");
-+            break;
-+        }
+             break;
+         }
+-        keep_picture_format(display_settings::next_format(g_format, step, ps2::wide::game::adapter));
+-        set_notice(std::string("Picture format: ") + display_settings::kFormatWords[g_format]);
 +        g_sharpening = std::clamp(g_sharpening + step * 0.05f, 0.0f, 1.0f);
 +        enhanced::settings().sharpening = g_sharpening;
 +        apply_filters();
@@ -1897,8 +1960,8 @@
 +        enhanced::settings().crt_brightness = defaults.crt_brightness;
 +        enhanced::settings().crt_sharpness = defaults.crt_sharpness;
 +        apply_filters();
-+        break;
-+    }
+         break;
+     }
 +    case Command::performance_overlay:
 +        enhanced::settings().performance_overlay = !enhanced::settings().performance_overlay;
 +        if (!enhanced::save()) set_notice("Could not save graphics.ini");
@@ -1941,29 +2004,19 @@
 +        break;
 +    }
 +    case Command::aspect:
-     case Command::widescreen: {
--        // takes effect at the game's next frame (the 16:9 stretch and the game's widescreen words together; ps2::set_widescreen)
--        if (ps2::g_options.widescreen_built) {
--            set_notice("Widescreen: 16:9 is built into this game");
--            std::fprintf(stderr, "[menu] widescreen: 16:9 is built into this game, not switched\n");
++    case Command::widescreen: {
 +        if (ps2::g_options.aspect_forced) {
 +            set_notice("Aspect set by the launcher");
-             break;
-         }
--        const bool on = !ps2::widescreen_wanted();
--        ps2::set_widescreen(on);
--        g_keys.widescreen = on ? 1 : 0;
--        set_notice(std::string("Widescreen: ") + (on ? "16:9" : "4:3"));
--        std::fprintf(stderr, "[menu] widescreen %s\n", on ? "on" : "off");
--        rewrite_keys_file([on](const std::string &t) { return keymap::with_widescreen(t, on); }, "widescreen setting");
++            break;
++        }
 +        static constexpr const char *modes[] = {"auto", "4:3", "16:9", "16:10", "21:9", "32:9"};
 +        const auto mode = (static_cast<int>(ps2::g_options.aspect) + 6 + step) % 6;
 +        enhanced::settings().aspect = modes[mode];
 +        ps2::set_aspect(modes[mode]);
 +        am_auto_aspect();
 +        if (!enhanced::save()) set_notice("Could not save graphics.ini");
-         break;
-     }
++        break;
++    }
 +    case Command::hud_mode:
 +    case Command::hud_margin: {
 +        auto &prefs = enhanced::settings();
@@ -1985,7 +2038,7 @@
      case Command::fullscreen: toggle_fullscreen(); break;
      case Command::wheel:
          show_wheel_page();
-@@ -1931,13 +2177,6 @@
+@@ -1951,13 +2177,6 @@
          switch_sound_device();
          if (g_beep_on) g_beep_request = kBeepVolumeKind;
          break;
@@ -1999,7 +2052,7 @@
      case Command::sound_slow:
          if (g_slow_locked || !g_pipe) {
              set_notice("Sound when the game is slow is set by PS2_AUDIO_STRETCH; remove it to choose here");
-@@ -1955,13 +2194,6 @@
+@@ -1975,13 +2194,6 @@
          edit_keys_file();
  #endif
          break;
@@ -2013,7 +2066,7 @@
      case Command::display_page: case Command::feel_page: break;  // (the menu has switched to it)
      case Command::stick_preset: case Command::stick_dead: case Command::stick_response: case Command::trigger_start: case Command::trigger_end: case Command::feel_defaults: {
          const analog_feel::Settings was = analog_feel::now;
-@@ -2068,7 +2300,33 @@
+@@ -2088,7 +2300,33 @@
  bool menu_event(const SDL_Event &e) {
      using quickmenu::Command;
      if (wheel_page_event(e)) return true;
@@ -2047,7 +2100,7 @@
          if (e.type == SDL_KEYDOWN && !e.key.repeat && is_menu_key(e.key.keysym.scancode)) {
              open_menu((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode)).c_str());
              return true;
-@@ -2076,6 +2334,14 @@
+@@ -2096,6 +2334,14 @@
          if (e.type == SDL_CONTROLLERBUTTONDOWN) {
              SDL_GameController *pad = SDL_GameControllerFromInstanceID(e.cbutton.which);
              const int b = e.cbutton.button;
@@ -2062,7 +2115,7 @@
              const bool both = pad && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::Select]) &&
                                pad_bind_pressed(pad, g_keys.pad_inputs[keymap::Start]);
              if (b == SDL_CONTROLLER_BUTTON_GUIDE || both) {
-@@ -2099,7 +2365,7 @@
+@@ -2119,7 +2365,7 @@
      switch (e.type) {
      case SDL_KEYDOWN: {
          const SDL_Scancode k = e.key.keysym.scancode;
@@ -2071,34 +2124,78 @@
              close_menu("its key");
              return true;
          }
-@@ -2338,6 +2604,7 @@
+@@ -2313,36 +2559,7 @@
+     }
+ };
+ 
+-// A window that still has the size it was opened with takes the shape of the picture when the menu or the game's own option changes it: the
+-// same height, wider or narrower around the same middle, as far as the screen allows. A size chosen by the player stays.
+-int g_own_width = 0, g_own_height = 0;  // the size this program gave the window; 0: chosen by the player
+-bool g_own_wide = false;                // and whether that was the wide shape
+-
+-void follow_shape() {
+-    const bool wide = wide_window();
+-    if (wide == g_own_wide || !g_window || !g_own_width) return;
+-    if (fullscreen::is_on(g_window) || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))) return;  // look again afterwards
+-    g_own_wide = wide;
+-    int w = 0, h = 0, x = 0, y = 0;
+-    SDL_GetWindowSize(g_window, &w, &h);
+-    if (w != g_own_width || h != g_own_height) {
+-        g_own_width = 0;
+-        return;
+-    }
+-    SDL_GetWindowPosition(g_window, &x, &y);
+-    int shaped = wide ? h * 16 / 9 : h * 4 / 3, left = x + (w - shaped) / 2;
+-    SDL_Rect screen;
+-    if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(g_window), &screen) == 0) {
+-        shaped = std::min(shaped, screen.w);
+-        left = std::clamp(x + (w - shaped) / 2, screen.x, screen.x + screen.w - shaped);
+-    }
+-    g_own_width = shaped;
+-    SDL_SetWindowSize(g_window, shaped, h);
+-    SDL_SetWindowPosition(g_window, left, y);
+-}
+-
+ void poll() {
+-    follow_shape();
+     window_stage("window thread: starting a pass of poll()");
+     if (!g_script.empty()) play_pad_script();
+     ps2::quick_watchdog();
+@@ -2387,8 +2604,7 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
+-        if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
+-            ps2::wide::resize(e.window.data1, e.window.data2);
 +        if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) am_auto_aspect();
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2419,14 +2686,14 @@
+@@ -2470,22 +2686,23 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
--    static bool tex_wide = false;
--    if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
+-    if (w != g_tex_w || h != g_tex_h) {
+-        if (g_texture) SDL_DestroyTexture(g_texture);
+-        g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
 +    static float tex_aspect = 0;
 +    if (w != g_tex_w || h != g_tex_h || tex_aspect != ps2::display_aspect()) {
-         if (w != g_tex_w || h != g_tex_h) {
-             if (g_texture) SDL_DestroyTexture(g_texture);
-             g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
-         }
--        tex_wide = ps2::g_options.widescreen;  // the quick menu can switch it while the game runs
--        SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w) * (tex_wide ? 9 : 3) / (tex_wide ? 16 : 4));
++        if (w != g_tex_w || h != g_tex_h) {
++            if (g_texture) SDL_DestroyTexture(g_texture);
++            g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
++        }
 +        tex_aspect = ps2::display_aspect();  // the quick menu can switch it while the game runs
 +        SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w / tex_aspect + 0.5f));
          g_tex_w = w;
          g_tex_h = h;
      }
-@@ -2435,6 +2702,7 @@
+-    // The picture's shape can change while its size stays: by the menu, by the game's own option, or with the window and a wide camera.
+-    const int shaped = static_cast<int>(static_cast<float>(w) / ps2::wide::aspect(ps2::g_options.widescreen) + 0.5f);
+-    int logical_w = 0, logical_h = 0;
+-    SDL_RenderGetLogicalSize(g_renderer, &logical_w, &logical_h);
+-    if (logical_w != static_cast<int>(w) || logical_h != shaped) SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), shaped);
+     SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
+     SDL_RenderClear(g_renderer);
      SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
      draw_menu_sdl();
      SDL_RenderPresent(g_renderer);
@@ -2106,7 +2203,7 @@
  }
  
  void present() {
-@@ -2670,28 +2938,33 @@
+@@ -2721,28 +2938,33 @@
          if (g_auto_scale.needs_audio_reserve() && g_pipe) g_pipe->cover_scale_change(audio_seconds());
          if (lower) {
              g_auto_lowered = true;
@@ -2150,7 +2247,7 @@
      }
      g_other_renderer = other;
      if (!start) {
-@@ -2710,6 +2983,22 @@
+@@ -2761,6 +2983,22 @@
      const double seconds = static_cast<double>(now - start) / static_cast<double>(SDL_GetPerformanceFrequency());
      if (seconds < 1.0) return;
      const int target_hz = ps2::pictures_a_second() == 50.0 ? 50 : 60;
@@ -2173,17 +2270,29 @@
      if (!mixed) {
          const auto size = ps2::render_extent::read();
          if (!size.empty() && size.front() == '0' + cur_scale) {
-@@ -3146,14 +3435,30 @@
+@@ -3197,26 +3435,30 @@
          if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges or 0 to 5, ignored\n", word.c_str());
      }
      g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
 -    load_keys();
--    // Widescreen: the 'widescreen' line of keys.ini (the quick menu writes it) wins over --widescreen, so the player's last choice stays.
--    if (g_keys.widescreen >= 0 && ps2::g_options.widescreen_built) {
--        std::fprintf(stderr, "[video] widescreen = %s in %s is ignored: this game's 16:9 patch is built in\n", g_keys.widescreen ? "on" : "off", g_keys_path.c_str());
--    } else if (g_keys.widescreen >= 0) {
--        ps2::g_options.widescreen = g_keys.widescreen != 0;
--        std::fprintf(stderr, "[video] widescreen %s from %s\n", g_keys.widescreen ? "on" : "off", g_keys_path.c_str());
+-    // The picture format from outside counts for this run and locks the line in the menu. With PS2_PICTURE_FORMAT_KEEP=1 (a start window) it is the
+-    // player's choice from now on, as if made in the menu. Then comes the line in keys.ini, which wins over --widescreen: the last choice stays.
+-    int format = ps2::wide::enabled() ? display_settings::kWideCamera : -1;
+-    if (const std::string word = ps2::os::env("PS2_PICTURE_FORMAT"); !word.empty() && !display_settings::parse_format(word, format))
+-        std::fprintf(stderr, "[video] PS2_PICTURE_FORMAT=%s is not 4:3, 16:9 or wide, ignored\n", word.c_str());
+-    const bool keep_format = format >= 0 && ps2::os::env("PS2_PICTURE_FORMAT_KEEP") == "1";
+-    g_format_locked = format >= 0 && !keep_format;
+-    if (format < 0) format = g_keys.picture_format;
+-    if (ps2::g_options.widescreen_built) {
+-        if (format >= 0) std::fprintf(stderr, "[video] the picture format %s is ignored: this game's 16:9 patch is built in\n", display_settings::kFormatWords[format]);
+-        g_format = display_settings::kStretched;
+-    } else if (format >= 0) {
+-        if (keep_format && format != g_keys.picture_format) keep_picture_format(format);
+-        else use_picture_format(format);
+-        ps2::g_options.widescreen = g_format == display_settings::kStretched;  // before the window is made
+-        std::fprintf(stderr, "[video] picture format %s%s\n", display_settings::kFormatWords[g_format], g_format == format ? "" : ": this game has no wide camera");
+-    } else {
+-        g_format = ps2::g_options.widescreen ? display_settings::kStretched : display_settings::kOriginal;
 +    load_keys(true);
 +    const auto &prefs = enhanced::settings();
 +    g_keys.scale = prefs.scale;
@@ -2211,7 +2320,7 @@
      // The inner resolution: PS2_SCALE when it is set, else the 'scale' line of keys.ini (the quick menu writes it), else 1. It is read
      // when the graphics start (run_window, after this), so setting it here is in time.
      g_scale_locked = !ps2::os::env("PS2_SCALE").empty();
-@@ -3171,12 +3476,7 @@
+@@ -3234,12 +3476,7 @@
              std::fprintf(stderr, "[video] %s asks for the pcsx2 renderer, which is not in this program: the classic one draws\n", g_keys_path.c_str());
          }
      }
@@ -2225,7 +2334,7 @@
      g_size_locked = !ps2::os::env("PS2_WINDOW_SIZE").empty();
      SDL_Rect screen{};
      if (SDL_GetDisplayUsableBounds(0, &screen) != 0) screen = {};
-@@ -3186,10 +3486,7 @@
+@@ -3249,10 +3486,7 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -2237,7 +2346,7 @@
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
      g_scale_next = g_scale_now;
      ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
-@@ -3202,17 +3499,20 @@
+@@ -3265,23 +3499,21 @@
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
@@ -2255,12 +2364,18 @@
      g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
      const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
      // Window dimensions and the guest's aspect ratio are independent.
--    int width = ps2::g_options.widescreen ? 1280 : 960, height = 720;
+-    int width = wide_window() ? 1280 : 960, height = 720;
 +    int width = static_cast<int>(720 * ps2::display_aspect()), height = 720;
      const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
+-    if (requested.empty()) {
+-        g_own_width = width;
+-        g_own_height = height;
+-        g_own_wide = wide_window();
+-    }
      if (!requested.empty()) {
          int w = 0, h = 0;
-@@ -3228,6 +3528,8 @@
+         char tail = 0;
+@@ -3296,9 +3528,10 @@
      g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
      if (g_window) {
          if (guard) ::fullscreen::set(g_window, true);
@@ -2268,8 +2383,11 @@
 +        std::fprintf(stderr, "[window] started %s\n", ::fullscreen::is_on(g_window) ? "fullscreen" : "windowed");
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
+-        ps2::wide::resize(actual_w, actual_h);
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
-@@ -3453,6 +3755,7 @@
+                      fullscreen ? "desktop fullscreen" : "windowed");
+     }
+@@ -3522,6 +3755,7 @@
      g_other_renderer = ps2::gs::backend_on();
      g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
      g_auto_scale.enabled = g_auto_scale.enabled && !g_other_renderer && g_scale_now == 2;
@@ -2277,7 +2395,7 @@
      std::fprintf(stderr, "[window] %s\n", !g_gpu_present ? "presenting through SDL" : ps2::gs::backend_on() ? "presented by PCSX2's renderer" : "presenting through WebGPU");
      if (g_other_renderer && ps2::gs::backend_automatic()) {  // said once, in the title bar, for as long as the start note
          g_notice_text = "No graphics chip for the classic renderer here: PCSX2's draws. F1 = menu";
-@@ -3483,6 +3786,10 @@
+@@ -3552,6 +3786,10 @@
  #ifdef __APPLE__
          destroy_metal_view();
  #endif
@@ -2288,7 +2406,7 @@
          return finish_window_run(result);
      }
      ps2::g_options.on_vblank = [] {
-@@ -3564,6 +3871,7 @@
+@@ -3633,6 +3871,7 @@
      wheel_force::stop();
      wheel::close();
      SDL_Quit();
@@ -3979,7 +4097,7 @@
  
  std::function<void()> event_action(int id, std::uint64_t at) {
      if (id == hw::kEventVblank) return vblank;
-@@ -853,6 +937,9 @@
+@@ -854,6 +938,9 @@
          // The memory was set from the state before the patches went back, and the program's units were looked at then (machine_state):
          // a state from a build with other code patches had other words at the units' sample points, and those units stayed off.
          check_program_units();
@@ -3989,7 +4107,7 @@
          g_resumed = true;
          std::fprintf(stderr, "[state] loaded frame %llu\n", static_cast<unsigned long long>(g_frames));
          return true;
-@@ -884,7 +971,7 @@
+@@ -885,7 +972,7 @@
  void service() {}
  void finish() {}
  void on_present(const gs::DisplayRegs &) {}
@@ -4776,7 +4894,7 @@
 +    int headroom_db = 0;
      int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
      std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
-     int widescreen = -1;       // the quick menu's widescreen switch: 1 on (16:9), 0 off (4:3), -1 when the file has no 'widescreen' line
+     int picture_format = -1;   // the quick menu's picture format (display_settings::Format), -1 when the file has no line for it
 @@ -71,7 +72,6 @@
      analog_feel::Lines analog;         // how the left stick and the triggers of a controller feel
      // the quick menu's Sound page (host/sound_out.hpp)
