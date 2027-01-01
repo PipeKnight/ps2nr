@@ -3164,7 +3164,7 @@
 +            m.put(0x200000 + 29 * 4, {0x46000803, 0x46001002, 0xe6200640});
 +            const auto held = [&m] { float f; std::memcpy(&f, &m.ram[0x47bb00], 4); return f; };
 +            const auto step = [&](int frames) { for (int i = 0; i < frames; ++i) c.update(m.ram.data(), static_cast<unsigned>(m.ram.size())); };
-+            target = shape, active = original;
++            target = shape, active = original, wanted = true;
 +            m.put(0x47bb00, narrow);
 +            step(3);
 +            check(near(held(), 1.f / shape) && active == shape, "4:3 in the game: the camera has the window's shape");
@@ -3180,7 +3180,7 @@
 +            step(1);
 +            check(held() == .5f && active == original, "another value is not touched");
 +        }
-+        target = active = original;
++        target = active = original, wanted = false;
 +    }
 +    std::printf("format test: %d checks, %d failed\n", checks, failed);
 +    return failed != 0;
