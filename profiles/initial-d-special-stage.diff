@@ -195,7 +195,7 @@
  SDL_Joystick *plug_unknown(int axes, int buttons, int hats, std::initializer_list<int> triggers, SDL_JoystickType type);
  void unplug_unknown(SDL_Joystick *j);
  
-@@ -534,12 +595,12 @@
+@@ -537,12 +598,12 @@
      unplug(0), plug(0), pump();
      check(on(0), "a break shorter than one picture is not shown to the game");
      drives(0, 0), out(0), later();
@@ -213,7 +213,7 @@
      out(0);
      check(on(0), "player 1 used the keyboard last: a controller that goes to sleep does not empty the port");
      in(0), drives(0, 0);
-@@ -767,6 +828,70 @@
+@@ -770,6 +831,70 @@
      return g_failed ? 1 : 0;
  }
  
@@ -284,7 +284,7 @@
  void test_start_hint() {
      const auto shown = [](int pictures, bool wanted, int menu_at, int other_until) {
          start_hint::Hint hint;
-@@ -797,6 +922,11 @@
+@@ -800,6 +925,11 @@
      ps2::iop::sio2::reset();
      if (wheel::enabled()) return test_wheel();
      pump();
@@ -296,7 +296,7 @@
  
      std::printf("port 1 with no controller (the keyboard drives it)\n");
      {
-@@ -805,6 +935,34 @@
+@@ -808,6 +938,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
  
@@ -331,7 +331,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -1250,6 +1408,7 @@
+@@ -1253,6 +1411,7 @@
          test_unknown_pads(profile.empty() || profile == "classic");
      }
      test_ports();
@@ -370,7 +370,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1150,6 +1157,30 @@
+@@ -1157,6 +1164,30 @@
      }
  }
  
@@ -401,7 +401,7 @@
  void poll_port(int port) {
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
-@@ -1229,11 +1260,11 @@
+@@ -1236,11 +1267,11 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -415,7 +415,7 @@
          }
          const bool pad_steers = lx == 0x80;  // no key steers
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
-@@ -1241,7 +1272,13 @@
+@@ -1248,7 +1279,13 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
@@ -430,7 +430,7 @@
      // In the background the system sends nothing new, but the last stick and trigger would stay as they were: the game would go on with them.
      // (A test script goes on without the window in front.)
      const bool unfocused = g_background && g_script.empty();
-@@ -2527,6 +2564,12 @@
+@@ -2534,6 +2571,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {

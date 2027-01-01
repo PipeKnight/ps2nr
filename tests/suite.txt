@@ -270,6 +270,7 @@ host  ps2logfoldtest
 host  ps2slowhinttest
 host  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ps2quickmenuinputtest
 host  tests/audio_menu.py {bin}/ps2audiomenutest
+host  @seconds=600 tests/menu_with_pad.py {bin}/ps2audiomenutest
 host  tests/second_start.py {bin}/ps2run
 host  @linux @may-skip tests/full_screen.py {bin}/ps2fullscreentest {bin}/ps2audiomenutest
 

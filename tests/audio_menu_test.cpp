@@ -439,6 +439,12 @@ int window(int count, char **commands, bool full) {
             mouse(c, true);
         } else if (c.starts_with("drag:")) {
             mouse(c, false);
+        } else if (c.starts_with("stick:")) {  // the left one, up and down
+            e.type = SDL_CONTROLLERAXISMOTION;
+            e.caxis.which = -1;
+            e.caxis.axis = SDL_CONTROLLER_AXIS_LEFTY;
+            e.caxis.value = static_cast<Sint16>(std::atoi(what.c_str()));
+            push(e);
         } else if (c == "size") {
             int w = 0, h = 0;
             SDL_GetWindowSize(SDL_GetWindowFromID(1), &w, &h);

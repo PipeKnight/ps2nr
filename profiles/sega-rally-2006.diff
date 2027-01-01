@@ -59,7 +59,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -2445,6 +2453,8 @@
+@@ -2452,6 +2460,8 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
@@ -68,7 +68,7 @@
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2526,7 +2536,18 @@
+@@ -2533,7 +2543,18 @@
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
  }
  
@@ -87,7 +87,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2538,11 +2559,28 @@
+@@ -2545,11 +2566,28 @@
          g_tex_w = w;
          g_tex_h = h;
      }
@@ -116,7 +116,7 @@
  }
  
  void present() {
-@@ -2551,7 +2589,14 @@
+@@ -2558,7 +2596,14 @@
          return;
      }
      std::uint32_t w = 0, h = 0;
@@ -132,7 +132,7 @@
  }
  
  double audio_seconds() { return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency()); }
-@@ -3338,6 +3383,7 @@
+@@ -3344,6 +3389,7 @@
          if (guard) ::fullscreen::set(g_window, true);
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
@@ -836,7 +836,7 @@
  
  #include <algorithm>
  #include <cmath>
-@@ -534,12 +535,12 @@
+@@ -537,12 +538,12 @@
      unplug(0), plug(0), pump();
      check(on(0), "a break shorter than one picture is not shown to the game");
      drives(0, 0), out(0), later();
@@ -854,7 +854,7 @@
      out(0);
      check(on(0), "player 1 used the keyboard last: a controller that goes to sleep does not empty the port");
      in(0), drives(0, 0);
-@@ -767,6 +768,68 @@
+@@ -770,6 +771,68 @@
      return g_failed ? 1 : 0;
  }
  
@@ -923,7 +923,7 @@
  void test_start_hint() {
      const auto shown = [](int pictures, bool wanted, int menu_at, int other_until) {
          start_hint::Hint hint;
-@@ -1059,11 +1122,11 @@
+@@ -1062,11 +1125,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
  
@@ -938,7 +938,7 @@
  
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -1080,15 +1143,15 @@
+@@ -1083,15 +1146,15 @@
  
          keys_page(0);
          press({kRight, kGuide});
@@ -958,7 +958,7 @@
  
          // two controllers of the same model
          unplug(0);
-@@ -1250,6 +1313,7 @@
+@@ -1253,6 +1316,7 @@
          test_unknown_pads(profile.empty() || profile == "classic");
      }
      test_ports();

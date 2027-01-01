@@ -521,6 +521,9 @@ void test_ports() {
     in(0), in(1);
     set_up_pad(1);
     check(drives(0, 0) && drives(1, 1), "A is player 1, B player 2");
+    button(0, SDL_CONTROLLER_BUTTON_BACK, true), button(0, SDL_CONTROLLER_BUTTON_START, true);
+    button(0, SDL_CONTROLLER_BUTTON_START, false), button(0, SDL_CONTROLLER_BUTTON_BACK, false);
+    check(!drives(0, 0) && drives(0, 0), "Select and Start together open the quick menu: Circle closes it and is not the game's, the next one is");
     out(1), out(0);
     check(on(0) == !pad_ports::kEmptyFrames && !on(1), "both pulled out: port 1 follows PS2_PAD_EMPTY, port 2 is empty");
     in(1);

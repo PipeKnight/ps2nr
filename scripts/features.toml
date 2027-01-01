@@ -18,7 +18,7 @@ test = "ps2keymaptest"
 id = "controls.reconnect"
 name = "A controller can be unplugged and plugged in again"
 found = ["host/window.cpp", "SDL_CONTROLLERDEVICEREMOVED"]
-untested = "the pad test leaves its controllers plugged in"
+test = "ps2padtest"
 
 [[feature]]
 id = "controls.players"
@@ -163,7 +163,7 @@ adapter = "which of its values can be drawn between two steps"
 id = "speed.auto-quality"
 name = "Resolution falls once when the graphics card is too slow"
 found = ["host/auto_scale.hpp", "AutoScale"]
-untested = "not written yet"
+test = "ps2stretchtest"
 
 [[feature]]
 id = "speed.auto-recover"
@@ -206,7 +206,7 @@ test = "ps2startsdltest"
 id = "sound.unplugged"
 name = "Sound goes on with another device when one is unplugged"
 found = ["host/window.cpp", "the sound device is gone"]
-untested = "not written yet"
+test = "tests/audio_menu.py"
 
 [[feature]]
 id = "saves.cards"
@@ -241,7 +241,7 @@ missing = "the engine cannot make one yet"
 id = "access.controller"
 name = "The F1 menu can be used with a controller"
 found = ["host/quickmenu.cpp", "set_input_mode"]
-untested = "the page of keys has a test, the way through the menu has none"
+test = "tests/menu_with_pad.py"
 
 [[feature]]
 id = "access.contrast"

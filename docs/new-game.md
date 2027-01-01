@@ -77,7 +77,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | Feature | Without a profile | Proof |
 |---|---|---|
 | Keyboard, mouse and controller, every button can be changed in F1 | Working | `ps2keymaptest` |
-| A controller can be unplugged and plugged in again | Working | no test: the pad test leaves its controllers plugged in |
+| A controller can be unplugged and plugged in again | Working | `ps2padtest` |
 | Up to four controllers | Working | `ps2padtest` |
 | Pressure of the buttons reaches the game | Working | `ps2padtest` |
 | Steering wheel with force feedback (racing games) | Working: with a wheel the system knows | no test: needs a wheel |
@@ -100,20 +100,20 @@ This is the report for a racing game without a profile. A test keeps this table 
 | 16:9 without stretching or black bars | Needs a game adapter: where its camera is |  |
 | 50 or 60 pictures a second, whichever the game is right at | Needs a game adapter: how far it moves on with each picture |  |
 | More pictures than the game draws | Needs a game adapter: which of its values can be drawn between two steps |  |
-| Resolution falls once when the graphics card is too slow | Working | no test: not written yet |
+| Resolution falls once when the graphics card is too slow | Working | `ps2stretchtest` |
 | Resolution comes back when the card has time again | Unavailable: the engine lowers it once and leaves it there |  |
 | New vector programs are compiled while the game runs and kept | Working: with the compiler that setup installs | `ps2vulivetest` |
 | All vector programs prepared before the first start, for every edition | Working: with a boot program that holds them unpacked; otherwise the setup needs its own way | `ps2vupreparetest` |
 | Volume, mute, mute in the background, device, slow-motion sound | Working | `tests/audio_menu.py` |
 | Mix headroom in F1: loud moments keep their shape | Working | `ps2spu2mixsaturatetest` |
 | Starts on a computer without a sound driver | Working | `ps2startsdltest` |
-| Sound goes on with another device when one is unplugged | Working | no test: not written yet |
+| Sound goes on with another device when one is unplugged | Working | `tests/audio_menu.py` |
 | Memory cards with staged writes and backups | Working | `tests/card_writer.py` |
 | Quick saves | Working | `tests/quick_load_pads.py` |
 | A second start is refused while the game runs | Working | `tests/second_start.py` |
 | Log and crash report | Working | no test: only the folding of repeated lines has a test |
 | One file for a report, without private data, made on request | Unavailable: the engine cannot make one yet |  |
-| The F1 menu can be used with a controller | Working | no test: the page of keys has a test, the way through the menu has none |
+| The F1 menu can be used with a controller | Working | `tests/menu_with_pad.py` |
 | High contrast, languages, less flashing | Unavailable: the engine has none of them yet |  |
 | RetroAchievements | Working: with an account and a build with achievements | no test: needs an account |
 | Says which disc is in the image, and whether it is another game or was cut short | Working | `tests/disc_check.py` |

@@ -957,6 +957,12 @@ void take_key_card_answer() {
 #endif
 }
 
+// A test without a screen: nobody can close a message box there.
+bool no_screen() {
+    const std::string driver = ps2::os::env("SDL_VIDEODRIVER");
+    return driver == "dummy" || driver == "offscreen";
+}
+
 // why: the name of the key that opened it, for the log (how a card opens that nobody meant to open is the question this answers)
 void show_key_card(const char *why) {
 #ifdef PS2_KEY_CARD_ON_A_THREAD
@@ -973,6 +979,7 @@ void show_key_card(const char *why) {
     const Uint32 since_focus = SDL_GetTicks() - g_focus_gained_ticks;
     std::fprintf(stderr, "[keys] the key card opens (%s; the window got the keyboard focus %s)\n", why,
                  g_focus_gained_ticks && since_focus < 3000 ? (std::to_string(since_focus) + " ms before").c_str() : "more than 3 s before or never");
+    if (no_screen()) return;
     SDL_SetRelativeMouseMode(SDL_FALSE);  // the box needs the pointer
     SDL_ShowCursor(SDL_ENABLE);
     g_card.opened = ps2::hitch::Clock::now();
@@ -3223,8 +3230,7 @@ void while_window_answers(const std::function<void()> &work) {
 
 // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
 void tell_player(const char *title, const char *text) {
-    const std::string driver = ps2::os::env("SDL_VIDEODRIVER");
-    if (driver == "dummy" || driver == "offscreen" || ps2::os::env("PS2_MESSAGE_BOX") == "0") return;
+    if (no_screen() || ps2::os::env("PS2_MESSAGE_BOX") == "0") return;
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title, text, nullptr);
 }
 
