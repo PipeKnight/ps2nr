@@ -9,3 +9,10 @@ names = ["wrc3", "wrc3worldrallychampionship"]
 [[disc]]
 serial = "SCES-51684"
 tested = ["1.01"]
+
+[start]  # the names that released versions use; players' files lie under them
+title = "WRC 3 Recomp"
+folder = "WRC3Recomp"
+card = "WRC3.ps2"
+variable = "WRC3"
+images = ["iso"]

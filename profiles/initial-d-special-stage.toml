@@ -6,3 +6,10 @@ genre = "racing"
 [[disc]]
 serial = "SLPM-65268"
 tested = ["1.01", "2.00"]
+
+[start]  # the names that released versions use; players' files lie under them
+title = "Initial D: Special Stage Recomp"
+folder = "InitialDSpecialStageRecomp"
+card = "InitialD.ps2"
+variable = "INITIAL_D"
+images = ["iso"]

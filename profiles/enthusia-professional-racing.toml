@@ -10,3 +10,10 @@ tested = ["1.01"]
 [[disc]]
 serial = "SLES-53125"
 tested = ["1.01"]
+
+[start]  # the names that released versions use; players' files lie under them
+title = "Enthusia Professional Racing Recomp"
+folder = "EnthusiaRecomp"
+card = "Enthusia.ps2"
+variable = "ENTHUSIA"
+images = ["iso", "bin"]

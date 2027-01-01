@@ -6,3 +6,10 @@ genre = "racing"
 [[disc]]
 serial = "SLUS-20174"
 tested = ["1.00"]
+
+[start]  # the names that released versions use; players' files lie under them
+title = "Rumble Racing Recomp"
+folder = "RumbleRacingRecomp"
+card = "RumbleRacing.ps2"
+variable = "RUMBLE_RACING"
+images = ["iso", "bin", "mdf"]

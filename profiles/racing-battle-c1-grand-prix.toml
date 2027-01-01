@@ -6,3 +6,10 @@ genre = "racing"
 [[disc]]
 serial = "SLPM-65897"
 tested = ["1.03"]
+
+[start]  # the names that released versions use; players' files lie under them
+title = "Racing Battle: C1 Grand Prix Recomp"
+folder = "RacingBattleRecomp"
+card = "RacingBattle.ps2"
+variable = "RACING_BATTLE"
+images = ["iso", "bin"]

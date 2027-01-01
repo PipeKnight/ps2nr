@@ -25,6 +25,20 @@ stays in profiles/GAME.diff. An almost empty profile is enough:
                                      #   none    the game sends no programs to the vector units
                                      # A game that is not in ps2nr yet gets no SDK without it. PS2_VU_STRICT=1 proves it with the disc.
     tested = ["1.00"]                # optional: versions that were really played. Without it the edition is recognised, nothing more.
+
+    [start]                          # optional: the start program on Windows (scripts/start_program.py). Without a line its value follows from the title:
+    title = "Example Game Recomp"    #   the program's name
+    folder = "ExampleGameRecomp"     #   the folder with the game's files. Once players have the game, this and the card's name must never change
+    card = "ExampleGame.ps2"         #   the memory card's file
+    variable = "EXAMPLE_GAME"        #   begins the names of the game's environment variables
+    images = ["iso"]                 #   the kinds of disc images it takes: iso, bin, mdf, img
+    note = "More is under F1."       #   a few words under the settings of the start window
+    space = [2560, 512]              #   MB that the setup needs, and that stay afterwards
+
+    [[start.setting]]                # optional: a setting of this game's own setup, beside those that every game has
+    name = "controls"
+    label = "Controls"
+    choices = [["Controller"], ["Steering wheel and pedals", "--controls wheel"]]   # words, and the options for the setup; the first one counts at first
 """
 from pathlib import Path
 import re
@@ -33,10 +47,13 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 GENRES = {"racing"}
-FIELDS = {"schema": int, "game": str, "title": str, "genre": str, "achievements": dict, "disc": list}
+FIELDS = {"schema": int, "game": str, "title": str, "genre": str, "achievements": dict, "disc": list, "start": dict}
 ACHIEVEMENTS = {"id": int, "names": list}
 DISC = {"serial": str, "boot": str, "also": list, "vectors": str, "tested": list}
 VECTORS = ("boot", "drive", "own", "none")
+START = {"title": str, "folder": str, "card": str, "variable": str, "images": list, "note": str, "space": list, "setting": list}
+SETTING = {"name": str, "label": str, "choices": list}
+IMAGES = ("iso", "bin", "mdf", "img")
 
 
 class ProfileError(ValueError):
@@ -54,6 +71,53 @@ def fields(where, table, known):
 def boot_of(serial):
     """SLES-51191 -> SLES_511.91, the name nearly every disc uses"""
     return f"{serial[:4]}_{serial[5:8]}.{serial[8:]}"
+
+
+def words(text):
+    """Whether text can stand in a line of the start window"""
+    return isinstance(text, str) and bool(text.strip()) and text.isprintable() and "|" not in text
+
+
+def start_of(raw, game, title, where):
+    """What the start program needs, with every default filled in. given: whether the profile says anything about it"""
+    where = f"{where}, [start]"
+    table = raw.get("start", {})
+    fields(where, table, START)
+    plain = re.sub(r"[^A-Za-z0-9]", "", title)[:32]
+    got = {"title": title + " Recomp", "folder": plain + "Recomp", "card": plain + ".ps2", "variable": re.sub(r"^(?=[0-9])", "GAME_", game.upper().replace("-", "_")), "images": ["iso"], "note": "",
+           "space": [2560, 512], "setting": [], **table, "given": "start" in raw}
+    if not plain and not {"folder", "card"} <= table.keys():
+        raise ProfileError(f"{where}: the title has no plain letters to make names from: give folder and card")
+    if not words(got["title"]):
+        raise ProfileError(f"{where}: title is empty or holds a character that cannot be shown")
+    if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9 ._-]{0,38}[A-Za-z0-9_-])?", got["folder"]):
+        raise ProfileError(f"{where}: folder = {got['folder']!r} is no name for a folder on every drive (letters, digits, spaces, . _ -)")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,38}\.ps2", got["card"]):
+        raise ProfileError(f"{where}: card = {got['card']!r} has to look like ExampleGame.ps2")
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*", got["variable"]):
+        raise ProfileError(f"{where}: variable = {got['variable']!r} has to look like EXAMPLE_GAME")
+    if not got["images"] or any(kind not in IMAGES for kind in got["images"]) or len(set(got["images"])) != len(got["images"]):
+        raise ProfileError(f"{where}: images are some of {', '.join(IMAGES)}, each once")
+    if not got["note"].replace("\n", "").isprintable():
+        raise ProfileError(f"{where}: note holds a character that cannot be shown")
+    if len(got["space"]) != 2 or not all(type(mb) is int for mb in got["space"]) or not 0 < got["space"][1] <= got["space"][0]:
+        raise ProfileError(f"{where}: space = [MB for the setup, MB that stay], the first one the larger")
+    seen = set()
+    for setting in got["setting"]:
+        if not isinstance(setting, dict):
+            raise ProfileError(f"{where}: setting has to be a [[start.setting]] table")
+        fields(f"{where}, setting", setting, SETTING)
+        name, choices = setting.get("name", ""), setting.get("choices", [])
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name == "window" or name in seen:
+            raise ProfileError(f"{where}: the name {name!r} of a setting is missing, taken, or not in lower case")
+        seen.add(name)
+        if not words(setting.get("label")) or len(choices) < 2 or not all(isinstance(c, list) and len(c) in (1, 2) and words(c[0]) for c in choices):
+            raise ProfileError(f"{where}, {name}: needs a label and two or more choices, each [words] or [words, options]")
+        if any(len(c) == 2 and not (isinstance(c[1], str) and re.fullmatch(r"--[a-z0-9-]+( [^\s|\"]+)*", c[1])) for c in choices):
+            raise ProfileError(f"{where}, {name}: options look like \"--controls wheel\"")
+        if len({c[1] if len(c) == 2 else "" for c in choices}) != len(choices):
+            raise ProfileError(f"{where}, {name}: two choices with the same options")
+    return got
 
 
 def parse(text, name):
@@ -113,7 +177,8 @@ def parse(text, name):
                 raise ProfileError(f"{here}: {what} is already disc {seen[what]}")
             seen[what] = at
         discs.append({"serial": serial, "boot": boot, "also": also, "vectors": vectors, "tested": tested})
-    return {"game": game, "title": raw["title"], "genre": genre, "achievement_id": mine.get("id", 0), "achievement_names": names, "discs": discs}
+    return {"game": game, "title": raw["title"], "genre": genre, "achievement_id": mine.get("id", 0), "achievement_names": names, "discs": discs,
+            "start": start_of(raw, game, raw["title"], where)}
 
 
 def unprepared(profile):

@@ -75,7 +75,7 @@ Most players start the program with a double-click. [scripts/StartWindow.cs](../
 
 [scripts/DiscImage.cs](../scripts/DiscImage.cs) looks into the chosen image for the window. It knows plain and raw images, reads `SYSTEM.CNF` by the rules of the engine's own setup, and says which disc it is when it is the wrong one. A game gives it the names of the boot programs it accepts, one for each edition.
 
-[scripts/StartProgram.cs](../scripts/StartProgram.cs) puts the three together, so a game writes only its names, its disc and its own settings. It fetches the build tools, starts the game's setup, refuses a second start, shows why a setup failed, and leaves nothing running when it is closed. [start-program.md](start-program.md) has the options, exit codes and messages.
+[scripts/StartProgram.cs](../scripts/StartProgram.cs) puts the three together, so a game writes only its names, its disc and its own settings. It fetches the build tools, starts the game's setup, refuses a second start, shows why a setup failed, and leaves nothing running when it is closed. `python scripts/start_program.py` makes the EXE from the game's profile. [start-program.md](start-program.md) has the options, exit codes and messages.
 
 ## What counts as an adapter
 

@@ -9,3 +9,10 @@ names = ["kaidobattle2", "kaidoracer", "kaidobattle2chainreaction"]
 [[disc]]
 serial = "SLES-53191"
 tested = ["1.02"]
+
+[start]  # the names that released versions use; players' files lie under them
+title = "Kaido Racer Recomp"
+folder = "KaidoRacerRecomp"
+card = "KaidoRacer.ps2"
+variable = "KAIDO_RACER"
+images = ["iso", "bin"]

@@ -60,7 +60,11 @@ $tools = @(
        File = 'python-3.13.16-embed-amd64.zip'
        Url  = 'https://www.python.org/ftp/python/3.13.16/python-3.13.16-embed-amd64.zip'
        Sha256 = '97dae5274cc54867065e8d5a3226e48c35017ed332a0fdb0e27d5b5821961297'; Size = 11439094
-       Top = ''; Probe = 'python.exe' },
+       Top = ''; Probe = 'python.exe' }
+)
+# What stands between these two marks is for developers: scripts\start_program.py leaves it out of a player's program.
+# <developers>
+$tools += @(
     @{ Name = 'mingit'; Title = 'MinGit 2.56.0.2 (64-bit): bash and the Unix tools'
        File = 'MinGit-2.56.0.2-64-bit.zip'
        Url  = 'https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.2/MinGit-2.56.0.2-64-bit.zip'
@@ -104,6 +108,7 @@ else {
     $busybox.Sha256 = '07bb1e5b095b00d68a695481f9240879f33c5724b40aa2308f999d54ed78f075'; $busybox.Size = 719360
 }
 $busybox.Url = "https://frippery.org/files/busybox/$($busybox.File)"
+# </developers>
 if ($ForGame) {
     $needed = if ($Play) { 'llvm-mingw', 'python' } else { 'llvm-mingw', 'cmake', 'ninja', 'python' }
     $tools = @($tools | Where-Object { $needed -contains $_.Name })
@@ -412,15 +417,18 @@ function Install-Tool($tool) {
     Move-Item -LiteralPath $root -Destination $target
     if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
 
+    # <developers>
     if ($tool.Name -eq 'mingit') {
         # MinGit ships bash as sh.exe only. Git Bash starts it as "bash" (the scripts say #!/usr/bin/env bash), so
         # give it that name too; the same program behaves as bash when it is called bash.
         Copy-Item -LiteralPath (Join-Path $target 'usr\bin\sh.exe') -Destination (Join-Path $target 'usr\bin\bash.exe') -Force
     }
+    # </developers>
     Set-Content -LiteralPath (Marker $tool) -Value (Stamp $tool) -Encoding ASCII
     if (-not $KeepArchives) { Remove-Item -LiteralPath $zip -Force }
 }
 
+# <developers>
 # The files that make a window "clean": only these tools and Windows itself are on the PATH.
 function Write-EnvFiles {
     $envPs1 = @'
@@ -458,6 +466,7 @@ powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -NoExit -Command "Set-
     Set-Content -LiteralPath (Join-Path $Dir 'shell.cmd') -Value $shellCmd -Encoding ASCII
 }
 
+# </developers>
 function Show-Version([string]$label, [string]$exe, [string[]]$arguments) {
     $lines = @(& $exe @arguments)
     if ($LASTEXITCODE -ne 0 -or $lines.Count -eq 0) { Fail "$label was unpacked but does not start ($exe)." }
@@ -512,7 +521,9 @@ function Main {
         Say ("  done in {0:N0} s" -f ((Get-Date) - $step).TotalSeconds)
     }
 
+    # <developers>
     if (-not $ForGame) { Write-EnvFiles }
+    # </developers>
     if (-not $KeepArchives -and (Test-Path -LiteralPath $archives) -and -not (Get-ChildItem -LiteralPath $archives -Force)) {
         Remove-Item -LiteralPath $archives
     }
@@ -531,8 +542,10 @@ function Main {
         if ($downloaded -gt 0 -and $env:SETUP_FETCHED) { [IO.File]::WriteAllText($env:SETUP_FETCHED, $share.ToString([Globalization.CultureInfo]::InvariantCulture)) }
         return
     }
+    # <developers>
     Say 'Next: start tools\portable\shell.cmd (or run  . tools\portable\env.ps1  in a fresh PowerShell) and then'
     Say '  bash scripts/setup.sh --native-only'
+    # </developers>
 }
 
 function Start-Main {

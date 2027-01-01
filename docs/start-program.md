@@ -4,19 +4,20 @@ A port for Windows is one EXE. It asks for the disc image, the settings and the 
 
 ## What a game brings
 
-1. A `Launcher.cs` with the game's names. The head of `StartProgram.cs` shows a whole one.
-2. A ZIP with `portable.ps1` and `tools/desktop.py`, and with whatever these two need.
-3. Optional: settings of its own, more lines for `--help` and `--where`, and the names of more tool folders.
+1. A profile with its name and its discs. `[start]` in it holds the names of the folder and the memory card, the kinds of disc images and settings of its own. Without `[start]` they follow from the title. [scripts/game_profile.py](../scripts/game_profile.py) lists the lines.
+2. A folder with `tools/desktop.py`, the game's own setup, and whatever that needs.
 
-The C# compiler of Windows puts them together:
+One command makes the program from these two:
 
 ```
-%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:exe /platform:x64 /optimize+ /win32icon:icon.ico
-  /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll
-  /resource:support.zip,Support /out:SomeGame.exe Launcher.cs StartProgram.cs StartWindow.cs GameFolder.cs DiscImage.cs
+python scripts/start_program.py --profile my-game.toml --version 1.0.0 --support FOLDER --out FOLDER --icon my.ico
 ```
 
-The version comes from `AssemblyInformationalVersion` in `Launcher.cs`.
+It writes `Launcher.cs` and a ZIP with the setup and the tool installer, and compiles both with the C# compiler that is a part of Windows. On another system it stops before that last step. The installer in the ZIP has no parts for developers. [tests/start_kit.py](../tests/start_kit.py) checks all of it.
+
+A released game must keep the names it has, because its players' files lie under them. So the command refuses a game of `profiles/` that does not have them in its profile yet.
+
+A game that wants more can write its own `Launcher.cs`; the head of `StartProgram.cs` shows one. Then it can add lines to `--help` and `--where` too.
 
 ## Options
 
@@ -58,7 +59,7 @@ Any other code of `tools/desktop.py` is passed on as it is.
 
 `portable.ps1` is the engine's own [scripts/portable.ps1](../scripts/portable.ps1). It is called with `-Dir FOLDER -ForGame`, and with `-Play` too when a finished game needs only the tools to start. It ends with 0 when they are there. Two programs never install into the same folder at once.
 
-- It prints `progress` lines from 0 to 0.2 while it downloads and unpacks, at least twice a second while anything moves. A download that breaks off goes on where it was.
+- It prints `progress` lines from 0 to 0.2 while it downloads and unpacks, about twice a second while anything moves. A download that breaks off goes on where it was.
 - If it fails, it writes the reason into the file that `SETUP_REASON` names.
 - If it had to fetch anything, it writes `0.2` into the file that `SETUP_FETCHED` names. The setup's own bar goes on from there.
 - A file that the player downloaded by hand counts when it lies in `cache/downloads`.
@@ -87,4 +88,4 @@ If the start program is ended by force, everything it started ends with it. When
 
 ## Not in it yet
 
-Linux and macOS, one shared `tools/desktop.py`, and a `Launcher.cs` written from the game's profile.
+Linux and macOS, and one shared `tools/desktop.py`.

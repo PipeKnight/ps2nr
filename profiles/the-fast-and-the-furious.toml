@@ -6,3 +6,10 @@ genre = "racing"
 [[disc]]
 serial = "SLUS-21449"
 tested = ["1.01"]
+
+[start]  # the names that released versions use; players' files lie under them
+title = "The Fast and the Furious Recomp"
+folder = "FastFuriousRecomp"
+card = "FastFurious.ps2"
+variable = "FAST_FURIOUS"
+images = ["iso"]

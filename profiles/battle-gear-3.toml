@@ -6,3 +6,10 @@ genre = "racing"
 [[disc]]
 serial = "SLPM-65434"
 tested = ["1.02"]
+
+[start]  # the names that released versions use; players' files lie under them
+title = "Battle Gear 3 Recomp"
+folder = "BattleGear3Recomp"
+card = "BattleGear3.ps2"
+variable = "BATTLE_GEAR_3"
+images = ["iso"]

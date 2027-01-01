@@ -409,7 +409,8 @@ The start window for Windows (`scripts/StartWindow.cs`) comes from my ports of W
 and the list of its settings is made from the engine's source. The choice of the folder (`scripts/GameFolder.cs`) comes from
 WRC II Extreme and Kaido Battle 2 too, and the quick look into the disc image (`scripts/DiscImage.cs`) from the start programs of twelve of my ports.
 The start program that uses them (`scripts/StartProgram.cs`) is the common form of those in WRC 3, WRC II Extreme, Rumble Racing,
-Enthusia Professional Racing and Kaido Battle 2 (MIT, PipeKnight).
+Enthusia Professional Racing and Kaido Battle 2 (MIT, PipeKnight), and `scripts/portable.ps1 -ForGame` has what the packages of these
+games changed in the tool installer.
 The choice of 50 or 60 pictures a second comes from the
 [Bomberman Kart rate choice patch](https://github.com/PipeKnight/bomberman-kart/blob/main/patches/rate-choice.patch)
 (MIT, PipeKnight). A European game can have it when its clocks can follow another pace. Its port gives the program

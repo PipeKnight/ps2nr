@@ -22,6 +22,8 @@ class Schema(unittest.TestCase):
         self.assertEqual(got["discs"], [{"serial": "SLES-00000", "boot": "SLES_000.00", "also": [], "vectors": "", "tested": []}])
         self.assertEqual((got["genre"], got["achievement_id"], got["achievement_names"]), ("", 0, ["examplegame"]))
         self.assertEqual(parse(SMALL, "example-game")["discs"], [])
+        self.assertEqual({k: got["start"][k] for k in ("given", "title", "folder", "card", "variable", "images", "space")},
+                         {"given": False, "title": "Example Game Recomp", "folder": "ExampleGameRecomp", "card": "ExampleGame.ps2", "variable": "EXAMPLE_GAME", "images": ["iso"], "space": [2560, 512]})
 
     def test_everything_else_is_refused(self):
         cases = {
@@ -54,6 +56,17 @@ class Schema(unittest.TestCase):
             "SLES-00000 is already disc 1": SMALL + DISC + DISC,
             "SLES_000.00 is already disc 1": SMALL + DISC + '[[disc]]\nserial = "SLUS-00001"\nboot = "SLES_000.00"\n',
             "has to be a": SMALL + 'disc = ["SLES-00000"]\n',
+            "no name for a folder": SMALL + '[start]\nfolder = "a/b"\n',
+            "look like ExampleGame.ps2": SMALL + '[start]\ncard = "../x.ps2"\n',
+            "look like EXAMPLE_GAME": SMALL + '[start]\nvariable = "1A"\n',
+            "images are some of": SMALL + '[start]\nimages = ["exe"]\n',
+            "the first one the larger": SMALL + "[start]\nspace = [5, 10]\n",
+            "unknown field 'colour'": SMALL + "[start]\ncolour = 1\n",
+            "the name 'window' of a setting": SMALL + '[[start.setting]]\nname = "window"\n',
+            "two or more choices": SMALL + '[[start.setting]]\nname = "a"\nlabel = "A"\nchoices = [["x"]]\n',
+            "options look like": SMALL + '[[start.setting]]\nname = "a"\nlabel = "A"\nchoices = [["x"], ["y", "rm"]]\n',
+            "the same options": SMALL + '[[start.setting]]\nname = "a"\nlabel = "A"\nchoices = [["x"], ["y"]]\n',
+            "give folder and card": SMALL.replace("Example Game", "\u3042"),
             "Cannot overwrite": SMALL + 'game = "example-game"\n',
         }
         for reason, text in cases.items():

@@ -34,7 +34,7 @@ public class StartProgram {
     public const int Failed = 1, Running = 3, NeedTools = 8;  // exit codes, of tools\desktop.py too
 
     readonly string title, variable, card, expected;
-    readonly string[] programs;
+    readonly string[] programs, serials;
 
     // For the game to fill in
     public string Kinds = "*.iso";                     // the disc images that "Browse..." shows
@@ -54,7 +54,8 @@ public class StartProgram {
     public Func<Keys> Held = () => Control.ModifierKeys;
 
     // files: the name of the game's folder. variable: the first part of the names of the game's environment variables. card: the memory card's file.
-    // expected: the right disc in words. programs: what the accepted discs start, such as SLES_000.00. The space is what my ports needed with their
+    // expected: the right disc in words. programs: what the accepted discs start, such as SLES_000.00,
+    // and behind a | the serial number where it does not follow from that: LOADER.00|SLES-00000. The space is what my ports needed with their
     // build tools: 2.5 GB for the setup, half a GB afterwards.
     public StartProgram(string title, string files, string variable, string card, string expected, params string[] programs)
         : this(title, files, variable, card, 2560L << 20, 512L << 20, expected, programs) {}
@@ -64,7 +65,8 @@ public class StartProgram {
         this.variable = variable;
         this.card = card;
         this.expected = expected;
-        this.programs = programs;
+        this.programs = Array.ConvertAll(programs, program => program.Split('|')[0]);
+        serials = Array.ConvertAll(programs, program => program.Contains("|") ? program.Split('|')[1] : program.ToUpperInvariant().Replace('_', '-').Replace(".", ""));
         name = files;
         Folder = new GameFolder(title, files, needed, kept, "cache", card, "keys.ini", "disc.txt") {Card = card};
         Message = (text, choice) => MessageBox.Show(text, title, choice ? MessageBoxButtons.OKCancel : MessageBoxButtons.OK) != DialogResult.Cancel;
@@ -348,7 +350,8 @@ public class StartProgram {
                 throw new InvalidDataException(wrong);
             }
             if (args.Contains("--inspect-disc")) {
-                Console.WriteLine(DiscImage.Read(disc).Program.ToUpperInvariant().Replace('_', '-').Replace(".", ""));
+                string starts = DiscImage.Read(disc).Program;
+                Console.WriteLine(serials[Array.FindIndex(programs, program => String.Equals(program, starts, StringComparison.OrdinalIgnoreCase))]);
                 return 0;
             }
             if (interactive) {

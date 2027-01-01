@@ -6,3 +6,10 @@ genre = "racing"
 [[disc]]
 serial = "SLES-51302"
 tested = ["1.01"]
+
+[start]  # the names that released versions use; players' files lie under them
+title = "Bomberman Kart Recomp"
+folder = "BombermanKartRecomp"
+card = "BombermanKart.ps2"
+variable = "BOMBERMAN_KART"
+images = ["iso", "bin"]

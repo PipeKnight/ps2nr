@@ -1,5 +1,7 @@
 # scripts\portable.ps1 -ForGame, as the start program of a packaged game calls it: fewer tools, a bar that always moves, words for a player.
 # Made-up tools from a small server in this test, slow enough to be watched. Run: powershell -NoProfile -File tests\portable_for_game.ps1
+# -Installer: another copy of it, such as the one in a player's program
+param([string]$Installer = (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\portable.ps1'))
 $ErrorActionPreference = 'Stop'
 $failed = 0
 function Check([bool]$ok, [string]$what, [string]$more = '') {
@@ -59,8 +61,6 @@ public static class SlowServer {
 }
 '@
 
-$repo = Split-Path -Parent $PSScriptRoot
-$installer = Join-Path $repo 'scripts\portable.ps1'
 $work = Join-Path ([IO.Path]::GetTempPath()) ('portable for game ' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 [void][IO.Directory]::CreateDirectory("$work\site")
 $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
