@@ -832,6 +832,21 @@ void read_switches() {
 
 bool multitap_enabled() { return g_multitap; }
 
+// Takes the card's lock before a window opens. The run before may still be closing and writing its card, so this waits up to `patience` for it.
+// False: another run has the card and keeps it. True also when no lock can be made at all; load_card then says why.
+bool claim_card(std::chrono::milliseconds patience) {
+    Card &c = g_card;
+    if (g_options.memcard_path.empty() || c.owner.held()) return true;
+    for (std::chrono::milliseconds waited{0};; waited += std::chrono::milliseconds(100)) {  // counted, because the clock goes on while a computer sleeps
+        bool busy = false;
+        std::string why;
+        if (c.owner.take(g_options.memcard_path + ".lock", busy, why) || !busy) return true;
+        if (waited >= patience) return false;
+        if (waited.count() == 0) std::fprintf(stderr, "[mc] another run has the memory card %s: waiting for it to end\n", g_options.memcard_path.c_str());
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+}
+
 void reset() {
     std::memset(g_send3, 0, sizeof g_send3);
     std::memset(g_ctrl1, 0, sizeof g_ctrl1);
@@ -1002,21 +1017,6 @@ void write_card(bool hurry, bool periodic = false) {
     card_result(c, ok);
 }
 
-}
-
-// Takes the card's lock before a window opens. The run before may still be closing and writing its card, so this waits up to `patience` for it.
-// False: another run has the card and keeps it. True also when no lock can be made at all; load_card then says why.
-bool claim_card(std::chrono::milliseconds patience) {
-    Card &c = g_card;
-    if (g_options.memcard_path.empty() || c.owner.held()) return true;
-    for (std::chrono::milliseconds waited{0};; waited += std::chrono::milliseconds(100)) {  // counted, because the clock goes on while a computer sleeps
-        bool busy = false;
-        std::string why;
-        if (c.owner.take(g_options.memcard_path + ".lock", busy, why) || !busy) return true;
-        if (waited >= patience) return false;
-        if (waited.count() == 0) std::fprintf(stderr, "[mc] another run has the memory card %s: waiting for it to end\n", g_options.memcard_path.c_str());
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
 }
 
 // Give the game 50 quiet frames to finish a save. Also collect the result on idle frames.
