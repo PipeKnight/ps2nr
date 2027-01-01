@@ -97,6 +97,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | Less input lag in F1: no picture waits to be drawn | Working | `ps2displaysettingstest` |
 | Pictures a second on the screen, switched in F1 | Working | `ps2displaysettingstest` |
 | A game's own rows on the page Display settings (kGameRows) | Working | `ps2quickmenuinputtest` |
+| Picture format in F1: 4:3, 16:9 stretched, wide camera | Unavailable: F1 switches 16:9 on and off; the wide camera is not a choice there yet |  |
 | 16:9 without stretching or black bars | Needs a game adapter: where its camera is |  |
 | 50 or 60 pictures a second, whichever the game is right at | Needs a game adapter: how far it moves on with each picture |  |
 | More pictures than the game draws | Needs a game adapter: which of its values can be drawn between two steps |  |
@@ -118,6 +119,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | RetroAchievements | Working: with an account and a build with achievements | no test: needs an account |
 | Says which disc is in the image, and whether it is another game or was cut short | Working | `tests/disc_check.py` |
 | A slow computer gets as long as it needs for the setup | Working: with a setup that waits with `scripts/patience.py` | `tests/setup_patience.py` |
+| Start window on Windows: disc image, folder and settings | Unavailable: each port has its own copy |  |
 | Setup with disc check, choice of folder, progress, repair and updates | Unavailable: each port has its own copy |  |
 <!-- end -->
 

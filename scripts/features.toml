@@ -143,6 +143,11 @@ found = ["host/quickmenu.cpp", "kGameRows"]
 test = "ps2quickmenuinputtest"
 
 [[feature]]
+id = "display.format"
+name = "Picture format in F1: 4:3, 16:9 stretched, wide camera"
+missing = "F1 switches 16:9 on and off; the wide camera is not a choice there yet"
+
+[[feature]]
 id = "display.wide"
 name = "16:9 without stretching or black bars"
 found = ["runtime/include/ps2/wide_game.hpp", "adapter = true"]
@@ -267,6 +272,11 @@ name = "A slow computer gets as long as it needs for the setup"
 found = ["scripts/patience.py", "class Patience"]
 test = "tests/setup_patience.py"
 with = "a setup that waits with `scripts/patience.py`"
+
+[[feature]]
+id = "setup.start-window"
+name = "Start window on Windows: disc image, folder and settings"
+missing = "each port has its own copy"
 
 [[feature]]
 id = "setup.kit"
