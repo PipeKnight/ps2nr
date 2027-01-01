@@ -140,7 +140,8 @@ public static class StartWindowTest {
             if (one is ComboBox) all.AddRange(((ComboBox)one).Items.Cast<string>().Where(text => TextRenderer.MeasureText(text, one.Font).Width > width - SystemInformation.VerticalScrollBarWidth - 6));
             else if (!(one is TextBox) && one.Text.Length > 0) {
                 Size need = one.GetPreferredSize(new Size(one is Label ? width : 0, 0));
-                if (need.Width > width || (one is Label && need.Height > one.Height)) all.Add(one.Text);
+                // Windows adds a few pixels above and below the letters; a line that is missing would be 15
+                if (need.Width > width || (one is Label && need.Height > one.Height + 5)) all.Add(one.Text);
             }
         }
         return all;
