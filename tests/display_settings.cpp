@@ -1,5 +1,6 @@
 // VSync, less input lag, the speed display and the window size: values, what counts first, and the lines of the quick menu (host/display_settings.hpp). No window, no game data.
 #include "../host/display_settings.hpp"
+#include "ps2/intro.hpp"
 
 #include <cstdio>
 
@@ -39,6 +40,14 @@ int main() {
     }
     check(v.hz == 0 && read("hz", "60", v, problem = "") && v.hz == 60 && problem.empty() && read("hz", "59", v, problem) && v.hz == 60 && !problem.empty() && read("hz", "50", v, problem) && v.hz == 50, "pictures a second");
     problem.clear();
+    check(!v.skip_intro && read("skipintro", "on", v, problem) && v.skip_intro && problem.empty() && read("skipintro", "maybe", v, problem) && v.skip_intro && problem.rfind("skip_intro is on or off", 0) == 0, "skip the intro films: off at first");
+    problem.clear();
+    using ps2::intro::chosen;
+    check(chosen(true, -1, true) && !chosen(true, -1, false) && chosen(true, 1, false) && !chosen(true, 0, true) && !chosen(false, 1, true), "the run skips them: a word from outside first, then the line, never without an adapter");
+    Shown film;
+    check(intro_line(film) == "Skip the intro films:  < off >" && std::string(intro_help(film)).size() <= kPageChars, "its line");
+    film.skip_intro = true, film.intro_state = State::locked;
+    check(intro_line(film) == "Skip the intro films: on" && intro_line(film).size() <= kPageChars, "and when it is set from outside");
     Shown rate;
     rate.sixty_next = true;
     check(rate_line(rate) == "Pictures a second:  < 60 >" && std::string(rate_help(rate)) == "From the next start on.", "another rate waits for the next start");

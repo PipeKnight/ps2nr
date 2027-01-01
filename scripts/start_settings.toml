@@ -47,3 +47,10 @@ label = "Input lag"
 found = ["host/window.cpp", "g_keys.display.less_lag"]
 default = "off"
 choices = [["off", "Usual: the steadiest speed"], ["on", "Less, can cost speed on slow PCs"]]
+
+[[setting]]
+line = "skip_intro"
+label = "Intro films"
+found = ["runtime/include/ps2/intro_game.hpp", "adapter = true"]
+default = "off"
+choices = [["off", "Show them, as on the PS2"], ["on", "Skip them: straight to the title"]]

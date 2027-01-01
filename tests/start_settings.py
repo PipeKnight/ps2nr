@@ -47,7 +47,7 @@ if len(sys.argv) < 2:
             path.write_text((path.read_text(encoding="utf-8") if path.exists() else "") + text + "\n", encoding="utf-8")
         without = kit.rows(temp, known)
         check(len([r for r in without if r[0] == "setting"]) == len(known) and ("choice", "wide") not in [r[:2] for r in without], "without a camera adapter no wide camera")
-        Path(temp, "runtime/include/ps2").mkdir(parents=True)
+        Path(temp, "runtime/include/ps2").mkdir(parents=True, exist_ok=True)
         Path(temp, "runtime/include/ps2/wide_game.hpp").write_text("inline constexpr bool adapter = true;\n", encoding="utf-8")
         check(("choice", "wide") in [r[:2] for r in kit.rows(temp, known)], "and with one it is there")
     good = '[[setting]]\nline = "a"\nlabel = "A"\nfound = ["f", "t"]\ndefault = "x"\nchoices = [["x", "X"], ["y", "Y"]]\n'

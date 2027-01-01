@@ -254,12 +254,15 @@ void check_page(quickmenu::Menu m, const Window &win, int least, const quickmenu
 void test_display_page() {
     using quickmenu::Command;
     const Command want[] = {Command::fullscreen, Command::window_size, Command::vsync, Command::less_lag, Command::show_speed};
-    for (const bool classic : {true, false}) {
+    for (const int kind : {0, 1, 2, 3}) {
+        const bool classic = kind & 1, films = kind & 2;
         quickmenu::Menu m = open_page(Command::display_page, classic, false, 0);
         check(m.on_display_page(), "the page opens");
-        m.set_rate_line(classic);  // one line more in a game that can run at 60
+        m.set_rate_line(classic);  // one line more in a game that can run at 60, and one in a game that can skip its films
+        m.set_intro_line(films);
         std::vector<Command> lines(std::begin(want), std::end(want));
         if (classic) lines.push_back(Command::sixty);
+        if (films) lines.push_back(Command::skip_intro);
         const std::size_t shared = lines.size();
         for (const Command c : quickmenu::Menu::game_rows()) lines.push_back(c);
         for (std::size_t i = 0; i < lines.size(); ++i) {

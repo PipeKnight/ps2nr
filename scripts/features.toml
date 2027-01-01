@@ -162,6 +162,13 @@ name = "50 or 60 pictures a second, whichever the game is right at"
 adapter = "how far it moves on with each picture"
 
 [[feature]]
+id = "display.skip-films"
+name = "The films before the title can be skipped: F1 and the start window, off at first"
+found = ["runtime/include/ps2/intro_game.hpp", "adapter = true"]
+untested = "the films are the game's"
+adapter = "where they begin, and what the game does behind them"
+
+[[feature]]
 id = "display.more-pictures"
 name = "More pictures than the game draws"
 adapter = "which of its values can be drawn between two steps"

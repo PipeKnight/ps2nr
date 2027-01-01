@@ -393,9 +393,9 @@ void Menu::fit() {
 }
 
 // --- the page "Display settings": one line per setting, "Back", and below them what the highlighted one does ---
-// (the last one only in a game that can do both, set_rate_line)
-constexpr Command kDisplayRows[] = {Command::fullscreen, Command::window_size, Command::vsync, Command::less_lag, Command::show_speed, Command::sixty};
-constexpr int kDisplayRowCount = 6;
+// (the last two only in a game that can: set_rate_line, set_intro_line)
+constexpr Command kDisplayRows[] = {Command::fullscreen, Command::window_size, Command::vsync, Command::less_lag, Command::show_speed, Command::sixty, Command::skip_intro};
+constexpr int kDisplayRowCount = 7, kRateRow = 5;
 // A game's own rows, below the shared ones: its profile lists their commands, what they show and what they do. The main page has no room for them: with
 // more than about 19 rows it needs smaller letters in small windows.
 constexpr Command kGameRows[] = {Command::none};  // the last one is always none
@@ -409,11 +409,12 @@ constexpr int kFeelRowCount = 6, kStickRows = 3;
 
 std::vector<Command> Menu::game_rows() { return {kGameRows, kGameRows + kGameRowCount}; }
 
-int Menu::shared_rows() const { return kDisplayRowCount - (rate_line_ ? 0 : 1); }
+int Menu::shared_rows() const { return kDisplayRowCount - (rate_line_ ? 0 : 1) - (intro_line_ ? 0 : 1); }
+int Menu::shared_row(int i) const { return i >= kRateRow && !rate_line_ ? i + 1 : i; }
 int Menu::list_rows() const { return !feel_page_ ? shared_rows() + kGameRowCount : stick_line_ ? kFeelRowCount : kFeelRowCount - kStickRows; }
 Command Menu::list_row(int i) const {
     if (i < 0 || i >= list_rows()) return Command::none;
-    if (!feel_page_) return i < shared_rows() ? kDisplayRows[i] : kGameRows[i - shared_rows()];
+    if (!feel_page_) return i < shared_rows() ? kDisplayRows[shared_row(i)] : kGameRows[i - shared_rows()];
     return kFeelRows[stick_line_ ? i : i + kStickRows];
 }
 
@@ -1014,20 +1015,20 @@ void Menu::draw_card(int window_width, int window_height, const Values &values, 
 void Menu::draw_display(int window_width, int window_height, const Values &values, Picture &out) {
     const display_settings::Shown &d = values.display;
     const std::string display_rows[kDisplayRowCount] = {std::string("Full screen:  < ") + (values.fullscreen ? "on" : "off") + " >", display_settings::window_line(d), display_settings::vsync_line(d),
-                                                            display_settings::lag_line(d), display_settings::speed_line(d), display_settings::rate_line(d)};
+                                                            display_settings::lag_line(d), display_settings::speed_line(d), display_settings::rate_line(d), display_settings::intro_line(d)};
     const char *const display_helps[kDisplayRowCount] = {"The key F11 does the same.", display_settings::window_help(d), display_settings::vsync_help(d), display_settings::lag_help(d),
-                                                              display_settings::speed_help(), display_settings::rate_help(d)};
+                                                              display_settings::speed_help(), display_settings::rate_help(d), display_settings::intro_help(d)};
     // a line of either page: its text, how far its bar is filled (-1: no bar), and what it does
     const auto shown = [&](int i) -> analog_feel::Text {
         const Command c = list_row(i);
         if (c == Command::none) return {"Back"};
-        if (!feel_page_) return {i < shared_rows() ? display_rows[i] : game_row(c, values)};
+        if (!feel_page_) return {i < shared_rows() ? display_rows[shared_row(i)] : game_row(c, values)};
         if (c == Command::feel_defaults) return {"Put back the defaults"};
         return analog_feel::text(values.feel, static_cast<analog_feel::Line>(static_cast<int>(c) - static_cast<int>(Command::stick_preset)), analog_feel::game());
     };
     const auto help = [&](int i) -> const char * {
         const Command c = list_row(i);
-        if (!feel_page_ && c != Command::none) return i < shared_rows() ? display_helps[i] : game_help(c);
+        if (!feel_page_ && c != Command::none) return i < shared_rows() ? display_helps[shared_row(i)] : game_help(c);
         return c == Command::none ? "" : c == Command::feel_defaults ? "Everything on this page as it was." : analog_feel::help(static_cast<analog_feel::Line>(static_cast<int>(c) - static_cast<int>(Command::stick_preset)));
     };
     const int pad = 8, bar_pad = 5, bar_h = 14, count = list_rows() + 1, scale_w = 60;  // scale_w: a bar's width

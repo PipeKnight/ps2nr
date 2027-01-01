@@ -34,7 +34,7 @@
      target_link_libraries(ps2game PUBLIC ps2runtime)
      target_compile_options(ps2game PRIVATE -Wno-unused-label -Wno-unused-variable)
  
-@@ -1415,6 +1422,45 @@
+@@ -1416,6 +1423,45 @@
      endif()
  endif()
  
@@ -679,7 +679,7 @@
          "\n# The pictures a second in the corner of the picture: on or off. The quick menu (F1) writes it here.\n"
          "# show_speed = on\n"
          "\n# Pictures a second: 50 as on the disc, or 60, in a European game that can do both. The quick menu (F1) writes it here; it\n"
-@@ -870,8 +873,6 @@
+@@ -873,8 +876,6 @@
          "# name as the menu wrote it. sound_when_slow: stretched (no gaps when the game runs slow) or as_it_comes (with gaps);\n"
          "# PS2_AUDIO_STRETCH, when it is set, wins over that line.\n"
          "# volume = 100\n"
@@ -1000,7 +1000,7 @@
      display_page_ = quit_armed_ = defaults_popup_ = false;
      page_ = Page::card;
 @@ -398,10 +407,12 @@
- constexpr int kDisplayRowCount = 6;
+ constexpr int kDisplayRowCount = 7, kRateRow = 5;
  // A game's own rows, below the shared ones: its profile lists their commands, what they show and what they do. The main page has no room for them: with
  // more than about 19 rows it needs smaller letters in small windows.
 -constexpr Command kGameRows[] = {Command::none};  // the last one is always none
@@ -1015,7 +1015,7 @@
  bool game_row_acts(Command) { return false; }  // a row that does something once and has nothing to change to the side
  // ... and "Sticks and triggers", which works in the same way. The first three lines are there only when the game's own dead zone is known.
  constexpr Command kFeelRows[] = {Command::stick_preset, Command::stick_dead, Command::stick_response, Command::trigger_start, Command::trigger_end, Command::feel_defaults};
-@@ -422,12 +433,12 @@
+@@ -423,12 +434,12 @@
          display_page_ = false;
          return true;
      }
@@ -1030,7 +1030,7 @@
      selected_ = main_selected_;
      stop_capture();
      defaults_popup_ = false;
-@@ -446,12 +457,46 @@
+@@ -447,12 +458,46 @@
      selected_ = 0;  // always starts on Resume, so a second press of the key that opened it gives the game back
  }
  
@@ -1077,7 +1077,7 @@
      if (defaults_popup_) {
          defaults_popup_choice_ = (defaults_popup_choice_ + (delta != 0 ? 1 : 0)) % 2;
          return;
-@@ -505,7 +550,7 @@
+@@ -506,7 +551,7 @@
          back();
          return Command::none;
      }
@@ -1086,7 +1086,7 @@
      if (c == Command::display_page || c == Command::feel_page) {
          quit_armed_ = false;
          display_page_ = true;
-@@ -513,7 +558,12 @@
+@@ -514,7 +559,12 @@
          display_row_ = 0;
          return c;
      }
@@ -1099,7 +1099,7 @@
          main_selected_ = selected_;
          page_ = c == Command::sound ? Page::sound : Page::keys;
          selected_ = 0;
-@@ -533,6 +583,13 @@
+@@ -534,6 +584,13 @@
          const Command c = list_row(display_row_);
          return c == Command::feel_defaults || game_row_acts(c) ? Command::none : c;
      }
@@ -1113,7 +1113,7 @@
      if (page_ == Page::keys) {
          if (defaults_popup_) {
              if (delta != 0) defaults_popup_choice_ = (defaults_popup_choice_ + 1) % 2;
-@@ -550,7 +607,7 @@
+@@ -551,7 +608,7 @@
      if (page_ == Page::wheel || page_ == Page::card) return Command::none;
      const Command c = kCommands[selected_];
      return c == Command::look || c == Command::renderer || c == Command::scale || c == Command::sharp_2d || c == Command::deinterlace ||
@@ -1122,7 +1122,7 @@
                     (c == Command::tex_pack && tex_pack_usable_)
                 ? c
                 : Command::none;
-@@ -562,6 +619,13 @@
+@@ -563,6 +620,13 @@
          display_row_ = (y - entry_y_) / entry_h_;
          return true;
      }
@@ -1136,7 +1136,7 @@
      if (page_ == Page::keys) {
          if (defaults_popup_) {
              const int hit = defaults_popup_hit(x, y);
-@@ -811,14 +875,13 @@
+@@ -812,14 +876,13 @@
  
  void Menu::draw_sound(int window_width, int window_height, const Values &values, Picture &out) {
      static const std::string kTitleText = "Sound - the game waits", kHint = "Left / right: change     Esc / Circle: back";
@@ -1153,7 +1153,7 @@
      const int pad = 8, bar_pad = 5, value_col = 28, value_chars = kSoundPageChars - value_col;
      const int units_w = 2 * pad + 2 * bar_pad + kSoundPageChars * 6;
      // 238: about the keys page's height, so that both pages come out in the same size of letters
-@@ -840,8 +903,7 @@
+@@ -841,8 +904,7 @@
      const std::string shown[kSoundRowCount] = {
          "", choice(values.mute ? "on" : "off"), choice(values.mute_background ? "on" : "off"),
          values.device_locked ? "set outside the menu" : choice(values.sound_device),
@@ -1163,7 +1163,7 @@
      const int text_x = (pad + bar_pad) * s, inner_w = out.width - 2 * pad * s, value_x = text_x + value_col * 6 * s;
      int y = page.space.edge * s;
      c.text(text_x, y, s, kTitleText, kTitle);
-@@ -892,6 +954,124 @@
+@@ -893,6 +955,124 @@
      c.text(text_x, y, s, kHint, kDim);
  }
  
@@ -1288,7 +1288,7 @@
  // The page "Steering wheel": what each line uses now and how far it is pressed. While a line is asked for, the question stands below the lines.
  void Menu::draw_wheel(int window_width, int window_height, const Values &values, Picture &out) {
      wheel_rows_ = static_cast<int>(values.wheel_rows.size());
-@@ -1076,6 +1256,7 @@
+@@ -1077,6 +1257,7 @@
          draw_display(window_width, window_height, values, out);
          return;
      }
@@ -1310,13 +1310,14 @@
      change_keys,        // the main menu's entry that opens the controls/keys page
      input_mode,         // controls page: cycle InputMode (Keyboard + Mouse | Controller)
      edit_keys,          // the page Show keys: keys.ini in the system's editor (Windows)
-@@ -26,15 +29,15 @@
+@@ -26,16 +29,16 @@
      key_defaults,       // controls page: confirmed restore defaults from modal popup
      sound,              // the main menu's entry that opens the Sound page (the menu switches page by itself)
      display_page,  // the main menu's entry that opens the page Display settings (display_settings.hpp)
 -    window_size, vsync, less_lag, show_speed,
 +    window_size, less_lag, show_speed,  // vsync is above
      sixty,         // Display settings: 50 or 60 pictures a second at the next start
+     skip_intro,    // Display settings: skip the intro films from the next start on (ps2/intro.hpp)
      feel_page,     // the main menu's entry that opens the page Sticks and triggers (analog_feel.hpp), and its rows
      stick_preset, stick_dead, stick_response, trigger_start, trigger_end, feel_defaults,
      wheel, wheel_line, wheel_all,  // the main menu's entry that opens the page "Steering wheel", one of its lines, all of them (wheel.hpp)
@@ -1329,7 +1330,7 @@
  
  enum class CaptureColumn : std::uint8_t { None = 0, KeyboardMouse = 1, Controller = 2 };
  
-@@ -59,8 +62,26 @@
+@@ -60,8 +63,26 @@
      int overscan = 0;           // overscan crop preset (0 off, 1 3%, 2 5%, 3 7%, 4 10%)
      int deinterlace = 0;        // 0 auto, 1 off, 2 blend (classic renderer only; hidden with PCSX2's)
      int bilinear = -1;          // -1 auto (as the look says), 0 off (nearest), 1 smooth, 2 sharp (classic renderer only; hidden with PCSX2's)
@@ -1358,7 +1359,7 @@
      bool fullscreen = false;
      // the controls/keys page: input mode, controller selector, 2-column binding rows, and status note
      int input_mode = 0;            // 0 KeyboardMouse, 1 Controller
-@@ -80,7 +101,6 @@
+@@ -81,7 +102,6 @@
      analog_feel::Settings feel;  // the page "Sticks and triggers"
      // the Sound page
      int volume = 100;              // percent
@@ -1366,7 +1367,7 @@
      bool mute = false, mute_background = false;
      std::string sound_device;      // what plays now: "System default", "Speakers (USB Audio)"
      bool device_locked = false;    // SDL_AUDIO_DEVICE_NAME is set
-@@ -104,6 +124,10 @@
+@@ -105,6 +125,10 @@
  public:
      bool is_open() const { return open_; }
      void open();
@@ -1377,7 +1378,7 @@
      void close() { open_ = false; }
      void move(int delta);                      // up (-1) and down (+1), round at the ends
      Command choose();                          // Enter, Cross, a click: what the highlighted entry does (Quit asks once: the first time it only arms itself)
-@@ -170,7 +194,11 @@
+@@ -172,7 +196,11 @@
      bool usable(int entry) const;
      bool visible(int entry) const;
      bool quit_armed_ = false;  // Quit was chosen once; the next Enter ends the game, anything else takes it back
@@ -1426,9 +1427,9 @@
  #include "auto_scale.hpp"
  #include "mic.hpp"
  #include "quickmenu.hpp"
-@@ -98,10 +103,10 @@
- #include "ps2/crash.hpp"
+@@ -99,10 +104,10 @@
  #include "ps2/hitch.hpp"
+ #include "ps2/intro.hpp"
  #include "ps2/os.hpp"
 +#include "ps2/mix_headroom.hpp"
  #include "wheel.hpp"
@@ -1438,7 +1439,7 @@
  #include "sound_out.hpp"
  #include "stretch.hpp"
  #include "../runtime/src/gs/backend.hpp"
-@@ -230,9 +235,20 @@
+@@ -231,9 +236,20 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
@@ -1460,7 +1461,7 @@
  bool g_renderer_locked = false, g_other_renderer = false;  // PS2_GS was set before the start; PCSX2's renderer drew when the scale was last looked at
  bool g_scale_locked = false;  // PS2_SCALE was set before the start: keys.ini does not count
  // The filter of upscaled 2D art (PS2_SHARP_2D: 0 soft, 1 sharp, 2 sharpest), the same way: this run's and keys.ini's for the next start.
-@@ -243,21 +259,7 @@
+@@ -244,21 +260,7 @@
  std::string g_note_text;  // not empty while the note is up
  std::string g_speed_text;  // the pictures a second of the last second (Show speed)
  bool g_sixty_now = false, g_sixty_next = false, g_sixty_locked = false;  // 60 pictures a second in a game made for 50 (PS2_HZ): this run's, and keys.ini's for the next start
@@ -1483,7 +1484,7 @@
  int g_menu_retries = 0;  // the first picture of a new swap chain can fail: ask again
  bool set_vsync(bool on);
  Uint32 g_note_until = 0;
-@@ -284,6 +286,9 @@
+@@ -285,6 +287,9 @@
          std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
          return false;
      }
@@ -1493,7 +1494,7 @@
      return true;
  }
  
-@@ -666,7 +671,8 @@
+@@ -667,7 +672,8 @@
  // Lines starting with # are comments. Controller input then counts while the window is in the background too, so a test
  // does not depend on which window has the focus.
  struct Step {
@@ -1503,7 +1504,7 @@
      std::uint64_t frame = 0, frames = 0;
      Kind kind = kPlug;
      int pad = 0, control = 0, value = 0;
-@@ -676,7 +682,19 @@
+@@ -677,7 +683,19 @@
      std::uint64_t until = 0;
      int pad = 0, control = 0;
      bool axis = false;
@@ -1523,7 +1524,7 @@
  
  struct VirtualPad {
      SDL_Joystick *joystick = nullptr;
-@@ -734,6 +752,12 @@
+@@ -735,6 +753,12 @@
              step.kind = Step::kButton;
              step.control = SDL_GameControllerGetButtonFromString(name);
              ok = step.control != SDL_CONTROLLER_BUTTON_INVALID;
@@ -1536,7 +1537,7 @@
          } else if (ok && w == "axis" && std::sscanf(line, "%*u %*s %*d %*s %d %llu", &value, &frames) == 2) {
              step.kind = Step::kAxis;
              step.control = SDL_GameControllerGetAxisFromString(name);
-@@ -813,7 +837,8 @@
+@@ -814,7 +838,8 @@
              ++h;
              continue;
          }
@@ -1546,7 +1547,7 @@
              if (h->axis) SDL_JoystickSetVirtualAxis(j, h->control, raw_axis(h->control, 0));
              else SDL_JoystickSetVirtualButton(j, h->control, SDL_RELEASED);
          }
-@@ -821,6 +846,19 @@
+@@ -822,6 +847,19 @@
      }
      for (; g_next_step < g_script.size() && g_script[g_next_step].frame <= now; ++g_next_step) {
          const Step &s = g_script[g_next_step];
@@ -1566,7 +1567,7 @@
          if (s.kind == Step::kPlug || s.kind == Step::kUnplug) {
              plug_virtual(s.pad, s.kind == Step::kPlug, s.control);
              continue;
-@@ -855,7 +893,7 @@
+@@ -856,7 +894,7 @@
  void sound_settings_changed();
  
  // Reads keys.ini; writes it with the defaults when it is missing. A line that cannot be read is logged and ignored.
@@ -1575,7 +1576,7 @@
      std::string text;
      bool have = false;
      if (std::FILE *f = ps2::os::open(g_keys_path, "rb")) {
-@@ -886,11 +924,11 @@
+@@ -887,11 +925,11 @@
      for (const std::string &p : problems) std::fprintf(stderr, "[keys] %s, %s\n", g_keys_path.c_str(), p.c_str());
      g_keys = config;
      analog_feel::now = config.analog.settings();
@@ -1590,7 +1591,7 @@
      if (!g_lag_locked) ps2::set_picture_queue(display_settings::picture_queue(g_keys.display.less_lag));
      apply_video_options();
      remember_keys_time();
-@@ -966,7 +1004,7 @@
+@@ -967,7 +1005,7 @@
          case keymap::kMouseX2: return (mouse & SDL_BUTTON_X2MASK) != 0;
          case keymap::kWheelUp: return static_cast<Sint32>(g_wheel_up_until - now) > 0;
          case keymap::kWheelDown: return static_cast<Sint32>(g_wheel_down_until - now) > 0;
@@ -1599,7 +1600,7 @@
          }
      };
      const auto any = [&](int action) {
-@@ -1039,7 +1077,15 @@
+@@ -1040,7 +1078,15 @@
      }
  }
  
@@ -1615,7 +1616,7 @@
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
      // the buttons that brake and accelerator press: with a wheel its table can name others (wheel.hpp)
-@@ -1095,7 +1141,7 @@
+@@ -1096,7 +1142,7 @@
              const bool pending = !now || now - select_since[port] < 300;
              if (triggers && !st && (pending || select_combo[port]))
                  shifted[port] |= pressed & (kL1 | kR1);
@@ -1624,7 +1625,7 @@
                  select_combo[port] = true;
                  select_tap_until[port] = 0;
              }
-@@ -1125,10 +1171,25 @@
+@@ -1126,10 +1172,25 @@
              r2 = r2_p;
          }
          const bool pad_steers = lx == 0x80;  // no key steers
@@ -1651,7 +1652,7 @@
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
      if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
      // In the background the system sends nothing new, but the last stick and trigger would stay as they were: the game would go on with them.
-@@ -1155,7 +1216,7 @@
+@@ -1156,7 +1217,7 @@
          std::string names;
          for (int i = 0; i < 16; ++i)
              if (pressed & (1u << i)) names += std::string(" ") + kNames[i];
@@ -1660,7 +1661,7 @@
                       static_cast<unsigned long long>(ps2::frames_run()), port + 1, pressed, names.empty() ? " none" : names.c_str(), lx, ly, rx, ry,
                       pressed & pedal_bits[0] ? l2 : 0, pressed & pedal_bits[1] ? r2 : 0);
      }
-@@ -1212,17 +1273,28 @@
+@@ -1213,17 +1274,28 @@
      refresh_title();
      std::fprintf(stderr, "[video] picture look %d: %s\n", g_look, keymap::look_name(g_look));
      if (g_look_forced) return;
@@ -1693,7 +1694,7 @@
  }
  
  void window_pixels(int &w, int &h) {
-@@ -1231,7 +1303,7 @@
+@@ -1232,7 +1304,7 @@
      else SDL_GetWindowSizeInPixels(g_window, &w, &h);
  }
  
@@ -1702,7 +1703,7 @@
  int max_scale() {
      const ps2::gs::Backend *b = ps2::gs::backend_on() ? ps2::gs::g_backend.load() : nullptr;
      return b ? static_cast<int>(b->max_scale) : 4;
-@@ -1239,7 +1311,8 @@
+@@ -1240,7 +1312,8 @@
  
  // The resolution of now into keys.ini for the next start.
  void keep_scale(int scale) {
@@ -1712,7 +1713,7 @@
      rewrite_keys_file([scale](const std::string &t) { return keymap::with_scale(t, scale); }, "resolution");
  }
  
-@@ -1328,7 +1401,7 @@
+@@ -1331,7 +1404,7 @@
      SDL_GetWindowSize(g_window, &now.w, &now.h);
      SDL_GetWindowPosition(g_window, &x, &y);
      const display_settings::Size room{screen.w - left - right, screen.h - top - bottom};
@@ -1721,7 +1722,7 @@
      SDL_SetWindowSize(g_window, size.w, size.h);
      const auto inside = [](int at, int low, int high) { return std::max(low, std::min(at, high)); };
      SDL_SetWindowPosition(g_window, inside(x + (now.w - size.w) / 2, screen.x + left, screen.x + screen.w - right - size.w),
-@@ -1341,7 +1414,7 @@
+@@ -1344,7 +1417,7 @@
  void menu_paint(bool show_again = true) {
      if (show_again) g_menu_redraw = true;
      const bool speed = g_keys.display.show_speed && !g_speed_text.empty();
@@ -1730,7 +1731,7 @@
      if (!g_overlay_on) {
          if (g_gpu_present) show_panel(nullptr);
          return;
-@@ -1349,14 +1422,14 @@
+@@ -1352,14 +1425,14 @@
      int w = 0, h = 0;
      window_pixels(w, h);
      if (g_menu.is_open()) {
@@ -1747,7 +1748,7 @@
          v.scale_locked = false;
          v.sharp_now = g_sharp_now;
          v.sharp_next = g_sharp_next;
-@@ -1366,10 +1439,36 @@
+@@ -1369,10 +1442,36 @@
          v.overscan = g_overscan;
          v.deinterlace = g_keys.deinterlace;
          v.bilinear = g_keys.bilinear;
@@ -1788,7 +1789,7 @@
          v.fullscreen = fullscreen::is_on(g_window);
          if (g_menu.on_keys_page()) {
              v.input_mode = static_cast<int>(g_keys.input_mode);
-@@ -1391,7 +1490,6 @@
+@@ -1394,7 +1493,6 @@
              }
          }
          v.volume = g_keys.volume;
@@ -1796,7 +1797,7 @@
          v.mute = g_keys.mute;
          v.mute_background = g_keys.mute_background;
          v.sound_device = g_sound_open.empty() ? "System default" : ps2sound::shown_device(g_sound_open, ps2sound::find_device(g_sound_devices, g_sound_open) + 1);
-@@ -1400,8 +1498,17 @@
+@@ -1403,8 +1501,17 @@
          v.slow_locked = g_slow_locked;
          v.sound_note = g_sound_note;
          g_menu.draw(w, h, v, g_menu_picture);
@@ -1815,7 +1816,7 @@
      } else {
          quickmenu::Menu::draw_note(w, h, g_note_text, g_menu_picture);
      }
-@@ -1449,6 +1556,7 @@
+@@ -1452,6 +1559,7 @@
      SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
      draw_menu_sdl();
      SDL_RenderPresent(g_renderer);
@@ -1823,7 +1824,7 @@
  }
  
  void open_menu(const char *why) {
-@@ -1487,13 +1595,12 @@
+@@ -1491,13 +1599,12 @@
  void close_menu(const char *why) {
      if (!g_menu.is_open()) return;
      wheel::stop();
@@ -1842,7 +1843,7 @@
      g_slow_watch.reset();
      for (bool &blocked : g_block_input) blocked = true;
      menu_paint();  // takes the panel away (shown at once, before the game's next picture)
-@@ -1767,15 +1874,12 @@
+@@ -1771,15 +1878,12 @@
  }
  
  // what an entry does; step is -1 or 1 for left and right (Enter and a click go forward)
@@ -1863,7 +1864,7 @@
      using quickmenu::Command;
      switch (c) {
      case Command::none: menu_paint(); return;  // (Quit asked once: the entry shows the question)
-@@ -1796,20 +1900,12 @@
+@@ -1800,20 +1904,12 @@
          ps2::quick_request(ps2::QuickKey::renderer);
          return;
      case Command::look: cycle_look(step); break;
@@ -1889,7 +1890,7 @@
      case Command::tex_pack:
          if (!ps2::tex_pack_loaded()) {
              set_notice("This renderer found no file it can use in the texture pack");
-@@ -1825,7 +1921,8 @@
+@@ -1829,7 +1925,8 @@
              break;
          }
          g_sharp_next = (g_sharp_next + step + 3) % 3;
@@ -1899,7 +1900,7 @@
          rewrite_keys_file([](const std::string &t) { return keymap::with_sharp_2d(t, g_sharp_next); }, "2D art filter");
          set_notice(std::string("Text and menus: ") + keymap::sharp_2d_word(g_sharp_next) + (g_sharp_next == g_sharp_now ? "" : ", used when the game starts the next time"));
          std::fprintf(stderr, "[menu] 2D art %s for the next start (this run: %s)\n", keymap::sharp_2d_word(g_sharp_next), keymap::sharp_2d_word(g_sharp_now));
-@@ -1852,16 +1949,141 @@
+@@ -1856,16 +1953,141 @@
          std::fprintf(stderr, "[menu] overscan crop: %s\n", kCrop[g_overscan]);
          break;
      }
@@ -2047,7 +2048,7 @@
      case Command::fullscreen: toggle_fullscreen(); break;
      case Command::wheel:
          show_wheel_page();
-@@ -1955,13 +2177,6 @@
+@@ -1959,13 +2181,6 @@
          switch_sound_device();
          if (g_beep_on) g_beep_request = kBeepVolumeKind;
          break;
@@ -2061,7 +2062,7 @@
      case Command::sound_slow:
          if (g_slow_locked || !g_pipe) {
              set_notice("Sound when the game is slow is set by PS2_AUDIO_STRETCH; remove it to choose here");
-@@ -1979,13 +2194,6 @@
+@@ -1983,13 +2198,6 @@
          edit_keys_file();
  #endif
          break;
@@ -2075,7 +2076,7 @@
      case Command::display_page: case Command::feel_page: break;  // (the menu has switched to it)
      case Command::stick_preset: case Command::stick_dead: case Command::stick_response: case Command::trigger_start: case Command::trigger_end: case Command::feel_defaults: {
          const analog_feel::Settings was = analog_feel::now;
-@@ -2092,7 +2300,33 @@
+@@ -2101,7 +2309,33 @@
  bool menu_event(const SDL_Event &e) {
      using quickmenu::Command;
      if (wheel_page_event(e)) return true;
@@ -2109,7 +2110,7 @@
          if (e.type == SDL_KEYDOWN && !e.key.repeat && is_menu_key(e.key.keysym.scancode)) {
              open_menu((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode)).c_str());
              return true;
-@@ -2100,6 +2334,14 @@
+@@ -2109,6 +2343,14 @@
          if (e.type == SDL_CONTROLLERBUTTONDOWN) {
              SDL_GameController *pad = SDL_GameControllerFromInstanceID(e.cbutton.which);
              const int b = e.cbutton.button;
@@ -2124,7 +2125,7 @@
              const bool both = pad && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::Select]) &&
                                pad_bind_pressed(pad, g_keys.pad_inputs[keymap::Start]);
              if (b == SDL_CONTROLLER_BUTTON_GUIDE || both) {
-@@ -2123,7 +2365,7 @@
+@@ -2132,7 +2374,7 @@
      switch (e.type) {
      case SDL_KEYDOWN: {
          const SDL_Scancode k = e.key.keysym.scancode;
@@ -2133,7 +2134,7 @@
              close_menu("its key");
              return true;
          }
-@@ -2317,36 +2559,7 @@
+@@ -2326,36 +2568,7 @@
      }
  };
  
@@ -2170,7 +2171,7 @@
      window_stage("window thread: starting a pass of poll()");
      if (!g_script.empty()) play_pad_script();
      ps2::quick_watchdog();
-@@ -2391,8 +2604,7 @@
+@@ -2400,8 +2613,7 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
@@ -2180,7 +2181,7 @@
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2474,22 +2686,23 @@
+@@ -2483,22 +2695,23 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -2212,7 +2213,7 @@
  }
  
  void present() {
-@@ -2726,28 +2939,33 @@
+@@ -2735,28 +2948,33 @@
          if (g_auto_scale.needs_audio_reserve() && g_pipe) g_pipe->cover_scale_change(audio_seconds());
          if (lower) {
              g_auto_lowered = true;
@@ -2256,7 +2257,7 @@
      }
      g_other_renderer = other;
      if (!start) {
-@@ -2766,6 +2984,22 @@
+@@ -2775,6 +2993,22 @@
      const double seconds = static_cast<double>(now - start) / static_cast<double>(SDL_GetPerformanceFrequency());
      if (seconds < 1.0) return;
      const int target_hz = ps2::pictures_a_second() == 50.0 ? 50 : 60;
@@ -2279,7 +2280,7 @@
      if (!mixed) {
          const auto size = ps2::render_extent::read();
          if (!size.empty() && size.front() == '0' + cur_scale) {
-@@ -3202,26 +3436,30 @@
+@@ -3211,26 +3445,30 @@
          if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges or 0 to 5, ignored\n", word.c_str());
      }
      g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
@@ -2329,7 +2330,7 @@
      // The inner resolution: PS2_SCALE when it is set, else the 'scale' line of keys.ini (the quick menu writes it), else 1. It is read
      // when the graphics start (run_window, after this), so setting it here is in time.
      g_scale_locked = !ps2::os::env("PS2_SCALE").empty();
-@@ -3239,12 +3477,7 @@
+@@ -3248,12 +3486,7 @@
              std::fprintf(stderr, "[video] %s asks for the pcsx2 renderer, which is not in this program: the classic one draws\n", g_keys_path.c_str());
          }
      }
@@ -2343,7 +2344,7 @@
      g_size_locked = !ps2::os::env("PS2_WINDOW_SIZE").empty();
      SDL_Rect screen{};
      if (SDL_GetDisplayUsableBounds(0, &screen) != 0) screen = {};
-@@ -3254,10 +3487,7 @@
+@@ -3263,10 +3496,7 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -2355,7 +2356,7 @@
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
      g_scale_next = g_scale_now;
      ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
-@@ -3270,27 +3500,21 @@
+@@ -3280,27 +3510,21 @@
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
@@ -2388,7 +2389,7 @@
      if (!requested.empty()) {
          int w = 0, h = 0;
          char tail = 0;
-@@ -3305,9 +3529,10 @@
+@@ -3315,9 +3539,10 @@
      g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
      if (g_window) {
          if (guard) ::fullscreen::set(g_window, true);
@@ -2400,7 +2401,7 @@
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
                       fullscreen ? "desktop fullscreen" : "windowed");
      }
-@@ -3531,6 +3756,7 @@
+@@ -3541,6 +3766,7 @@
      g_other_renderer = ps2::gs::backend_on();
      g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
      g_auto_scale.enabled = g_auto_scale.enabled && !g_other_renderer && g_scale_now == 2;
@@ -2408,7 +2409,7 @@
      std::fprintf(stderr, "[window] %s\n", !g_gpu_present ? "presenting through SDL" : ps2::gs::backend_on() ? "presented by PCSX2's renderer" : "presenting through WebGPU");
      if (g_other_renderer && ps2::gs::backend_automatic()) {  // said once, in the title bar, for as long as the start note
          g_notice_text = "No graphics chip for the classic renderer here: PCSX2's draws. F1 = menu";
-@@ -3561,6 +3787,10 @@
+@@ -3571,6 +3797,10 @@
  #ifdef __APPLE__
          destroy_metal_view();
  #endif
@@ -2419,7 +2420,7 @@
          return finish_window_run(result);
      }
      ps2::g_options.on_vblank = [] {
-@@ -3642,6 +3872,7 @@
+@@ -3652,6 +3882,7 @@
      wheel_force::stop();
      wheel::close();
      SDL_Quit();

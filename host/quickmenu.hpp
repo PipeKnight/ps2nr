@@ -28,6 +28,7 @@ enum class Command {
     display_page,  // the main menu's entry that opens the page Display settings (display_settings.hpp)
     window_size, vsync, less_lag, show_speed,
     sixty,         // Display settings: 50 or 60 pictures a second at the next start
+    skip_intro,    // Display settings: skip the intro films from the next start on (ps2/intro.hpp)
     feel_page,     // the main menu's entry that opens the page Sticks and triggers (analog_feel.hpp), and its rows
     stick_preset, stick_dead, stick_response, trigger_start, trigger_end, feel_defaults,
     wheel, wheel_line, wheel_all,  // the main menu's entry that opens the page "Steering wheel", one of its lines, all of them (wheel.hpp)
@@ -114,6 +115,7 @@ public:
     static std::vector<Command> game_rows();  // the game's own rows of that page, for the tests
     bool on_feel_page() const { return display_page_ && feel_page_; }
     void set_rate_line(bool on) { rate_line_ = on; }  // the game can run at 50 and at 60 pictures a second (--rates)
+    void set_intro_line(bool on) { intro_line_ = on; }  // the game knows how to skip its intro films (ps2/intro_game.hpp)
     void set_stick_line(bool on) { stick_line_ = on; }  // the game's own dead zone and curve are known (analog_feel.hpp)
     // --- the controls/keys page (Change keys): input mode, controller selector, 2-column table, 3s capture, defaults popup ---
     bool on_keys_page() const { return page_ == Page::keys; }
@@ -174,7 +176,8 @@ private:
     int main_selected_ = 0;    // the main page's highlight while another page is shown
     bool stick_line_ = false;
     bool display_page_ = false;  // the page "Display settings" is shown instead of the main page, or "Sticks and triggers"
-    bool rate_line_ = false;
+    bool rate_line_ = false, intro_line_ = false;
+    int shared_row(int i) const;  // the place in kDisplayRows of the page's i-th line
     bool feel_page_ = false;     // ... then this is set as well
     int display_row_ = 0;
     int shared_rows() const;     // of the page Display settings: how many of its rows every game has

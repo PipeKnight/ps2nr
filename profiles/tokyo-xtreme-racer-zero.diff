@@ -38,7 +38,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -874,6 +874,13 @@
+@@ -875,6 +875,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -52,7 +52,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -2473,7 +2480,18 @@
+@@ -2482,7 +2489,18 @@
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
  }
  
@@ -71,7 +71,7 @@
      if (w != g_tex_w || h != g_tex_h) {
          if (g_texture) SDL_DestroyTexture(g_texture);
          g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
-@@ -2485,11 +2503,22 @@
+@@ -2494,11 +2512,22 @@
      int logical_w = 0, logical_h = 0;
      SDL_RenderGetLogicalSize(g_renderer, &logical_w, &logical_h);
      if (logical_w != static_cast<int>(w) || logical_h != shaped) SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), shaped);
@@ -94,7 +94,7 @@
  }
  
  void present() {
-@@ -2498,7 +2527,14 @@
+@@ -2507,7 +2536,14 @@
          return;
      }
      std::uint32_t w = 0, h = 0;
@@ -643,7 +643,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -883,6 +907,7 @@
+@@ -886,6 +910,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -651,7 +651,7 @@
      return t;
  }
  
-@@ -906,9 +931,9 @@
+@@ -909,9 +934,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -664,7 +664,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -978,6 +1003,26 @@
+@@ -981,6 +1006,26 @@
      return true;
  }
  

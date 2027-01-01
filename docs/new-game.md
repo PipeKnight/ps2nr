@@ -114,6 +114,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | Picture format in F1: 4:3, 16:9 stretched, wide camera | Working | `tests/menu_with_pad.py` |
 | 16:9 without stretching or black bars | Needs a game adapter: where its camera is |  |
 | 50 or 60 pictures a second, whichever the game is right at | Needs a game adapter: how far it moves on with each picture |  |
+| The films before the title can be skipped: F1 and the start window, off at first | Needs a game adapter: where they begin, and what the game does behind them |  |
 | More pictures than the game draws | Needs a game adapter: which of its values can be drawn between two steps |  |
 | Resolution falls once when the graphics card is too slow | Working | `ps2stretchtest` |
 | Resolution comes back when the card has time again | Unavailable: the engine lowers it once and leaves it there |  |

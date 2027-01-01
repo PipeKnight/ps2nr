@@ -97,6 +97,7 @@
 #include "ps2/card_wait.hpp"
 #include "ps2/crash.hpp"
 #include "ps2/hitch.hpp"
+#include "ps2/intro.hpp"
 #include "ps2/os.hpp"
 #include "wheel.hpp"
 #include "wheel_force.hpp"
@@ -1310,6 +1311,8 @@ display_settings::Shown display_shown() {
     s.less_lag = ps2::picture_queue() < display_settings::kUsualQueue;
     s.sixty_now = g_sixty_now, s.sixty_next = g_sixty_next;
     s.rate_state = g_sixty_locked ? display_settings::State::locked : display_settings::State::live;
+    s.intro_state = ps2::intro::from_outside() >= 0 ? display_settings::State::locked : display_settings::State::live;
+    s.skip_intro = s.intro_state == display_settings::State::locked ? ps2::intro::wanted() : g_keys.display.skip_intro;
     s.lag_state = g_lag_locked ? display_settings::State::locked : display_settings::State::live;
     SDL_GetWindowSize(g_window, &s.window.w, &s.window.h);
     s.window_state = fullscreen::is_on(g_window) ? display_settings::State::unavailable : g_size_locked ? display_settings::State::locked : display_settings::State::live;
@@ -1468,6 +1471,7 @@ void open_menu(const char *why) {
     g_menu.set_wheel_row(wheel::enabled());
     g_menu.set_stick_line(analog_feel::game().known);
     g_menu.set_rate_line(ps2::has_rates());
+    g_menu.set_intro_line(ps2::intro::game::adapter);
     g_menu.set_tex_pack_usable(ps2::tex_pack_loaded());
     g_menu.set_key_rows(keymap::kChangeableCount);
     g_menu.set_input_mode(static_cast<int>(g_keys.input_mode));
@@ -2003,6 +2007,11 @@ void menu_command(quickmenu::Command c, int step) {
         save_display("lesslag", "less_lag", display_settings::word(g_keys.display.less_lag));
         break;
     case Command::window_size: step_window_size(step); break;
+    case Command::skip_intro:
+        if (ps2::intro::from_outside() >= 0) break;
+        g_keys.display.skip_intro = !g_keys.display.skip_intro;
+        save_display("skipintro", "skip_intro", display_settings::word(g_keys.display.skip_intro));
+        break;
     case Command::sixty:
         if (!ps2::has_rates() || g_sixty_locked) break;
         g_sixty_next = !g_sixty_next;
@@ -3266,6 +3275,7 @@ bool open_window(bool fullscreen) {
     g_sixty_locked = !ps2::os::env("PS2_HZ").empty();
     g_sixty_now = g_sixty_next = ps2::has_rates() && (g_sixty_locked ? ps2::os::env("PS2_HZ") == "60" : g_keys.display.hz == 60);
     ps2::choose_rate(g_sixty_now);
+    ps2::intro::kept = g_keys.display.skip_intro;
     g_sharp_locked = !ps2::os::env("PS2_SHARP_2D").empty();
     if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
     g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);

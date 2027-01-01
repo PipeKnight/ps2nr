@@ -71,7 +71,7 @@ struct Values {
     int hz = 0;               // 50 or 60 pictures a second in a game that can do both, 0 no line
     int vsync = -1;           // 1 on, 0 off, -1 no line
     int fullscreen = -1;      // the same
-    bool less_lag = false, show_speed = false;
+    bool less_lag = false, show_speed = false, skip_intro = false;
     Size window;              // 0x0: no line
 };
 
@@ -88,16 +88,17 @@ inline bool read(const std::string &name, const std::string &value, Values &v, s
         else problem = "hz is 50 or 60, ignored";
         return true;
     }
-    if (name != "vsync" && name != "fullscreen" && name != "lesslag" && name != "showspeed") return false;
+    if (name != "vsync" && name != "fullscreen" && name != "lesslag" && name != "showspeed" && name != "skipintro") return false;
     if (name == "vsync" && value == "auto") {
         v.vsync = -1;
         return true;
     }
     const bool on = value == "on" || value == "1", off = value == "off" || value == "0";
-    if (!on && !off) problem = (name == "vsync" ? "vsync" : name == "fullscreen" ? "fullscreen" : name == "lesslag" ? "less_lag" : "show_speed") + std::string(" is on or off, ignored");
+    if (!on && !off) problem = (name == "vsync" ? "vsync" : name == "fullscreen" ? "fullscreen" : name == "lesslag" ? "less_lag" : name == "skipintro" ? "skip_intro" : "show_speed") + std::string(" is on or off, ignored");
     else if (name == "vsync") v.vsync = on;
     else if (name == "fullscreen") v.fullscreen = on;
     else if (name == "lesslag") v.less_lag = on;
+    else if (name == "skipintro") v.skip_intro = on;
     else v.show_speed = on;
     return true;
 }
@@ -125,9 +126,9 @@ inline int picture_queue(bool less_lag) { return less_lag ? kShortQueue : kUsual
 // The lines of the "Display settings" page and the help below them, each at most kPageChars letters
 enum class State { live, locked, unavailable };  // locked: set from outside for this run
 struct Shown {
-    bool vsync = true, less_lag = false, show_speed = false;
+    bool vsync = true, less_lag = false, show_speed = false, skip_intro = false;
     Size window;
-    State vsync_state = State::live, lag_state = State::live, window_state = State::live, rate_state = State::live;
+    State vsync_state = State::live, lag_state = State::live, window_state = State::live, rate_state = State::live, intro_state = State::live;
     bool sixty_now = false, sixty_next = false;
 };
 constexpr int kPageChars = 48;
@@ -149,6 +150,7 @@ inline std::string format_line(int format, State state, bool real = false, const
 inline std::string window_line(const Shown &s) { return line("Window size", text(s.window), s.window_state); }
 
 inline std::string rate_line(const Shown &s) { return line("Pictures a second", s.rate_state == State::locked ? (s.sixty_now ? "60" : "50") : s.sixty_next ? "60" : "50", s.rate_state); }
+inline std::string intro_line(const Shown &s) { return line("Skip the intro films", word(s.skip_intro), s.intro_state); }
 
 inline const char *help(State state, const char *live, const char *unavailable = "") {
     return state == State::live ? live : state == State::locked ? "Set at the start, outside this menu." : unavailable;
@@ -157,6 +159,7 @@ inline const char *vsync_help(const Shown &s) { return help(s.vsync_state, "Off:
 inline const char *lag_help(const Shown &s) { return help(s.lag_state, "Less input lag; can cost speed on slow PCs."); }
 inline const char *speed_help() { return "Pictures a second in the corner: now / full."; }
 inline const char *rate_help(const Shown &s) { return help(s.rate_state, s.sixty_now != s.sixty_next ? "From the next start on." : "50 as on the disc. A change needs a new start."); }
+inline const char *intro_help(const Shown &s) { return help(s.intro_state, "Counts from the next start on."); }
 inline const char *window_help(const Shown &s) { return help(s.window_state, "It changes at once.", "Only when the game does not fill the screen."); }
 
 }  // namespace display_settings
