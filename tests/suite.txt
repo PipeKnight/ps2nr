@@ -233,6 +233,7 @@ push  @unix tests/pcsx2_setup.py
 push  tests/fetch_unzip.py
 push  tests/fetch_unfinished.py
 push  tests/setup_patience.py
+push  tests/setup_parts.py
 push  tests/start_settings.py
 push  @seconds=900 tests/start_kit.py
 push  @windows tests/start_window.ps1

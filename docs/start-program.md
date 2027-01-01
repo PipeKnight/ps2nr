@@ -76,6 +76,10 @@ Any other code of `tools/desktop.py` is passed on as it is.
 
 If the start program is ended by force, everything it started ends with it. When the game has ended, an editor opened from F1 stays.
 
+### Written once for every game
+
+[scripts/setup_kit.py](../scripts/setup_kit.py) keeps most of these promises for a setup that runs its work through it: the exit codes, `wrong-input`, the bar that goes on after the download, the lock, the log with its last line, and the list that shows whether a finished build was damaged. [scripts/together.py](../scripts/together.py) starts the parts of a setup so that they end with it, on all three systems. They came from the setups of my released ports. [tests/setup_parts.py](../tests/setup_parts.py) proves them with made-up setups that are refused, closed and ended by force.
+
 ## The folder
 
 | Name | What it is |
@@ -88,4 +92,4 @@ If the start program is ended by force, everything it started ends with it. When
 
 ## Not in it yet
 
-Linux and macOS, and one shared `tools/desktop.py`.
+Linux and macOS, and one shared `tools/desktop.py`. Its base is there; the steps from the disc image to the finished game still belong to each game.

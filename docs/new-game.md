@@ -134,6 +134,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | RetroAchievements | Working: with an account and a build with achievements | no test: needs an account |
 | Says which disc is in the image, and whether it is another game or was cut short | Working | `tests/disc_check.py` |
 | A slow computer gets as long as it needs for the setup | Working: with a setup that waits with `scripts/patience.py` | `tests/setup_patience.py` |
+| One setup at a time, a log with the reason of a failure, nothing left running, a damaged build is noticed | Working: with a setup that runs its work through `scripts/setup_kit.py` | `tests/setup_parts.py` |
 | Start window on Windows: the disc image, and the settings of F1 | Working: with a package that builds `scripts/StartWindow.cs` into its start program | `tests/start_window.ps1` |
 | One folder for everything on Windows, which the player chooses and can move | Working: with a package that builds `scripts/GameFolder.cs` into its start program | `tests/game_folder.ps1` |
 | A wrong disc image is named before the setup begins, on Windows | Working: with a package that builds `scripts/DiscImage.cs` into its start program | `tests/disc_image.ps1` |

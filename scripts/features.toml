@@ -283,6 +283,13 @@ test = "tests/setup_patience.py"
 with = "a setup that waits with `scripts/patience.py`"
 
 [[feature]]
+id = "setup.parts"
+name = "One setup at a time, a log with the reason of a failure, nothing left running, a damaged build is noticed"
+found = ["scripts/setup_kit.py", "def holding"]
+test = "tests/setup_parts.py"
+with = "a setup that runs its work through `scripts/setup_kit.py`"
+
+[[feature]]
 id = "setup.start-window"
 name = "Start window on Windows: the disc image, and the settings of F1"
 found = ["scripts/StartWindow.cs", "class StartWindow"]
