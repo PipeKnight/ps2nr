@@ -4679,9 +4679,8 @@ void test_message() {
     static const bool on = ps2::os::env("PS2_TEST_PRESENT_MESSAGE") == "1";
     if (!on || !g_window) return;
     SendMessageW(g_window, 0, 0, 0);  // WM_NULL
-    static bool said = false;
-    if (!said) std::fprintf(stderr, "[gpu] test: the window answered the submit thread\n");
-    said = true;
+    static unsigned answers = 0;
+    if (++answers == 1 || answers % 20 == 0) std::fprintf(stderr, "[gpu] test: the window answered the submit thread, %u\n", answers);
 }
 #endif
 

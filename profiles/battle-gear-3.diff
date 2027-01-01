@@ -1103,7 +1103,7 @@
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
          if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
-@@ -5278,6 +5278,7 @@
+@@ -5277,6 +5277,7 @@
          g_card_wait_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from).count());
      }
  };
@@ -1111,7 +1111,7 @@
  void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
      CountWait count;
      post::drain();
-@@ -6260,6 +6261,7 @@
+@@ -6259,6 +6260,7 @@
      return os::env("PS2_GPU_SOFTWARE_ADAPTER") == "1" || std::getenv("PS2_GPU_FALLBACK") != nullptr;
  #endif
  }
@@ -1119,7 +1119,7 @@
  // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
  // back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
-@@ -9125,6 +9127,7 @@
+@@ -9124,6 +9126,7 @@
      WGPUBuffer buffer = nullptr;
      std::uint64_t size = 0, order = 0;
      std::uint32_t width = 0, height = 0;
@@ -1127,7 +1127,7 @@
      bool busy = false, ready = false, full = false;
  #ifdef _WIN32
      WGPUSubmissionIndex submitted = 0;
-@@ -9133,7 +9136,8 @@
+@@ -9132,7 +9135,8 @@
  Copy g_copies[3];
  std::uint64_t g_copy_order = 0;
  
@@ -1137,7 +1137,7 @@
      post::drain();
      g_last_src = src;
      apply_pending_scale();
-@@ -9203,6 +9207,7 @@
+@@ -9202,6 +9206,7 @@
              width = newest->width;
              height = newest->height;
              if (full) *full = newest->full;
@@ -1145,7 +1145,7 @@
          }
          // Device polling on the submit thread can complete another mapping.
          // Join it before inspecting the ring. This does not wait for GPU idle.
-@@ -9245,6 +9250,7 @@
+@@ -9244,6 +9249,7 @@
          slot->width = src.width * g_scale;
          slot->height = src.height * g_scale;
          slot->full = whole >= 0;

@@ -1286,7 +1286,7 @@
      std::fprintf(stderr, "[gpu] error %d: %.*s\n", static_cast<int>(type), static_cast<int>(message.length == WGPU_STRLEN ? std::strlen(message.data) : message.length), message.data);
  }
  
-@@ -5131,7 +5296,7 @@
+@@ -5130,7 +5295,7 @@
          pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
      }
      Pipeline current = kPipelines;
@@ -1295,7 +1295,7 @@
      ++g_submits;
      ++g_total_passes;
      static const unsigned skip = [] {  // PS2_GPU_SKIP=raster,snapshot: leave these kinds of work out (the picture is wrong; only to see what they cost)
-@@ -5155,12 +5320,14 @@
+@@ -5154,12 +5319,14 @@
              pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
              current = kPipelines;
          }
@@ -1311,7 +1311,7 @@
          }
          const std::uint32_t offset = c.param * kParamStride;
          {
-@@ -5278,6 +5445,7 @@
+@@ -5277,6 +5444,7 @@
          g_card_wait_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from).count());
      }
  };
@@ -1319,7 +1319,7 @@
  void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
      CountWait count;
      post::drain();
-@@ -5359,17 +5527,19 @@
+@@ -5358,17 +5526,19 @@
          for (std::size_t i = 0; i < g_bench.subs.size(); ++i) {
              WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, nullptr);
              Pipeline current = kPipelines;
@@ -1341,7 +1341,7 @@
                  }
                  const std::uint32_t offset = c.param * kParamStride;
                  wgpuComputePassEncoderSetBindGroup(pass, 0, bufs[i].group, 1, &offset);
-@@ -5891,6 +6061,7 @@
+@@ -5890,6 +6060,7 @@
  bool texel_rect(const std::uint32_t *setup, const Vertex *v, int count, std::uint32_t prim, bool fst, int rect[4]) {
      const int tw = 1 << (setup[15] & 0xFFu), th = 1 << (setup[15] >> 8);
      float u0, v0, u1, v1;
@@ -1349,7 +1349,7 @@
      if (!texel_extent(setup, v, count, prim, fst, u0, v0, u1, v1)) return false;
      const auto axis = [](std::uint32_t mode, float lo, float hi, int size, std::uint32_t clamp, int &a, int &b) {
          if (!(lo >= -1e8f && hi <= 1e8f)) return false;
-@@ -6260,6 +6431,7 @@
+@@ -6259,6 +6430,7 @@
      return os::env("PS2_GPU_SOFTWARE_ADAPTER") == "1" || std::getenv("PS2_GPU_FALLBACK") != nullptr;
  #endif
  }
@@ -1357,7 +1357,7 @@
  // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
  // back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
-@@ -6317,6 +6489,7 @@
+@@ -6316,6 +6488,7 @@
      }
      bool selected_dx12 = false;
      g_vendor_id = 0;
@@ -1365,7 +1365,7 @@
  #ifdef _WIN32
      g_prime_startup_uploads = false;
      g_prime_loaded_state = false;
-@@ -6332,6 +6505,8 @@
+@@ -6331,6 +6504,8 @@
  #endif
          g_gl = info.backendType == WGPUBackendType_OpenGL || info.backendType == WGPUBackendType_OpenGLES;
          g_vendor_id = info.vendorID;
@@ -1374,7 +1374,7 @@
          const char *api = info.backendType == WGPUBackendType_Vulkan        ? "Vulkan"
                            : info.backendType == WGPUBackendType_D3D12       ? "Direct3D 12"
                            : info.backendType == WGPUBackendType_OpenGL      ? "OpenGL"
-@@ -6453,6 +6628,7 @@
+@@ -6452,6 +6627,7 @@
      WGPUBuffer vram{}, scratch{}, readback{};
      WGPUBindGroup group{}, blit{};
      WGPUComputePipeline programs[kPipelines]{}, mip{}, strips{}, strips_mip{};
@@ -1382,7 +1382,7 @@
  
      ScaleSet() = default;
      ScaleSet(const ScaleSet &) = delete;
-@@ -6461,6 +6637,8 @@
+@@ -6460,6 +6636,8 @@
          if (group) wgpuBindGroupRelease(group);
          if (blit) wgpuBindGroupRelease(blit);
          for (auto p : programs) if (p) wgpuComputePipelineRelease(p);
@@ -1391,7 +1391,7 @@
          for (auto p : {mip, strips, strips_mip}) if (p) wgpuComputePipelineRelease(p);
          for (auto b : {vram, scratch, readback}) if (b) wgpuBufferRelease(b);
      }
-@@ -6473,6 +6651,8 @@
+@@ -6472,6 +6650,8 @@
          std::swap(g_blit_group, blit);
          std::swap(g_pipelines, programs);
          std::swap(g_raster_mip, mip);
@@ -1400,7 +1400,7 @@
          std::swap(g_raster_strips, strips);
          std::swap(g_raster_strips_mip, strips_mip);
          g_scale = scale;
-@@ -6482,7 +6662,7 @@
+@@ -6481,7 +6661,7 @@
      }
  };
  
@@ -1409,7 +1409,7 @@
  
  static unsigned painter_scale(unsigned value) {
      if (value == 6 || value == 8) return value;
-@@ -6509,6 +6689,8 @@
+@@ -6508,6 +6688,8 @@
  static void exchange_programs(ScaleSet &a, ScaleSet &b) {
      std::swap(a.programs, b.programs);
      std::swap(a.mip, b.mip);
@@ -1418,7 +1418,7 @@
      std::swap(a.strips, b.strips);
      std::swap(a.strips_mip, b.strips_mip);
  }
-@@ -6524,6 +6706,45 @@
+@@ -6523,6 +6705,45 @@
      return ok;
  }
  
@@ -1464,7 +1464,7 @@
  static void prewarm_scales() {
  #ifndef __EMSCRIPTEN__
      if (hw::enabled() || hwcache::g_on || g_bench.configured || !os::env("PS2_GS_SHADER").empty() ||
-@@ -6536,8 +6757,13 @@
+@@ -6535,8 +6756,13 @@
      const bool regular = !automatic && g_scale <= 4 && os::env("PS2_NO_VU_THREAD") != "1" &&
                           standard == "1" && ultra != "0";
      const bool high = !automatic && (ultra == "1" || (ultra.empty() && g_scale >= 6));
@@ -1480,7 +1480,7 @@
      for (unsigned scale : {1u, 2u, 3u, 4u, 6u, 8u}) {
          if (!(scale == 1 && native) && !(scale <= 4 ? regular : high)) continue;
          if (scale == g_scale || scale_invalid[scale] || !scale_fits(scale)) continue;
-@@ -6559,6 +6785,11 @@
+@@ -6558,6 +6784,11 @@
          std::fprintf(stderr, "[scale] %ux exceeds the device or renderer limits\n", scale);
          return false;
      }
@@ -1492,7 +1492,7 @@
      ScaleSet set;
      const auto fail = os::env("PS2_TEST_SCALE_FAIL");
      const std::string prefix = boot ? (scale == 1 ? "native:" : "boot:") : "live:";
-@@ -6664,8 +6895,10 @@
+@@ -6663,8 +6894,10 @@
      struct Try {
          std::uint32_t backends;  // WGPUInstanceBackend flags (the web build has none)
          const char *name;
@@ -1503,7 +1503,7 @@
      bool forced = false;
  #ifdef __EMSCRIPTEN__
      order.push_back({0, "WebGPU"});
-@@ -6687,9 +6920,15 @@
+@@ -6686,9 +6919,15 @@
              order.push_back({WGPUInstanceBackend_Vulkan, "Vulkan"});
              order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12"});
          } else
@@ -1520,7 +1520,7 @@
          }
  #else
          order.push_back({WGPUInstanceBackend_Primary, "the best API"});
-@@ -6699,7 +6938,6 @@
+@@ -6698,7 +6937,6 @@
      // First round: real graphics chips only; second round, only where software adapters are welcome: those too.
      const bool allow_software = !g_hardware_only && software_adapters();
      const Try *chosen = nullptr;
@@ -1528,7 +1528,7 @@
      for (int round = 0; round < (allow_software ? 2 : 1) && !chosen; ++round) {
          for (const Try &t : order) {
  #ifdef __EMSCRIPTEN__
-@@ -6707,11 +6945,12 @@
+@@ -6706,11 +6944,12 @@
  #else
              const bool dx12 = (t.backends & WGPUInstanceBackend_DX12) != 0;
  #endif
@@ -1545,7 +1545,7 @@
                  opened = open_backend(t.backends, t.name, software_ok, std::string());
              }
              if (opened) {
-@@ -6723,6 +6962,8 @@
+@@ -6722,6 +6961,8 @@
      }
      if (!chosen) return false;
      if (forced) std::fprintf(stderr, "[gpu] graphics API: %s (asked for by PS2_GPU_BACKEND)\n", chosen->name);
@@ -1554,7 +1554,7 @@
      else if (chosen == &order[0] && order.size() > 1) std::fprintf(stderr, "[gpu] graphics API: %s (the default on Windows%s; PS2_GPU_BACKEND=vulkan, dx12 or gl picks)\n", chosen->name,
                   hw::enabled() ? " with PS2_GPU_HW=1" :
                   "");
-@@ -6766,11 +7007,21 @@
+@@ -6765,11 +7006,21 @@
      if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 2u);
      g_scale_edges = os::env("PS2_SCALE_EDGES") != "0";
      if (const int tile = std::atoi(os::env("PS2_TILE").c_str()); tile == 4 || tile == 8 || tile == 16) g_tile = tile;
@@ -1577,7 +1577,7 @@
      g_strips = tiles::strips() != 0;  // not with 16-pixel tiles
      if (g_strips) std::fprintf(stderr, "[gpu] tile lists per strip of two rows (PS2_GPU_STRIPS=1)\n");
      // Split tiles: forced by PS2_GPU_STRIPS=2, off with 0 or 1, and on by default on Intel graphics (measured faster there, not slower elsewhere in the tests)
-@@ -6859,7 +7110,7 @@
+@@ -6858,7 +7109,7 @@
      return true;
  }
  
@@ -1586,7 +1586,7 @@
      // PS2_GS_SHADER=<file>: use this WGSL text instead of the built-in one (shader experiments without a rebuild)
      std::string shader_text;
      if (const std::string path = os::env("PS2_GS_SHADER"); !path.empty()) {
-@@ -6909,36 +7160,52 @@
+@@ -6908,36 +7159,52 @@
      // a shader loaded with PS2_GS_SHADER may lack the later constants; TILE, EXPLICIT_FMA, SHARP, EDGE_CLAMP and HAS_MIP are listed only when it declares them
      const bool has_tile = shader_text.empty() || shader_text.find("override TILE") != std::string::npos;
      const bool has_fma = shader_text.empty() || shader_text.find("override EXPLICIT_FMA") != std::string::npos;
@@ -1653,7 +1653,7 @@
          std::size_t count = 0;
          const auto set = [&](bool declared, const char *key, double value) {
              if (!declared) return;
-@@ -6953,11 +7220,16 @@
+@@ -6952,11 +7219,16 @@
          set(has_sharp, "SHARP", static_cast<double>(sharp));
          set(has_edges, "EDGE_CLAMP", edges ? 1.0 : 0.0);
          set(has_mip, "HAS_MIP", mip ? 1.0 : 0.0);
@@ -1670,7 +1670,7 @@
          return wgpuDeviceCreateComputePipeline(g_device, &cd);
      };
      // Keep creation on this thread so the error scopes include the mip
-@@ -6973,11 +7245,42 @@
+@@ -6972,11 +7244,42 @@
          if (strips && !(set.strips = make_pipeline(kRaster, false, true))) return false;
          if (has_mip && !(set.mip = make_pipeline(kRaster, true))) return false;
          if (has_mip && strips && !(set.strips_mip = make_pipeline(kRaster, true, true))) return false;
@@ -1715,7 +1715,7 @@
      return good;
  }
  
-@@ -7005,6 +7308,17 @@
+@@ -7004,6 +7307,17 @@
      return {may_write_z, z_possible && (pass_fb_no_z || fail_fb_no_z)};
  }
  
@@ -1733,7 +1733,7 @@
  void draw(const State &st, const Vertex *v, int count) {
      if (g_image.active && !g_image.pending.empty()) flush_image();
      std::uint64_t attr = st.prim;
-@@ -7064,6 +7378,23 @@
+@@ -7063,6 +7377,23 @@
          miny = box[1];
          maxx = box[2];
          maxy = box[3];
@@ -1757,7 +1757,7 @@
          if (minx > maxx || miny > maxy) return;
          break;
      }
-@@ -7345,6 +7676,7 @@
+@@ -7344,6 +7675,7 @@
      if (b.prims.empty()) {
          b.texflushes = g_texflushes;
          b.shape_count = 0;
@@ -1765,7 +1765,7 @@
          b.key = key;
          b.fbp = setup[1];
          b.fbw = setup[2];
-@@ -7382,6 +7714,8 @@
+@@ -7381,6 +7713,8 @@
              setup_index = static_cast<std::uint32_t>(setups);
              new_setup = true;
              b.setups.insert(b.setups.end(), setup, setup + kSetupWords);
@@ -1774,7 +1774,7 @@
              b.mips.insert(b.mips.end(), cache.mip, cache.mip + kMipWords);
              if (cache.mip[0]) {
                  b.any_mip = true;
-@@ -7463,6 +7797,7 @@
+@@ -7462,6 +7796,7 @@
      rec[2] = static_cast<std::uint32_t>(minx) | (static_cast<std::uint32_t>(miny) << 16);
      rec[3] = static_cast<std::uint32_t>(maxx) | (static_cast<std::uint32_t>(maxy) << 16);
      const bool fresh_batch = b.prims.empty();
@@ -1782,7 +1782,7 @@
      b.prims.append(rec, kPrimWords);
      const std::uint32_t shapes = ++b.shape_count;
      // Stream big painter batches in kStreamStep chunks so their lists are mostly built at flush. A card batch only needs lists if it falls back there.
-@@ -7473,6 +7808,7 @@
+@@ -7472,6 +7807,7 @@
      }
      if (g_exact.pending_valid || g_exact.state == 1) [[unlikely]] exact_follow(rec, setup);  // it does nothing else (most shapes: a call saved)
      if (g_live && b.route == 1) [[unlikely]] hw::live_shape(cache.look, setup, rec, fresh_batch);  // the card's checks start now
@@ -1790,7 +1790,7 @@
      b.minx = std::min(b.minx, minx);
      b.miny = std::min(b.miny, miny);
      b.maxx = std::max(b.maxx, maxx);
-@@ -7487,7 +7823,13 @@
+@@ -7486,7 +7822,13 @@
  // out of the per-triangle loop and writes triangle records directly into g_batch.prims. Falls back to
  // per-triangle draw() whenever mipmaps, the centred 1:1 copies of an upscaled picture, a smooth texture above 1x that may lie on pages
  // the GS drew (kUpscaledSource; asked once per strip, for all its pages), fb/z texture overlap, a shared fb/z page, or live/trace modes are active so output is bit-for-bit identical (tests/draw_strip.cpp).
@@ -1805,7 +1805,7 @@
      if (verts < 3 || !draw_mask) return;
      const auto fallback = [&](int start) {
          for (int i = start; i <= verts - 3; ++i)
-@@ -7523,7 +7865,8 @@
+@@ -7522,7 +7864,8 @@
      }
      const std::uint32_t *setup = cache.setup;
      const std::uint32_t flags = cache.flags;
@@ -1815,7 +1815,7 @@
          fallback(i);
          return;
      }
-@@ -7598,15 +7941,28 @@
+@@ -7597,15 +7940,28 @@
      std::uint32_t zpage_w, zpage_h, zcells = ~0u;
      page_size(b.zpsm, zpage_w, zpage_h);
      const int zpage_x = std::countr_zero(zpage_w), zpage_y = std::countr_zero(zpage_h);
@@ -1851,7 +1851,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -8975,6 +9331,7 @@
+@@ -8974,6 +9330,7 @@
          g_hitch_now = HitchWork{};
      }
      log.picture();
@@ -1859,7 +1859,7 @@
      return true;
  }
  
-@@ -9291,6 +9648,8 @@
+@@ -9290,6 +9647,8 @@
  
  void suspend() {
      if (g_mode == Mode::off) return;

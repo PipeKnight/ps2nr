@@ -258,6 +258,7 @@ push  @windows tests/portable_unpack.ps1
 port  @seconds=2400 tests/exec_chain.py
 port  @seconds=2400 tests/delay_branch.py
 port  @seconds=2400 tests/quick_load_pads.py
+port  @windows @seconds=2400 tests/present_message.py
 port  @not-macos @seconds=2400 tests/run_ahead_elf.py
 
 # --- the player's window
@@ -279,7 +280,6 @@ host  @seconds=600 tests/menu_with_pad.py {bin}/ps2audiomenutest
 host  tests/second_start.py {bin}/ps2run
 host  tests/start_settings.py {bin}/ps2audiomenutest
 host  tests/crash_report.py {bin}/ps2run
-host  @windows @seconds=600 tests/present_message.py {bin}/ps2run
 host  @linux @may-skip tests/full_screen.py {bin}/ps2fullscreentest {bin}/ps2audiomenutest
 
 # --- pictures
