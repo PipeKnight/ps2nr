@@ -89,6 +89,7 @@ push  ps2alarmtest
 
 # --- the IOP, its modules, the disc and the cards
 push  ps2thbasetest
+push  ps2autoscaletest
 push  ps2iopthreadstest
 push  ps2iopclocktest
 push  ps2iopcurrenttest

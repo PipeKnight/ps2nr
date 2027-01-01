@@ -2720,7 +2720,8 @@ void show_speed() {
     const bool other = ps2::gs::backend_on();
     static std::uint64_t previous = 0;
     if (g_auto_scale.enabled && cur_scale == 2 && !other) {
-        const double ms = previous && !g_menu.is_open() ? (now - previous) * 1000.0 / SDL_GetPerformanceFrequency() : 0;
+        const bool compiling = g_auto_scale.compiling(ps2::vu1_interpreted_calls());
+        const double ms = previous && !compiling && !g_menu.is_open() ? (now - previous) * 1000.0 / SDL_GetPerformanceFrequency() : 0;
         const bool lower = g_auto_scale.observe(ms, ps2::pictures_a_second() == 50.0);
         if (g_auto_scale.needs_audio_reserve() && g_pipe) g_pipe->cover_scale_change(audio_seconds());
         if (lower) {

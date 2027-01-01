@@ -396,6 +396,8 @@ with its later repair.
 The page "Sticks and triggers" of F1 comes from the
 [Enthusia Professional Racing analog feel patch](https://github.com/PipeKnight/enthusia-professional-racing/blob/2987c60/patches/analog-feel.patch)
 (MIT, PipeKnight). The triggers can be set in every game, the left stick where a game's own curve is known.
+That Auto takes no notice of pictures during which vector programs are still being compiled comes from
+[TOCA Race Driver 3](https://github.com/PipeKnight/toca-race-driver-3) (61414bf; MIT, PipeKnight).
 The picture format in F1 comes from
 [WRC II Extreme](https://github.com/PipeKnight/wrc-2-extreme) (MIT, PipeKnight): 4:3, 16:9 or, in a game with a camera adapter
 (`runtime/include/ps2/wide_game.hpp`), the wide camera, which shows more and stretches nothing. It is `picture_format = 4:3`, `16:9` or

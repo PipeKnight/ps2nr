@@ -650,7 +650,7 @@
      if (w != g_tex_w || h != g_tex_h) {
          if (g_texture) SDL_DestroyTexture(g_texture);
          g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
-@@ -3202,6 +3263,14 @@
+@@ -3203,6 +3264,14 @@
      }
      g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
      load_keys();

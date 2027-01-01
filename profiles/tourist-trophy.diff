@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -395,6 +395,16 @@
+@@ -398,6 +398,16 @@
      if(WIN32)
          target_link_libraries(ps2savetest PRIVATE synchronization)
      endif()
@@ -17,7 +17,7 @@
      # cancelled alarms of the IOP leave nothing behind, no game needed: ninja ps2alarmtest
      add_executable(ps2alarmtest EXCLUDE_FROM_ALL tests/iop_alarms.cpp)
      target_include_directories(ps2alarmtest PRIVATE runtime/src)
-@@ -1239,6 +1249,9 @@
+@@ -1242,6 +1252,9 @@
      endif()
      # when uploads have become too slow for the usual way, no game data and no card: ninja ps2uploadtest
      add_executable(ps2uploadtest EXCLUDE_FROM_ALL tests/slow_uploads.cpp)
@@ -493,7 +493,7 @@
          return;
      }
      if (g_audio && !stuck) {
-@@ -2910,7 +2963,7 @@
+@@ -2911,7 +2964,7 @@
              poll();
              SDL_Delay(10);
          }
@@ -502,7 +502,7 @@
          if (g_pipe) g_pipe->note_wait(audio_seconds() - since);  // the wait is no slowness of the game: no stretched sound after it
          g_last = 0;
      }
-@@ -2922,7 +2975,7 @@
+@@ -2923,7 +2976,7 @@
      const double since = audio_seconds();
      if (g_pipe) g_pipe->hold_menu_audio(true);
      while (g_menu_hold.load(std::memory_order_acquire)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -511,7 +511,7 @@
      if (g_pipe) g_pipe->note_wait(audio_seconds() - since);  // the wait is no slowness of the game: no stretched sound after it
      g_last = 0;
  }
-@@ -3155,17 +3208,40 @@
+@@ -3156,17 +3209,40 @@
  // (exit code CFFFFFFF, no crash line in the log). So the work runs on a helper thread (with the emulation's big stack)
  // while this thread lets SDL take the window's messages. SDL_PumpEvents only queues the events: a close request waits in the queue for
  // run_window, which handles it as usual.
@@ -554,7 +554,7 @@
  }
  
  // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
-@@ -3253,8 +3329,6 @@
+@@ -3254,8 +3330,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -563,7 +563,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3283,12 +3357,11 @@
+@@ -3284,12 +3358,11 @@
      g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
      const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
      // Window dimensions and the guest's aspect ratio are independent.
@@ -578,7 +578,7 @@
      }
      if (!requested.empty()) {
          int w = 0, h = 0;
-@@ -3375,6 +3448,11 @@
+@@ -3376,6 +3449,11 @@
      if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
      ps2::set_quick_audio([](ps2::QuickAudio event) {
          if (event == ps2::QuickAudio::hold) {
@@ -590,7 +590,7 @@
              g_pipe->hold_menu_audio(true);
              return;
          }
-@@ -3515,18 +3593,13 @@
+@@ -3516,18 +3594,13 @@
  }
  
  int run_window(const std::function<int()> &emulate) {
@@ -613,7 +613,7 @@
      g_other_renderer = ps2::gs::backend_on();
      g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
      g_auto_scale.enabled = g_auto_scale.enabled && !g_other_renderer && g_scale_now == 2;
-@@ -3588,6 +3661,7 @@
+@@ -3589,6 +3662,7 @@
              waits().emulation_frame();
          }
      };

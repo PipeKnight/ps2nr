@@ -67,7 +67,7 @@
  
  if(NOT EMSCRIPTEN)
      # Rewritten EE instructions after FlushCache/iFlushCache, no game needed.
-@@ -861,6 +884,10 @@
+@@ -864,6 +887,10 @@
      add_executable(ps2vupreparetest EXCLUDE_FROM_ALL tests/vu_prepare.cpp)
      target_include_directories(ps2vupreparetest PRIVATE runtime/src)
      target_link_libraries(ps2vupreparetest PRIVATE ps2runtime)
@@ -78,7 +78,7 @@
      # texture data that waits for PATH3, against a plain model, no game needed: ninja ps2path3heldtest
      add_executable(ps2path3heldtest EXCLUDE_FROM_ALL tests/path3_held.cpp)
      target_include_directories(ps2path3heldtest PRIVATE runtime/include runtime/src)
-@@ -1281,6 +1308,9 @@
+@@ -1284,6 +1311,9 @@
  
      add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
      target_link_libraries(ps2run PRIVATE ps2game ps2runtime)

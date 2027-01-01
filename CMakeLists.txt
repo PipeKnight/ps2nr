@@ -330,6 +330,9 @@ if(NOT EMSCRIPTEN)
 endif()
 # the IOP thread manager tested through a synthetic module, no game needed: ninja ps2thbasetest
 if(NOT EMSCRIPTEN)
+    # when Auto goes from 2x to 1x, and which pictures do not count: ninja ps2autoscaletest
+    add_executable(ps2autoscaletest EXCLUDE_FROM_ALL tests/auto_scale.cpp)
+    target_include_directories(ps2autoscaletest PRIVATE host)
     add_executable(ps2thbasetest EXCLUDE_FROM_ALL tests/iop_thbase.cpp)
     target_include_directories(ps2thbasetest PRIVATE runtime/src)
     target_link_libraries(ps2thbasetest PRIVATE ps2runtime)

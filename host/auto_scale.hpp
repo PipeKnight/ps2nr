@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 
 // Use independent one-second windows. Ignore loading stalls and pauses.
 // A single downward step per launch avoids repeated VRAM reallocations.
@@ -10,8 +11,21 @@ class AutoScale {
     unsigned count = 0, slow = 0;
     unsigned overload = 0, severe = 0, extreme = 0;
     double elapsed = 0;
+    std::uint64_t calls_before = 0;
+    unsigned left_out = 0, rest = 0;
 public:
     bool enabled = false;
+    // True for a picture that says nothing about the graphics card: vector programs still ran in the slow way because they are being compiled.
+    // `calls` is the sum of such calls so far. In a race of TOCA Race Driver 3 there are over 3,000 a picture then and about 100 at most later.
+    // The next ten pictures do not count either. Where programs never get ready (no compiler), this ends after 3,000 pictures, about a minute.
+    bool compiling(std::uint64_t calls) {
+        const bool many = calls - calls_before >= 200;
+        calls_before = calls;
+        if (many && left_out < 3000) ++left_out, rest = 10;
+        else if (rest) --rest;
+        else return false;
+        return true;
+    }
     bool needs_audio_reserve() const { return extreme >= 2; }
     bool observe(double ms, bool pal) {
         if (!enabled) return false;
