@@ -67,7 +67,18 @@
  
  if(NOT EMSCRIPTEN)
      # Rewritten EE instructions after FlushCache/iFlushCache, no game needed.
-@@ -1280,6 +1303,9 @@
+@@ -860,6 +883,10 @@
+     add_executable(ps2vupreparetest EXCLUDE_FROM_ALL tests/vu_prepare.cpp)
+     target_include_directories(ps2vupreparetest PRIVATE runtime/src)
+     target_link_libraries(ps2vupreparetest PRIVATE ps2runtime)
++    # the delay of the elementary functions, compiled and interpreted, no game needed: ninja ps2efutimingtest, run it with an empty folder
++    add_executable(ps2efutimingtest EXCLUDE_FROM_ALL tests/efu_timing.cpp)
++    target_include_directories(ps2efutimingtest PRIVATE runtime/src)
++    target_link_libraries(ps2efutimingtest PRIVATE ps2runtime)
+     # texture data that waits for PATH3, against a plain model, no game needed: ninja ps2path3heldtest
+     add_executable(ps2path3heldtest EXCLUDE_FROM_ALL tests/path3_held.cpp)
+     target_include_directories(ps2path3heldtest PRIVATE runtime/include runtime/src)
+@@ -1280,6 +1307,9 @@
  
      add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
      target_link_libraries(ps2run PRIVATE ps2game ps2runtime)
@@ -77,7 +88,7 @@
      if(PS2_GS_PCSX2)
          ps2_link_pcsx2_gs(ps2run)
          target_compile_definitions(ps2run PRIVATE PS2_GS_PCSX2)  # host/main.cpp offers it to the runtime; PS2_GS=pcsx2 takes it
-@@ -1365,6 +1391,8 @@
+@@ -1365,6 +1395,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -3970,9 +3981,9 @@
  Entry g_vu1_entry;
  
 +static bool toca_reflections(std::uint32_t pc) {
-+    if (pc != 0x1D10u && pc != 0x2410u && pc != 0x2428u && pc != 0x2A90u) return false;
-+    static const bool enabled = os::env("PS2_TOCA_EFU_TIMING") == "1";
-+    if (!enabled) return false;
++    static const std::string chosen = os::env("PS2_TOCA_EFU_TIMING");  // 1: the game's lighting programs; all: every program, for tests
++    if (chosen == "all") return true;
++    if (chosen != "1" || (pc != 0x1D10u && pc != 0x2410u && pc != 0x2428u && pc != 0x2A90u)) return false;
 +    // Fingerprint the three pairs identified by the game's reflection patch.
 +    std::uint64_t tag = 0, pair;
 +    for (unsigned at : {0x21B0u, 0x2208u, 0x2210u}) {
@@ -4415,3 +4426,110 @@
 +}
 +inline bool clips(unsigned, unsigned right) { return right < 200; }
  }  // namespace ps2::wide::game
+--- /dev/null
++++ b/tests/efu_timing.cpp
+@@ -0,0 +1,104 @@
++// The delay of the elementary functions (PS2_TOCA_EFU_TIMING): a sum reaches P twelve cycles after its ESUM, and an MFP before that still reads the sum
++// before it. No game data.
++//
++// The car lighting of TOCA Race Driver 3 starts a new sum in the instruction pair that multiplies by the quotient Q, and reads P right behind it. One
++// form of this timing forgot the sum in such a pair, but only in the compiled program: hard light and dark triangles in the paint. So each program here
++// runs interpreted and compiled, and both have to give what the console gives. The programs differ in how many cycles lie between the sum and the read.
++//   ps2efutimingtest <empty folder>
++#include "ps2/os.hpp"
++#include "ps2/vu_live.hpp"
++#include "ps2/vu_ops.hpp"
++#include "hw.hpp"
++#include "vu_micro.hpp"
++
++#include <array>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <string>
++#include <vector>
++
++using namespace ps2;
++
++namespace {
++int failed = 0;
++void check(bool ok, const std::string &what) {
++    failed += !ok;
++    std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
++}
++
++using Bytes = std::vector<std::uint8_t>;
++void put(Bytes &out, std::uint32_t w) {
++    for (int i = 0; i < 4; ++i) out.push_back(static_cast<std::uint8_t>(w >> 8 * i));
++}
++
++constexpr std::uint32_t kNopUp = 0x000002FFu, kNopLow = 0x8000033Cu, kEnd = 0x40000000u, kWaitP = 0x800007BFu;
++constexpr std::uint32_t esum(unsigned fs) { return 0x81E0077Eu | fs << 11; }
++constexpr std::uint32_t mfp(unsigned ft) { return 0x81E0067Cu | ft << 16; }
++constexpr std::uint32_t div_w_by_x(unsigned fs) { return 0x800003BCu | 3u << 21 | fs << 16 | fs << 11; }
++constexpr std::uint32_t mulq(unsigned fd, unsigned fs) { return 0x01E0001Cu | fs << 11 | fd << 6; }
++
++// Starts a sum of vf7, waits, starts one of vf1, and in the pair that reads Q one of vf2. `gap` pairs later P goes to vf4, and after a wait to vf6.
++// The last pair does nothing that matters. Another one there makes another program of it, which nobody has compiled: that one is interpreted.
++Bytes program(unsigned gap, bool compiled) {
++    Bytes c;
++    const auto pair = [&](std::uint32_t low, std::uint32_t up = kNopUp) { put(c, low), put(c, up); };
++    pair(esum(7)), pair(kWaitP), pair(div_w_by_x(1)), pair(esum(1)), pair(esum(2), mulq(5, 1));
++    for (unsigned i = 0; i < gap; ++i) pair(kNopLow);
++    pair(mfp(4)), pair(kWaitP), pair(mfp(6), kNopUp | kEnd), pair(compiled ? kNopLow : 0x10010001u);  // IADDIU vi1, vi0, 1
++    return c;
++}
++
++void set(unsigned reg, std::array<float, 4> v) { std::memcpy(vu::regs(1).vf[reg].w, v.data(), 16); }
++std::string run(std::uint32_t entry) {
++    Vu0Regs &r = vu::regs(1);
++    std::memset(&r, 0, sizeof r);
++    r.vf[0].w[3] = 0x3F800000u;
++    set(1, {1, 2, 3, 4}), set(2, {5, 6, 7, 8}), set(7, {1, 1, 1, 1});
++    vu::run(1, entry);
++    std::array<float, 4> early, late, product;
++    std::memcpy(early.data(), r.vf[4].w, 16), std::memcpy(late.data(), r.vf[6].w, 16), std::memcpy(product.data(), r.vf[5].w, 16);
++    return std::to_string(static_cast<int>(early[0])) + " then " + std::to_string(static_cast<int>(late[3])) + ", product " + std::to_string(static_cast<int>(product[3]));
++}
++}  // namespace
++
++int main(int argc, char **argv) {
++    const std::filesystem::path folder = argc > 1 ? argv[1] : ".";
++    os::set_env("PS2_TOCA_EFU_TIMING", "all");  // in every program, not only in the game's own
++    os::set_env("PS2_VU_LIVE_DELAY_MS", "0");
++
++    constexpr unsigned kGaps = 14, kLatency = 12;
++    Bytes codes[2];  // interpreted, compiled
++    std::vector<std::uint32_t> starts[2];
++    for (const bool compiled : {false, true})
++        for (unsigned gap = 0; gap < kGaps; ++gap) {
++            starts[compiled].push_back(static_cast<std::uint32_t>(codes[compiled].size()) + (compiled ? 0u : 0x1000u));
++            const Bytes one = program(gap, compiled);
++            codes[compiled].insert(codes[compiled].end(), one.begin(), one.end());
++        }
++    const Bytes &code = codes[1];
++    Bytes boot(260, 0x55);
++    put(boot, 0x4A000000u | static_cast<std::uint32_t>(code.size() / 8) << 16);
++    boot.insert(boot.end(), code.begin(), code.end());
++    boot.insert(boot.end(), 64, 0);
++
++    vu::live::start((folder / "cache").string());
++    check(vu::live::active() && vu::prepare_programs("boot", boot, "made-up") == kGaps && vu::live::drain(), "the programs are compiled before they start");
++    std::memset(g_vu1_code, 0, sizeof g_vu1_code);
++    std::memcpy(g_vu1_code, code.data(), code.size());
++    std::memcpy(g_vu1_code + 0x1000, codes[0].data(), codes[0].size());
++    vu::code_changed(1);
++    for (unsigned gap = 0; gap < kGaps; ++gap) {
++        const std::string want = std::string(gap + 1 < kLatency ? "10" : "26") + " then 26, product 16";
++        for (const bool compiled : {false, true}) {
++            const std::string got = run(starts[compiled][gap]);
++            check(got == want, std::string(compiled ? "compiled" : "interpreted") + ", P read " + std::to_string(gap + 1) + " cycles after the sum: " + got + (got == want ? "" : ", want " + want));
++        }
++    }
++    check(vu::unprepared(1) == kGaps, "exactly the programs that were to be interpreted had not been compiled");
++    std::printf("efu timing: %d failed\n", failed);
++    std::fflush(stdout);
++    std::_Exit(failed ? 1 : 0);
++}
