@@ -84,6 +84,7 @@ struct Axis {
     int way = 0, turns = 0;       // an axis that nobody has connected goes up and down all the time
     std::uint32_t turn_time = 0;
     int first = 0;                // the first thing it ever said, when that was a jump away from the middle
+    bool inwards = false;         // has been nearer to the middle by a quarter since the line was asked for
     bool silent = true;           // has said nothing yet
     bool restless() const { return turns >= 8; }
 };
@@ -136,6 +137,19 @@ inline std::vector<Device> devices;
 inline Profile active;
 inline std::filesystem::path file;
 inline bool ready = false, armed = false;
+// The steering counts from the middle of its axis to the end, as the device tells it: 0 is straight. Where the wheel happened to stand when it was asked for does not
+// matter. A pedal is different: its released place is at one end, and not at the same one for every device, so that place is measured.
+inline Binding steering(const std::string &id, int index, int place) { return {id, index, 0, place < 0 ? -32768 : 32767, 'a'}; }
+// Files from before may have the place of the wheel at that time as its middle
+inline void straighten(Profile &p) {
+    Binding &l = p.map[kLeft], &r = p.map[kRight];
+    if (!l.set() || !l.same(r) || l.kind != 'a' || l.same_way(r) || (!l.idle && !r.idle)) return;
+    for (Binding *b : {&l, &r}) {
+        const int way = b->end < b->idle ? -1 : 1;
+        if (b->end * way < 16384) b->end = way < 0 ? -32768 : 32767;
+        b->idle = 0;
+    }
+}
 inline std::string notice;  // the message line of the page
 inline bool enabled() {
     static const bool use = ps2::os::env("PS2_PAD_PROFILE") == "wheel";
@@ -179,7 +193,7 @@ inline void load(const std::filesystem::path &path) {
     armed = ready = false;
     active = {};
     std::ifstream in(file);
-    if (Profile p; parse(in, p)) active = p, ready = p.valid();
+    if (Profile p; parse(in, p)) straighten(p), active = p, ready = p.valid();
 }
 inline bool save() {
     auto tmp = file;
@@ -222,6 +236,7 @@ struct Question {
     Binding seen;           // the axis that is being moved, as far as it has been
     std::vector<Binding> held;  // buttons that were down already
     int refused = 0;
+    int far = 0;            // how far the wheel has been turned
 };
 constexpr std::uint32_t kQuiet = 1000, kQuietLimit = 2500, kLetGoLimit = 1500;  // milliseconds
 inline Question question;
@@ -326,8 +341,8 @@ inline std::string prompt() {
     if (question.stage == Stage::release) return "Good. Let go.";
     if (question.stage == Stage::rest) return "One moment: hands and feet off, please";
     switch (question.line) {
-    case kLeft: return "Turn the wheel fully left and hold it";
-    case kRight: return "Now turn the wheel fully right and hold it";
+    case kLeft: return "Turn the wheel to the left and hold it";
+    case kRight: return "Now turn the wheel to the right and hold it";
     case kGas: return "Press the accelerator to the floor";
     case kBrake: return "Press the brake to the floor";
     default: return a.label + ": press its button, paddle or pedal";
@@ -374,10 +389,11 @@ inline void start_moving(std::uint32_t now) {
     question.stage = Stage::move;
     question.since = now;
     question.seen = {};
+    question.far = 0;
     question.held = down_now();
     for (auto &d : devices) {
         look(d, now);
-        for (auto &a : d.axes) a.from = std::abs(a.last - a.rest) < 4096 ? a.rest : a.last;
+        for (auto &a : d.axes) a.from = std::abs(a.last - a.rest) < 4096 ? a.rest : a.last, a.inwards = false;
     }
 }
 inline void take_rest() {
@@ -468,7 +484,8 @@ inline std::string received() {
         for (int i = 0; i < static_cast<int>(d.axes.size()); ++i)
             if (const Axis &a = d.axes[i]; !a.restless() && std::abs(a.last - a.rest) > most) {
                 most = std::abs(a.last - a.rest);
-                out = "axis " + std::to_string(i + 1) + (a.last < a.rest ? " -" : " +") + std::to_string(most * 100 / (a.last < a.rest ? a.rest + 32769 : 32768 - a.rest)) + " %";
+                const int zero = question.line < kGas ? 0 : a.rest;  // the steering counts from the middle
+                out = "axis " + std::to_string(i + 1) + (a.last < zero ? " -" : " +") + std::to_string(std::abs(a.last - zero) * 100 / (a.last < zero ? zero + 32769 : 32768 - zero)) + " %";
             }
     int more = 0;
     for (const Binding &b : down_now())
@@ -503,11 +520,26 @@ inline bool tick(std::uint32_t now) {
             if (now - question.since >= kQuiet || now - question.begun >= kQuietLimit) take_rest(), start_moving(now);
         } else if (question.stage == Stage::move) {
             const int distance = axis_only ? 8191 : 14000;
-            Binding best;
-            int most = distance;
+            Binding best, stop;
+            int most = distance, stop_at = 0;
             for (auto &d : devices)
                 for (int i = 0; i < static_cast<int>(d.axes.size()); ++i) {
                     Axis &a = d.axes[i];
+                    if (question.line < kGas) {
+                        // To one side of the middle and further out than it stood. A wheel that stood at its stop already has to come away from it and back.
+                        const int side = a.last < 0 ? -1 : 1, out = a.last * side;
+                        if (a.from * side < 0) a.from = 0;  // it came over the middle
+                        const int start = a.from * side;
+                        // back where it was released, like a pedal that was pressed by mistake; the wheel itself may have stood at its right stop
+                        const bool back = std::abs(a.last - a.rest) < 4096 && !(question.line == kRight && active.map[kLeft].id == d.id && active.map[kLeft].index == i);
+                        if (a.from * (a.from < 0 ? -1 : 1) - a.last * (a.from < 0 ? -1 : 1) >= 8192) a.inwards = true;
+                        if (a.restless() || out <= distance) continue;
+                        if (a.first * side > 0 && out < 24000 && out - a.first * side < 4096) continue;  // it has only just told where it is
+                        if (out - start >= 4096 && !back) {
+                            if (out > most) most = out, best = steering(d.id, i, a.last);
+                        } else if (question.line == kLeft && a.inwards && start >= 24000 && out >= start - 1200 && out > stop_at) stop_at = out, stop = steering(d.id, i, a.last);
+                        continue;
+                    }
                     if (a.first && std::abs(a.last) > 4096 && (a.last < 0) != (a.first < 0)) a.rest = a.from = a.first, a.first = 0;  // it had been released there
                     if (std::abs(a.last - a.rest) < 4096) a.from = a.rest;
                     const Binding b{d.id, i, a.rest, a.last, 'a'};
@@ -519,6 +551,7 @@ inline bool tick(std::uint32_t now) {
                     }
                     most = way, best = b;
                 }
+            if (!best.set() && stop.set()) best = stop, most = stop_at;
             Binding &seen = question.seen;
             const auto reach = [](const Binding &b) { return std::abs(b.end - b.idle); };
             bool gone = !best.set() && seen.set();  // let go again
@@ -527,8 +560,10 @@ inline bool tick(std::uint32_t now) {
                 gone = now - question.since >= 150;
                 if (!gone) return false;
             }
-            if (best.set() && (!best.same_way(seen) || best.idle != seen.idle)) seen = best, question.since = now;
-            else if (best.set() && reach(best) > reach(seen)) {
+            if (best.set() && (!best.same_way(seen) || best.idle != seen.idle)) seen = best, question.since = now, question.far = most;
+            else if (best.set() && question.line < kGas) {
+                if (most > question.far + 700) question.since = now, question.far = most;  // still turning
+            } else if (best.set() && reach(best) > reach(seen)) {
                 if (reach(best) > reach(seen) + 700) question.since = now;
                 seen = best;
             }

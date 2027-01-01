@@ -135,7 +135,7 @@
      ps2::disc::SelfBundleInfo bundle_info;
 --- a/host/wheel.hpp
 +++ b/host/wheel.hpp
-@@ -570,7 +570,7 @@
+@@ -605,7 +605,7 @@
      return {bit(kBrake), bit(kGas)};
  }
  
@@ -144,7 +144,7 @@
      if (!ready || asking() || !connected()) { armed = false; return; }
      auto axis = [](int i) {
          const double low = active.dead / 100.0, high = i < 2 ? active.range / 100.0 : 1.0;
-@@ -584,6 +584,12 @@
+@@ -619,6 +619,12 @@
      if (steering != 0) lx = static_cast<std::uint8_t>(128 + std::lround(steering * (steering > 0 ? 127 : 128)));
      for (std::size_t i = kButtons; i < active.map.size(); ++i)
          if (const int button = button_now(actions()[i], driving); button && travel(active.map[i]) > 0.5) pressed |= static_cast<std::uint16_t>(1u << (button - 1));
