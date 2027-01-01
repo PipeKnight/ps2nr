@@ -459,7 +459,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -1030,11 +1269,11 @@
+@@ -1059,11 +1298,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
  
@@ -474,7 +474,7 @@
  
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -1051,15 +1290,15 @@
+@@ -1080,15 +1319,15 @@
  
          keys_page(0);
          press({kRight, kGuide});
@@ -494,7 +494,7 @@
  
          // two controllers of the same model
          unplug(0);
-@@ -1221,6 +1460,7 @@
+@@ -1250,6 +1489,7 @@
          test_unknown_pads(profile.empty() || profile == "classic");
      }
      test_ports();
@@ -522,15 +522,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -225,6 +226,7 @@
- int g_menu_texture_w = 0, g_menu_texture_h = 0;
- Uint32 g_menu_opened_ticks = 0;
- bool g_block_input[4] = {};
-+bool g_background = false;
- int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
- // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
- int g_scale_now = 1, g_scale_next = 1;
-@@ -280,6 +282,8 @@
+@@ -281,6 +282,8 @@
  #endif
  
  bool attach_gpu() {
@@ -539,7 +531,7 @@
      if (std::getenv("PS2_SDL_RENDERER")) return false;
      SDL_SysWMinfo info;
      SDL_VERSION(&info.version);
-@@ -858,6 +862,13 @@
+@@ -859,6 +862,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -553,7 +545,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1097,6 +1108,12 @@
+@@ -1098,6 +1108,12 @@
      for (const auto &b : kButtons)
          if (any(b.action)) pressed |= b.mask;
      if (any(keymap::Rage)) pressed |= kL3 | kR3;
@@ -566,7 +558,7 @@
      // two opposite keys together cancel each other
      const int ldx = (any(keymap::LeftRight) ? 1 : 0) - (any(keymap::LeftLeft) ? 1 : 0);
      const int ldy = (any(keymap::LeftDown) ? 1 : 0) - (any(keymap::LeftUp) ? 1 : 0);
-@@ -1149,6 +1166,54 @@
+@@ -1150,6 +1166,54 @@
      }
  }
  
@@ -621,7 +613,7 @@
  void poll_port(int port) {
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
-@@ -1173,6 +1238,7 @@
+@@ -1174,6 +1238,7 @@
      const auto pushed = [](std::uint8_t v) { return v < 0x50 || v > 0xB0; };
      const auto active = [&] { return pressed || pushed(lx) || pushed(ly) || pushed(rx) || pushed(ry); };
      const bool keyboard_active = active();
@@ -629,7 +621,7 @@
      if (!use_pad) {
          shifted[port] = 0;
          select_since[port] = select_tap_until[port] = 0;
-@@ -1228,22 +1294,28 @@
+@@ -1229,19 +1294,24 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -649,7 +641,6 @@
      }
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
 -    if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
--    if (g_menu.is_open()) g_block_input[port] = true;
 +    if (port == 0 && wheel::enabled()) {
 +        // A button is always full pressure. Scale only the analog values written by the pedals.
 +        std::uint8_t brake = 0, gas = 0;
@@ -657,15 +648,10 @@
 +        if (brake) l2 = pedal_pressure(true, brake);
 +        if (gas) r2 = pedal_pressure(false, gas);
 +    }
-+    const bool unfocused = g_background && g_script.empty();
-+    if (unfocused || g_menu.is_open()) g_block_input[port] = true;
-     if (g_block_input[port]) {
--        if (!pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
-+        if (!unfocused && !pressed) g_block_input[port] = false;
-         pressed = 0;
-         lx = ly = rx = ry = 0x80;
-         l2 = r2 = 0xFF;
-@@ -1251,6 +1323,8 @@
+     // In the background the system sends nothing new, but the last stick and trigger would stay as they were: the game would go on with them.
+     // (A test script goes on without the window in front.)
+     const bool unfocused = g_background && g_script.empty();
+@@ -1255,6 +1325,8 @@
          rumble(port);  // while the game waits its rumble is not sent again, so it stops after 200 ms
      }
      if (port == 0) wheel_force::poll(g_window, g_menu.is_open() || g_block_input[port], pressed, lx, r2, l2);
@@ -674,16 +660,7 @@
      static std::uint64_t last[4] = {~0ull, ~0ull, ~0ull, ~0ull};
      const std::uint64_t state = pressed | (static_cast<std::uint64_t>(rx) << 16) | (static_cast<std::uint64_t>(ry) << 24) | (static_cast<std::uint64_t>(lx) << 32) |
                                  (static_cast<std::uint64_t>(ly) << 40) | (static_cast<std::uint64_t>(l2) << 48) | (static_cast<std::uint64_t>(r2) << 56);
-@@ -2449,6 +2523,8 @@
-         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
-             menu_paint();  // the panel for the new size
-         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
-+            g_background = e.window.event == SDL_WINDOWEVENT_FOCUS_LOST;
-+            if (g_background) g_wheel_up_until = g_wheel_down_until = 0;
-             if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
-                 g_focus_gained_ticks = SDL_GetTicks();
-                 reload_keys_if_changed();
-@@ -2521,6 +2597,12 @@
+@@ -2527,6 +2599,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -696,7 +673,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -3232,6 +3314,7 @@
+@@ -3238,6 +3316,7 @@
      g_keys_path = ps2::os::env("PS2_KEYS");
      if (g_keys_path.empty()) g_keys_path = ps2::quick_folder("keys.ini");  // next to the memory card, like the quick saves
      if (wheel::enabled()) {

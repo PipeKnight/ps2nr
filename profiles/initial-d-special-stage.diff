@@ -349,7 +349,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -1221,6 +1379,7 @@
+@@ -1250,6 +1408,7 @@
          test_unknown_pads(profile.empty() || profile == "classic");
      }
      test_ports();
@@ -374,15 +374,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -225,6 +225,7 @@
- int g_menu_texture_w = 0, g_menu_texture_h = 0;
- Uint32 g_menu_opened_ticks = 0;
- bool g_block_input[4] = {};
-+bool g_background = false;
- int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
- // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
- int g_scale_now = 1, g_scale_next = 1;
-@@ -858,6 +859,13 @@
+@@ -859,6 +859,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -396,7 +388,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1149,6 +1157,30 @@
+@@ -1150,6 +1157,30 @@
      }
  }
  
@@ -427,7 +419,7 @@
  void poll_port(int port) {
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
-@@ -1228,11 +1260,11 @@
+@@ -1229,11 +1260,11 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -441,12 +433,11 @@
          }
          const bool pad_steers = lx == 0x80;  // no key steers
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
-@@ -1240,10 +1272,17 @@
+@@ -1241,7 +1272,13 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
 -    if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
--    if (g_menu.is_open()) g_block_input[port] = true;
 +    if (port == 0 && wheel::enabled()) {
 +        // A button is always full pressure. Scale only the analog values written by the pedals.
 +        std::uint8_t brake = 0, gas = 0;
@@ -454,24 +445,10 @@
 +        if (brake) l2 = pedal_pressure(true, brake);
 +        if (gas) r2 = pedal_pressure(false, gas);
 +    }
-+    const bool unfocused = g_background && g_script.empty();
-+    if (unfocused || g_menu.is_open()) g_block_input[port] = true;
-     if (g_block_input[port]) {
--        if (!pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
-+        if (!unfocused && !pressed) g_block_input[port] = false;
-         pressed = 0;
-         lx = ly = rx = ry = 0x80;
-         l2 = r2 = 0xFF;
-@@ -2449,6 +2488,8 @@
-         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
-             menu_paint();  // the panel for the new size
-         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
-+            g_background = e.window.event == SDL_WINDOWEVENT_FOCUS_LOST;
-+            if (g_background) g_wheel_up_until = g_wheel_down_until = 0;
-             if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
-                 g_focus_gained_ticks = SDL_GetTicks();
-                 reload_keys_if_changed();
-@@ -2521,6 +2562,12 @@
+     // In the background the system sends nothing new, but the last stick and trigger would stay as they were: the game would go on with them.
+     // (A test script goes on without the window in front.)
+     const bool unfocused = g_background && g_script.empty();
+@@ -2527,6 +2564,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {

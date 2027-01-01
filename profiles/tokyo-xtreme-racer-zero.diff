@@ -35,7 +35,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -858,6 +859,13 @@
+@@ -859,6 +860,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -49,7 +49,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -2441,6 +2449,8 @@
+@@ -2445,6 +2453,8 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
@@ -58,7 +58,7 @@
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2520,7 +2530,18 @@
+@@ -2526,7 +2536,18 @@
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
  }
  
@@ -77,7 +77,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2532,11 +2553,28 @@
+@@ -2538,11 +2559,28 @@
          g_tex_w = w;
          g_tex_h = h;
      }
@@ -106,7 +106,7 @@
  }
  
  void present() {
-@@ -2545,7 +2583,14 @@
+@@ -2551,7 +2589,14 @@
          return;
      }
      std::uint32_t w = 0, h = 0;
@@ -122,7 +122,7 @@
  }
  
  double audio_seconds() { return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency()); }
-@@ -3325,6 +3370,7 @@
+@@ -3331,6 +3376,7 @@
          if (guard) ::fullscreen::set(g_window, true);
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
@@ -542,7 +542,7 @@
  void test_start_hint() {
      const auto shown = [](int pictures, bool wanted, int menu_at, int other_until) {
          start_hint::Hint hint;
-@@ -1030,11 +1093,11 @@
+@@ -1059,11 +1122,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
  
@@ -557,7 +557,7 @@
  
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -1051,15 +1114,15 @@
+@@ -1080,15 +1143,15 @@
  
          keys_page(0);
          press({kRight, kGuide});
@@ -577,7 +577,7 @@
  
          // two controllers of the same model
          unplug(0);
-@@ -1221,6 +1284,7 @@
+@@ -1250,6 +1313,7 @@
          test_unknown_pads(profile.empty() || profile == "classic");
      }
      test_ports();

@@ -817,6 +817,35 @@ int main() {
               buttons(a), a[5], a[6], a[7], a[8]);
     }
 
+    std::printf("the window goes to the background while a button and the stick are held\n");
+    {
+        const auto focus = [](Uint8 event) {
+            SDL_Event e{};
+            e.type = SDL_WINDOWEVENT;
+            e.window.event = event;
+            SDL_PushEvent(&e);
+            pump();
+        };
+        const auto quiet = [] {  // no button, the sticks in the middle, no pressure
+            const auto a = poll_state(0);
+            return !buttons(a) && std::all_of(a.begin() + 5, a.begin() + 9, [](int v) { return v == 0x80; }) && std::all_of(a.begin() + 9, a.end(), [](int v) { return !v; });
+        };
+        SDL_JoystickSetVirtualAxis(g_virtual[0].joystick, SDL_CONTROLLER_AXIS_LEFTX, SDL_JOYSTICK_AXIS_MAX);
+        button(0, SDL_CONTROLLER_BUTTON_A, true);
+        check(!quiet(), "in front the game gets them");
+        focus(SDL_WINDOWEVENT_FOCUS_LOST);
+        check(quiet(), "in the background it gets nothing");
+        focus(SDL_WINDOWEVENT_FOCUS_GAINED);
+        check(quiet(), "in front again, a button that is still held stays blocked");
+        SDL_JoystickSetVirtualAxis(g_virtual[0].joystick, SDL_CONTROLLER_AXIS_LEFTX, 0);
+        button(0, SDL_CONTROLLER_BUTTON_A, false);
+        pump();
+        button(0, SDL_CONTROLLER_BUTTON_A, true);
+        check(!quiet(), "let go and pressed again, it works");
+        button(0, SDL_CONTROLLER_BUTTON_A, false);
+        check(quiet(), "and is released");
+    }
+
     std::printf("each button\n");
     for (const Expect &e : kButtons) {
         button(0, e.sdl, true);

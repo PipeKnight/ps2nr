@@ -225,6 +225,7 @@ SDL_Texture *g_menu_texture = nullptr;  // the panel for the SDL renderer (PS2_S
 int g_menu_texture_w = 0, g_menu_texture_h = 0;
 Uint32 g_menu_opened_ticks = 0;
 bool g_block_input[4] = {};
+bool g_background = false;  // another window is in front
 int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
 // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
 int g_scale_now = 1, g_scale_next = 1;
@@ -1241,9 +1242,12 @@ void poll_port(int port) {
     }
     if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
     if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
-    if (g_menu.is_open()) g_block_input[port] = true;
+    // In the background the system sends nothing new, but the last stick and trigger would stay as they were: the game would go on with them.
+    // (A test script goes on without the window in front.)
+    const bool unfocused = g_background && g_script.empty();
+    if (unfocused || g_menu.is_open()) g_block_input[port] = true;
     if (g_block_input[port]) {
-        if (!pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
+        if (!unfocused && !pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
         pressed = 0;
         lx = ly = rx = ry = 0x80;
         l2 = r2 = 0xFF;
@@ -2449,6 +2453,8 @@ void poll() {
         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
             menu_paint();  // the panel for the new size
         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
+            g_background = e.window.event == SDL_WINDOWEVENT_FOCUS_LOST;
+            if (g_background) g_wheel_up_until = g_wheel_down_until = 0;
             if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                 g_focus_gained_ticks = SDL_GetTicks();
                 reload_keys_if_changed();

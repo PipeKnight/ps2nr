@@ -409,7 +409,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -1030,11 +1184,11 @@
+@@ -1059,11 +1213,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
  
@@ -424,7 +424,7 @@
  
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -1051,15 +1205,15 @@
+@@ -1080,15 +1234,15 @@
  
          keys_page(0);
          press({kRight, kGuide});
@@ -444,7 +444,7 @@
  
          // two controllers of the same model
          unplug(0);
-@@ -1222,6 +1376,8 @@
+@@ -1251,6 +1405,8 @@
      }
      test_ports();
      test_start_hint();
@@ -478,15 +478,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -225,6 +226,7 @@
- int g_menu_texture_w = 0, g_menu_texture_h = 0;
- Uint32 g_menu_opened_ticks = 0;
- bool g_block_input[4] = {};
-+bool g_background = false;
- int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
- // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
- int g_scale_now = 1, g_scale_next = 1;
-@@ -858,6 +860,13 @@
+@@ -859,6 +860,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -500,29 +492,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1241,9 +1250,10 @@
-     }
-     if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
-     if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
--    if (g_menu.is_open()) g_block_input[port] = true;
-+    const bool unfocused = g_background && g_script.empty();
-+    if (unfocused || g_menu.is_open()) g_block_input[port] = true;
-     if (g_block_input[port]) {
--        if (!pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
-+        if (!unfocused && !pressed) g_block_input[port] = false;
-         pressed = 0;
-         lx = ly = rx = ry = 0x80;
-         l2 = r2 = 0xFF;
-@@ -2449,6 +2459,8 @@
-         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
-             menu_paint();  // the panel for the new size
-         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
-+            g_background = e.window.event == SDL_WINDOWEVENT_FOCUS_LOST;
-+            if (g_background) g_wheel_up_until = g_wheel_down_until = 0;
-             if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
-                 g_focus_gained_ticks = SDL_GetTicks();
-                 reload_keys_if_changed();
-@@ -2521,6 +2533,12 @@
+@@ -2527,6 +2535,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -535,7 +505,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2911,29 +2929,31 @@
+@@ -2917,29 +2931,31 @@
  
  // PS2_FRAME_LOG=<file>: one line per emulated frame, to find what happens when a scene suddenly gets slow (docs/speed.md, the arena).
  // Columns: frame number, milliseconds since the previous frame, CPU milliseconds all the threads used meanwhile, milliseconds the emulation
@@ -573,7 +543,7 @@
          last_prims = prims;
          last_interpreted = interpreted;
          if (ps2::frames_run() % 60 == 0) std::fflush(file);
-@@ -3202,17 +3222,29 @@
+@@ -3208,17 +3224,29 @@
  // (exit code CFFFFFFF, no crash line in the log). So the work runs on a helper thread (with the emulation's big stack)
  // while this thread lets SDL take the window's messages. SDL_PumpEvents only queues the events: a close request waits in the queue for
  // run_window, which handles it as usual.
@@ -604,7 +574,7 @@
  }
  
  bool open_window(bool fullscreen) {
-@@ -3281,8 +3313,6 @@
+@@ -3287,8 +3315,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -613,7 +583,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3540,8 +3570,8 @@
+@@ -3546,8 +3572,8 @@
      // (while_window_answers). The live resolution switch, the same kind of work, gets the same through while_busy (system.hpp). wgpu's
      // device, queue and pipelines may be made on any thread; the surface is made and set up below (attach_gpu), on this thread as before.
      // Only on Windows: the other systems keep their path as it was.
@@ -624,7 +594,7 @@
  #else
      ps2::init_graphics();
  #endif
-@@ -3574,6 +3604,9 @@
+@@ -3580,6 +3606,9 @@
          // Windows marks the window "not responding" and ends the program when it is clicked (ee_live.cpp, while_pumping).
          ps2::g_options.keep_alive = [] { poll(); };
          const int result = emulate();
@@ -634,7 +604,7 @@
          ps2::gs::close_backend();  // before its window and the libraries under it go, as in the branch with threads below
          finish_audio();
  #ifdef __APPLE__
-@@ -3587,6 +3620,8 @@
+@@ -3593,6 +3622,8 @@
          ps2::post_present();
          const auto t1 = WaitLog::Clock::now();
          pace();
@@ -643,7 +613,7 @@
          hold_for_menu();
          if (ps2::hitch::on()) {  // PS2_HITCH_LOG=<ms>: a frame of the emulation thread that took long, and what it waited for (docs/hitches.md)
              static auto last = WaitLog::Clock::now();
-@@ -3607,6 +3642,7 @@
+@@ -3613,6 +3644,7 @@
              waits().emulation_frame();
          }
      };
@@ -651,7 +621,7 @@
      ps2::start_render_thread();
      if (!std::getenv("PS2_NO_VU_THREAD")) {
          ps2::start_vu_thread();
-@@ -3651,6 +3687,10 @@
+@@ -3657,6 +3689,10 @@
          if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
      }
      emulation.join();

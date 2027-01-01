@@ -320,7 +320,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -1030,11 +1118,11 @@
+@@ -1059,11 +1147,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
  
@@ -335,7 +335,7 @@
  
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -1051,15 +1139,15 @@
+@@ -1080,15 +1168,15 @@
  
          keys_page(0);
          press({kRight, kGuide});
@@ -355,7 +355,7 @@
  
          // two controllers of the same model
          unplug(0);
-@@ -1221,6 +1309,7 @@
+@@ -1250,6 +1338,7 @@
          test_unknown_pads(profile.empty() || profile == "classic");
      }
      test_ports();
@@ -380,15 +380,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -225,6 +225,7 @@
- int g_menu_texture_w = 0, g_menu_texture_h = 0;
- Uint32 g_menu_opened_ticks = 0;
- bool g_block_input[4] = {};
-+bool g_background = false;
- int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
- // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
- int g_scale_now = 1, g_scale_next = 1;
-@@ -858,6 +859,13 @@
+@@ -859,6 +859,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -402,29 +394,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1241,9 +1249,10 @@
-     }
-     if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
-     if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
--    if (g_menu.is_open()) g_block_input[port] = true;
-+    const bool unfocused = g_background && g_script.empty();
-+    if (unfocused || g_menu.is_open()) g_block_input[port] = true;
-     if (g_block_input[port]) {
--        if (!pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
-+        if (!unfocused && !pressed) g_block_input[port] = false;
-         pressed = 0;
-         lx = ly = rx = ry = 0x80;
-         l2 = r2 = 0xFF;
-@@ -2449,6 +2458,8 @@
-         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
-             menu_paint();  // the panel for the new size
-         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
-+            g_background = e.window.event == SDL_WINDOWEVENT_FOCUS_LOST;
-+            if (g_background) g_wheel_up_until = g_wheel_down_until = 0;
-             if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
-                 g_focus_gained_ticks = SDL_GetTicks();
-                 reload_keys_if_changed();
-@@ -2521,6 +2532,12 @@
+@@ -2527,6 +2534,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
