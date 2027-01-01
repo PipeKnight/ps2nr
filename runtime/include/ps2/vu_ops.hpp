@@ -1815,6 +1815,11 @@ PS2_VU_INLINE std::uint32_t efu_known(std::uint32_t x) {
     return result;
 }
 
+// Which last digit ERCPR gives: the console's (false), or the one DIV gives here for 1 / x (true). Our DIV cuts its quotient, the console's divider rounds
+// in its own way, so about every second reciprocal differs in the last digit. That matters in a game that places one corner with both, such as a road
+// with DIV and the bright layer on it with ERCPR: the layer falls behind the road for single pictures. Its profile says true then.
+inline constexpr bool kReciprocalAsDivide = false;
+
 inline __attribute__((noinline)) void efu_other(Vu0Regs &r, unsigned index, unsigned fs, unsigned fsf) {
     const Reg128 &v = r.vf[fs];
     switch (index) {
@@ -1826,7 +1831,7 @@ inline __attribute__((noinline)) void efu_other(Vu0Regs &r, unsigned index, unsi
     case 0x76: r.p = fp::add(fp::add(fp::add(v.w[0], v.w[1]), v.w[2]), v.w[3]); break;
     case 0x78: r.p = efu_known<efu_root>(v.w[fsf]); break;
     case 0x79: r.p = efu_known<efu_inverse_root>(v.w[fsf]); break;
-    case 0x7A: r.p = efu_known<efu_reciprocal>(v.w[fsf]); break;
+    case 0x7A: r.p = kReciprocalAsDivide ? fp::div(fp::kOne, v.w[fsf]).value : efu_known<efu_reciprocal>(v.w[fsf]); break;
     case 0x7C: r.p = efu_sine(v.w[fsf]); break;
     case 0x7D: r.p = efu_arctangent(v.w[fsf], fp::kOne); break;
     case 0x7E: r.p = efu_known<efu_exponential>(v.w[fsf]); break;

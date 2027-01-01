@@ -2318,7 +2318,7 @@
 +}
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -515,6 +515,9 @@
+@@ -518,6 +518,9 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
@@ -2328,7 +2328,7 @@
          # the names of dumped and replaced textures (PS2_TEX_DUMP, PS2_TEX_OVERRIDES), no game data: ninja ps2texnamestest
          add_executable(ps2texnamestest EXCLUDE_FROM_ALL tests/tex_names.cpp)
          target_include_directories(ps2texnamestest PRIVATE runtime/src)
-@@ -620,6 +623,8 @@
+@@ -623,6 +626,8 @@
      endif()
      # the PS2's float arithmetic: a slow reference model against the recorded hardware results, and ps2/fpu.hpp against the model,
      # no game needed: ninja ps2floatfuzz. tests/float_fuzz.py adds both interpreters and the generated code
@@ -2337,7 +2337,7 @@
      add_executable(ps2floatfuzz EXCLUDE_FROM_ALL tests/float_fuzz.cpp)
      target_include_directories(ps2floatfuzz PRIVATE runtime/include)
      find_package(Threads REQUIRED)
-@@ -1362,6 +1367,8 @@
+@@ -1365,6 +1370,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -3769,3 +3769,14 @@
 +}
 +inline bool clips(unsigned left, unsigned right) { return (left > 0 || right < 511) && right - left > 2; }  // the map
  }  // namespace ps2::wide::game
+--- a/runtime/include/ps2/vu_ops.hpp
++++ b/runtime/include/ps2/vu_ops.hpp
+@@ -1818,7 +1818,7 @@
+ // Which last digit ERCPR gives: the console's (false), or the one DIV gives here for 1 / x (true). Our DIV cuts its quotient, the console's divider rounds
+ // in its own way, so about every second reciprocal differs in the last digit. That matters in a game that places one corner with both, such as a road
+ // with DIV and the bright layer on it with ERCPR: the layer falls behind the road for single pictures. Its profile says true then.
+-inline constexpr bool kReciprocalAsDivide = false;
++inline constexpr bool kReciprocalAsDivide = true;
+ 
+ inline __attribute__((noinline)) void efu_other(Vu0Regs &r, unsigned index, unsigned fs, unsigned fsf) {
+     const Reg128 &v = r.vf[fs];

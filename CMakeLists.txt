@@ -405,6 +405,9 @@ if(NOT EMSCRIPTEN)
     # which graphics chips get the draw program without wgpu's run-time checks by default (no game, no graphics): ninja ps2trustedtest
     add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
     target_include_directories(ps2trustedtest PRIVATE runtime/src)
+    # which last digit ERCPR gives in this profile, no game needed: ninja ps2reciprocaltest
+    add_executable(ps2reciprocaltest EXCLUDE_FROM_ALL tests/vu_reciprocal.cpp)
+    target_include_directories(ps2reciprocaltest PRIVATE runtime/include)
     # triangle texel read bounds (runtime/src/gs/gpu/texel_bounds.hpp) against random UV and STQ triangles sampled like gs.wgsl: ninja ps2triangletexeltest
     add_executable(ps2triangletexeltest EXCLUDE_FROM_ALL tests/triangle_texel_bounds.cpp)
     target_include_directories(ps2triangletexeltest PRIVATE runtime/src)

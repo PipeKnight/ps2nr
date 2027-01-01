@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -465,7 +465,7 @@
+@@ -468,7 +468,7 @@
          list(APPEND PS2_HW_SOURCES "${PS2_HW_WGSL}" "${PS2_HW_SYNC_WGSL}" "${PS2_CACHE_WGSL}")
      endif()
      if(NOT PS2_PREBUILT)
@@ -9,7 +9,7 @@
      endif()
      target_compile_definitions(ps2runtime ${PS2_API} PS2_GPU)
      if(EMSCRIPTEN)
-@@ -512,6 +512,9 @@
+@@ -515,6 +515,9 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -19,7 +19,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1235,6 +1238,12 @@
+@@ -1238,6 +1241,12 @@
      endif()
      # when uploads have become too slow for the usual way, no game data and no card: ninja ps2uploadtest
      add_executable(ps2uploadtest EXCLUDE_FROM_ALL tests/slow_uploads.cpp)
@@ -894,7 +894,7 @@
  inline float mul_cut(float a, float b) {
 --- a/runtime/include/ps2/vu_ops.hpp
 +++ b/runtime/include/ps2/vu_ops.hpp
-@@ -1879,6 +1879,19 @@
+@@ -1884,6 +1884,19 @@
  #define PS2_VU_DAZ 0
  #endif
  

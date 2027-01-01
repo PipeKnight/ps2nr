@@ -67,6 +67,7 @@ push  ps2vuroundtest
 push  ps2vulivetest {work}
 push  ps2vupreparetest {work}
 push  ps2vuefutest
+push  ps2reciprocaltest
 push  ps2decodecachetest
 push  ps2viftest
 push  ps2viflosttest

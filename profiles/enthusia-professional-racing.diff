@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -428,6 +428,9 @@
+@@ -431,6 +431,9 @@
      add_executable(ps2pacecopytest EXCLUDE_FROM_ALL tests/pace_copy.cpp)
      target_include_directories(ps2pacecopytest PRIVATE runtime/include)
      # the lines of the picture each video mode shows (480p must not be cut like a TV picture): ninja ps2displaylinestest
@@ -750,7 +750,7 @@
  inline float mul_cut(float a, float b) {
 --- a/runtime/include/ps2/vu_ops.hpp
 +++ b/runtime/include/ps2/vu_ops.hpp
-@@ -1879,6 +1879,19 @@
+@@ -1884,6 +1884,19 @@
  #define PS2_VU_DAZ 0
  #endif
  

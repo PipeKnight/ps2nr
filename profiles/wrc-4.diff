@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -512,6 +512,12 @@
+@@ -515,6 +515,12 @@
          add_executable(ps2bilinearcuttest EXCLUDE_FROM_ALL tests/bilinear_cut.cpp)
          target_include_directories(ps2bilinearcuttest PRIVATE runtime/src)
          target_link_libraries(ps2bilinearcuttest PRIVATE ps2runtime)
@@ -13,7 +13,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -618,6 +624,15 @@
+@@ -621,6 +627,15 @@
      if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
          target_compile_options(ps2vuroundtest PRIVATE -msse4.1)
      endif()
@@ -854,7 +854,16 @@
      const float p = static_cast<float>(d);
 --- a/runtime/include/ps2/vu_ops.hpp
 +++ b/runtime/include/ps2/vu_ops.hpp
-@@ -1879,6 +1879,19 @@
+@@ -1818,7 +1818,7 @@
+ // Which last digit ERCPR gives: the console's (false), or the one DIV gives here for 1 / x (true). Our DIV cuts its quotient, the console's divider rounds
+ // in its own way, so about every second reciprocal differs in the last digit. That matters in a game that places one corner with both, such as a road
+ // with DIV and the bright layer on it with ERCPR: the layer falls behind the road for single pictures. Its profile says true then.
+-inline constexpr bool kReciprocalAsDivide = false;
++inline constexpr bool kReciprocalAsDivide = true;
+ 
+ inline __attribute__((noinline)) void efu_other(Vu0Regs &r, unsigned index, unsigned fs, unsigned fsf) {
+     const Reg128 &v = r.vf[fs];
+@@ -1884,6 +1884,19 @@
  #define PS2_VU_DAZ 0
  #endif
  
@@ -874,7 +883,7 @@
  inline constexpr std::uint32_t kNoHop = 0xFFFFFFFFu;
  // The operands of a program that cleans every result at once (vurecomp_gen.cpp, `worth`), with or without SSE4.1.
  PS2_VU_INLINE v4u vshadow_eager(const Reg128 &r) { return vfix(vload(r)); }
-@@ -1907,8 +1920,23 @@
+@@ -1912,8 +1925,23 @@
  PS2_VU_INLINE v4u vaddd(v4u a, v4u b) { return vopaque((v4u)((v4f)a + (v4f)b)); }
  PS2_VU_INLINE v4u vsubd(v4u a, v4u b) { return vopaque((v4u)((v4f)a - (v4f)b)); }
  PS2_VU_INLINE v4u vmuld(v4u a, v4u b) { return vopaque((v4u)((v4f)a * (v4f)b)); }
@@ -900,7 +909,7 @@
  // DIV in a body, at a pair where MXCSR is the body's for certain (the generator's `daz_in`): the processor's own single-precision
  // divide, a few instructions in line instead of the call to vu::div (the biggest single piece of the vector-unit thread in the
  // God of War fights: about 12 %). With the rounding toward zero, the quotient of two normal numbers comes out cut to 24 bits, as
-@@ -2008,8 +2036,20 @@
+@@ -2013,8 +2041,20 @@
  PS2_VU_INLINE v4u vaddd(v4u a, v4u b) { return vaddn(a, b); }
  PS2_VU_INLINE v4u vsubd(v4u a, v4u b) { return vsubn(a, b); }
  PS2_VU_INLINE v4u vmuld(v4u a, v4u b) { return vmuln(a, b); }
