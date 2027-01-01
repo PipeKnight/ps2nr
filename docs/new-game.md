@@ -53,6 +53,16 @@ I compared the finder with my ports' own one on 23 boot programs, and both gave 
 
 The entry is only a statement. The proof is a drive with the real disc and the finished library folder: `PS2_VU_STRICT=1` counts every vector program the game started before it was compiled, and a run that left one over ends with code 6. Every edition needs its own.
 
+## A slow computer gets as long as it needs
+
+A limit for a whole step of the setup fails on a slow computer every time, and each new try starts from the beginning. So a step ends only when nothing new has come for a long time. Three rules, and [scripts/patience.py](../scripts/patience.py) keeps the first two for a setup that waits with it:
+
+- Everything new counts: a picture, a program, a file, a log line. Never the seconds that passed.
+- The seconds really waited are counted, not the clock. On Windows the clock goes on while a laptop sleeps.
+- What is finished is kept, so the next try goes on from there.
+
+The engine waits for its own compilers the same way (`tests/slow_compiler.py`).
+
 ## What counts as an adapter
 
 A feature needs an adapter only when the engine cannot know the answer: which camera is active, which words of memory hold a time step, which button is the brake, whether the car is in a race. Anything a developer would otherwise copy from another port belongs in the engine. The core stays free of racing code. The wide camera shows the form: [ps2/wide.hpp](../runtime/include/ps2/wide.hpp) holds everything that is the same in all games, and the game's own [ps2/wide_game.hpp](../runtime/include/ps2/wide_game.hpp) says where the camera is and which shapes are flat. The empty adapter costs nothing. Racing features sit in an optional layer and report **needs a game adapter** or stay out of the report of a game without that genre.
@@ -107,6 +117,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | High contrast, languages, less flashing | Unavailable: the engine has none of them yet |  |
 | RetroAchievements | Working: with an account and a build with achievements | no test: needs an account |
 | Says which disc is in the image, and whether it is another game or was cut short | Working | `tests/disc_check.py` |
+| A slow computer gets as long as it needs for the setup | Working: with a setup that waits with `scripts/patience.py` | `tests/setup_patience.py` |
 | Setup with disc check, choice of folder, progress, repair and updates | Unavailable: each port has its own copy |  |
 <!-- end -->
 

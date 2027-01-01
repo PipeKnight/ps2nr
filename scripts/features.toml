@@ -262,6 +262,13 @@ found = ["host/disc_check.hpp", "check_disc"]
 test = "tests/disc_check.py"
 
 [[feature]]
+id = "setup.patience"
+name = "A slow computer gets as long as it needs for the setup"
+found = ["scripts/patience.py", "class Patience"]
+test = "tests/setup_patience.py"
+with = "a setup that waits with `scripts/patience.py`"
+
+[[feature]]
 id = "setup.kit"
 name = "Setup with disc check, choice of folder, progress, repair and updates"
 missing = "each port has its own copy"
