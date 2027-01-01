@@ -19,6 +19,7 @@ enum class Command {
     none, resume, save, load, look, renderer, scale, tex_pack, sharp_2d, deinterlace, bilinear, overscan, widescreen, fullscreen, keys, quit,
     change_keys,        // the main menu's entry that opens the controls/keys page
     input_mode,         // controls page: cycle InputMode (Keyboard + Mouse | Controller)
+    edit_keys,          // the page Show keys: keys.ini in the system's editor (Windows)
     ports_swap,
     controller_device,  // controls page: cycle active Port 1 controller
     key_edit,           // controls page: the highlighted cell waits for input (capturing() is true)
@@ -144,6 +145,9 @@ public:
     void show_wheel(int rows, int line);
     void highlight_wheel(int line);
     int wheel_line() const { return selected_; }
+    // --- the page "Show keys": what every button is. Nothing is changed on it, so Enter and Cross go back from every line, like Esc and Circle ---
+    bool on_card_page() const { return page_ == Page::card; }
+    void show_card(int rows, bool can_edit);  // can_edit: with the entry "Edit keys.ini"
     // --- the Sound page: the same panel, one line per setting ---
     bool on_sound_page() const { return page_ == Page::sound; }
     // The mouse on the volume's bar, as the last drawing put it: the percent under the pointer, -1 when it is not on the bar. While the
@@ -166,7 +170,7 @@ private:
     bool usable(int entry) const;
     bool visible(int entry) const;
     bool quit_armed_ = false;  // Quit was chosen once; the next Enter ends the game, anything else takes it back
-    enum class Page { main, keys, sound, wheel } page_ = Page::main;
+    enum class Page { card, main, keys, sound, wheel } page_ = Page::main;
     int main_selected_ = 0;    // the main page's highlight while another page is shown
     bool stick_line_ = false;
     bool display_page_ = false;  // the page "Display settings" is shown instead of the main page, or "Sticks and triggers"
@@ -193,6 +197,9 @@ private:
     void draw_keys(int window_width, int window_height, const Values &values, Picture &out);
     void draw_sound(int window_width, int window_height, const Values &values, Picture &out);
     void draw_wheel(int window_width, int window_height, const Values &values, Picture &out);
+    void draw_card(int window_width, int window_height, const Values &values, Picture &out);
+    bool card_edit_ = false;
+    int card_rows_ = 0, card_top_ = 0, card_shown_ = 0;  // lines, the first one shown, how many are shown
     bool wheel_row_ = false;
     int wheel_rows_ = 0, wheel_top_ = 0, wheel_shown_ = 0;  // lines, the first one shown, how many are shown
     int header_y_ = 0, rows_y_ = 0, footer_y_ = 0;

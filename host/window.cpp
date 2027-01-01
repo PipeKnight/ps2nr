@@ -901,139 +901,6 @@ void edit_keys_file() {
 }
 #endif
 
-// F1 (or the help key, H by default): the key card. A message box of the system. The buttons are the quick save and the quick load,
-// for laptops where F5 and F8 need the Fn key.
-//
-// Windows and macOS: the box blocks the window thread while it is open (Windows keeps answering the window's messages inside the box;
-// the game holds: the picture stands, the sound goes quiet, and it goes on where it was when the box closes).
-//
-// Everywhere else (Linux, the BSDs): the box runs on a thread of its own and the game keeps running behind it. SDL's box there is a
-// separate program (zenity) or a window of the compositor, and the window thread must never wait for it: a box that is hidden by the
-// compositor, opened on another workspace, or simply not noticed stopped the whole game for as long as it stood (the window thread
-// answers the compositor, draws the pictures and takes the emulation's frames; GTA III froze 14 s that way on 2026-10-29,
-// docs/linux.md "The window freeze"). The answer is taken in poll(), on the window thread.
-#if !defined(_WIN32) && !defined(__APPLE__)
-#define PS2_KEY_CARD_ON_A_THREAD 1
-#endif
-
-enum KeyCardChoice { kCardClose, kCardSave, kCardLoad, kCardEdit };
-
-struct KeyCard {
-    std::string text;
-    std::atomic<int> state{0};  // 0 no box, 1 the box is open (its thread is in SDL_ShowMessageBox), 2 closed, the answer waits in poll()
-    std::atomic<int> chosen{kCardClose};
-    std::atomic<bool> failed{false};
-    ps2::hitch::Clock::time_point opened{};
-};
-// never destroyed: a box that is still open when the program ends must not meet a destroyed object
-KeyCard &g_card = *new KeyCard;
-Uint32 g_focus_gained_ticks = 0;  // when the window last got the keyboard focus, for the log line when the card opens
-
-void close_menu_if_open(const char *why);
-
-// what happens after the box: the cursor back, the mouse mode again, the button that was chosen
-void key_card_answer(int chosen) {
-    SDL_ShowCursor(g_menu.is_open() ? SDL_ENABLE : SDL_DISABLE);
-    apply_mouse_mode();
-    if (chosen == kCardSave || chosen == kCardLoad) {
-        close_menu_if_open("a button of the key card");  // the card was opened from the menu, which still holds the game
-        g_note_wanted = true;
-        ps2::quick_request(chosen == kCardSave ? ps2::QuickKey::save : ps2::QuickKey::load);
-    }
-#ifdef _WIN32
-    else if (chosen == kCardEdit) edit_keys_file();
-#endif
-}
-
-// the window thread, once per pass of poll(): the box on its thread has closed
-void take_key_card_answer() {
-#ifdef PS2_KEY_CARD_ON_A_THREAD
-    if (g_card.state.load(std::memory_order_acquire) != 2) return;
-    const double seconds = ps2::hitch::ms_since(g_card.opened) / 1000.0;
-    if (!g_card.failed.load()) std::fprintf(stderr, "[keys] the key card was closed after %.1f s (the game ran on behind it)\n", seconds);
-    const int chosen = g_card.chosen.load();
-    g_card.state.store(0, std::memory_order_release);
-    key_card_answer(chosen);
-#endif
-}
-
-// A test without a screen: nobody can close a message box there.
-bool no_screen() {
-    const std::string driver = ps2::os::env("SDL_VIDEODRIVER");
-    return driver == "dummy" || driver == "offscreen";
-}
-
-// why: the name of the key that opened it, for the log (how a card opens that nobody meant to open is the question this answers)
-void show_key_card(const char *why) {
-#ifdef PS2_KEY_CARD_ON_A_THREAD
-    if (g_card.state.load(std::memory_order_acquire) != 0) return;  // one box at a time
-#endif
-    reload_keys_if_changed();
-    g_card.text = keymap::card_text(g_keys);
-    if (!g_keys_path.empty())
-        g_card.text += "\nTo change keys: \"Change keys\" in the quick menu, or edit this file (the game reads it again when you come back):\n" + g_keys_path + "\n";
-    if (g_notice_text == kStartNotice) {
-        g_notice_text.clear();
-        refresh_title();
-    }
-    const Uint32 since_focus = SDL_GetTicks() - g_focus_gained_ticks;
-    std::fprintf(stderr, "[keys] the key card opens (%s; the window got the keyboard focus %s)\n", why,
-                 g_focus_gained_ticks && since_focus < 3000 ? (std::to_string(since_focus) + " ms before").c_str() : "more than 3 s before or never");
-    if (no_screen()) return;
-    SDL_SetRelativeMouseMode(SDL_FALSE);  // the box needs the pointer
-    SDL_ShowCursor(SDL_ENABLE);
-    g_card.opened = ps2::hitch::Clock::now();
-#ifdef PS2_KEY_CARD_ON_A_THREAD
-    g_card.failed.store(false);
-    g_card.chosen.store(kCardClose);
-    g_card.state.store(1, std::memory_order_release);
-    std::thread([] {
-        SDL_MessageBoxButtonData buttons[] = {
-            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, kCardClose, "Close"},
-            {0, kCardSave, "Quick save (F5)"},
-            {0, kCardLoad, "Quick load (F8)"},
-        };
-        SDL_MessageBoxData box{};
-        box.flags = SDL_MESSAGEBOX_INFORMATION;
-        box.window = nullptr;  // the box is not tied to the game window, whose thread is not the one that waits for it
-        box.title = "Keys (F1)";
-        box.message = g_card.text.c_str();
-        box.numbuttons = static_cast<int>(std::size(buttons));
-        box.buttons = buttons;
-        int chosen = kCardClose;
-        if (SDL_ShowMessageBox(&box, &chosen) != 0) {
-            std::fprintf(stderr, "[keys] cannot show the key card: %s\n", SDL_GetError());
-            g_card.failed.store(true);
-            chosen = kCardClose;
-        }
-        g_card.chosen.store(chosen);
-        g_card.state.store(2, std::memory_order_release);
-    }).detach();
-#else
-    SDL_MessageBoxButtonData buttons[] = {
-        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, kCardClose, "Close"},
-        {0, kCardSave, "Quick save (F5)"},
-        {0, kCardLoad, "Quick load (F8)"},
-#ifdef _WIN32
-        {0, kCardEdit, "Edit keys.ini"},
-#endif
-    };
-    SDL_MessageBoxData box{};
-    box.flags = SDL_MESSAGEBOX_INFORMATION;
-    box.window = g_window;
-    box.title = "Keys (F1)";
-    box.message = g_card.text.c_str();
-    box.numbuttons = static_cast<int>(std::size(buttons));
-    box.buttons = buttons;
-    int chosen = kCardClose;
-    if (SDL_ShowMessageBox(&box, &chosen) != 0) {
-        std::fprintf(stderr, "[keys] cannot show the key card: %s\n", SDL_GetError());
-        chosen = kCardClose;
-    }
-    key_card_answer(chosen);
-#endif
-}
-
 // A stick pushed by keys: all the way in a direction; two keys make a diagonal that is as far from the middle as a straight push
 // (not 1.4 times as far, which the game would take as a push past the stick's circle).
 void push_stick(int dx, int dy, std::uint8_t &x, std::uint8_t &y) {
@@ -1492,6 +1359,8 @@ void menu_paint(bool show_again = true) {
                                       keymap::pad_row_refusal(a).empty() ? keymap::pad_bind_name(g_keys.pad_inputs[a]) : "-"});
             v.key_note = g_key_note;
         }
+        if (g_menu.on_card_page())
+            for (const keymap::CardRow &row : keymap::card_rows(g_keys)) v.key_rows.push_back({row.label, row.keys, row.pad});
         if (g_menu.on_wheel_page()) {
             for (int i = 0; i < static_cast<int>(wheel::actions().size()); ++i) v.wheel_rows.push_back({wheel::actions()[static_cast<std::size_t>(i)].label, wheel::text(i)});
             v.wheel_note = wheel::notice;
@@ -1612,8 +1481,6 @@ void close_menu(const char *why) {
     std::fprintf(stderr, "[menu] the quick menu closes (%s) after %.1f s; the game goes on\n", why, (SDL_GetTicks() - g_menu_opened_ticks) / 1000.0);
     g_menu_hold.store(false, std::memory_order_release);
 }
-
-void close_menu_if_open(const char *why) { close_menu(why); }
 
 void set_notice(const std::string &text) {
     g_notice_text = text;
@@ -1863,6 +1730,21 @@ void show_wheel_page() {
     g_menu.show_wheel(rows, wheel::ready ? 0 : rows);
 }
 
+// "Show keys" of F1, and a help key of the player's own: what every button is, on the keyboard and on the controller, as a page of the menu. It
+// used to be a message box of the system, and nobody with a controller alone could close that.
+void show_key_page(const char *why) {
+    reload_keys_if_changed();
+    open_menu(why);  // (nothing when it is open)
+#ifdef _WIN32
+    constexpr bool can_edit = true;
+#else
+    constexpr bool can_edit = false;
+#endif
+    g_menu.show_card(static_cast<int>(keymap::card_rows(g_keys).size()), can_edit);
+    std::fprintf(stderr, "[menu] the keys are shown (%s)\n", why);
+    menu_paint();
+}
+
 // what an entry does; step is -1 or 1 for left and right (Enter and a click go forward)
 void menu_command(quickmenu::Command c, int step) {
     using quickmenu::Command;
@@ -2067,9 +1949,11 @@ void menu_command(quickmenu::Command c, int step) {
         set_notice(std::string("Sound when the game is slow: ") + (g_keys.sound_as_it_comes ? "as it comes" : "stretched"));
         std::fprintf(stderr, "[menu] sound when the game is slow: %s\n", g_keys.sound_as_it_comes ? "as it comes" : "stretched");
         break;
-    case Command::keys:
-        // the menu stays open behind the card (the game keeps holding); the card's own buttons close it when they save or load
-        show_key_card("Keys in the quick menu");
+    case Command::keys: show_key_page("Show keys in the quick menu"); return;
+    case Command::edit_keys:
+#ifdef _WIN32
+        edit_keys_file();
+#endif
         break;
     case Command::vsync: {
         const bool on = !vsync_now();
@@ -2244,7 +2128,10 @@ bool menu_event(const SDL_Event &e) {
             break;
         case SDL_SCANCODE_F11: if (!e.key.repeat) menu_command(Command::fullscreen, 1); break;
         default:
-            if (!e.key.repeat && is_help_key(k)) menu_command(Command::keys, 1);
+            if (!e.key.repeat && is_help_key(k)) {
+                if (g_menu.on_card_page()) close_menu("its key");
+                else menu_command(Command::keys, 1);
+            }
             break;
         }
         return true;
@@ -2410,7 +2297,6 @@ void poll() {
     window_stage("window thread: starting a pass of poll()");
     if (!g_script.empty()) play_pad_script();
     ps2::quick_watchdog();
-    take_key_card_answer();
     SDL_Event e;
     while (timed_poll_event(e)) {
         window_stage("handling a window event");
@@ -2446,7 +2332,7 @@ void poll() {
         // host/keymap.cpp); a help key of the player's own shows the key card at once
         if (e.type == SDL_KEYDOWN && !e.key.repeat) {
             if (is_help_key(e.key.keysym.scancode))
-                show_key_card((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode) + " went down").c_str());
+                show_key_page((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode) + " went down").c_str());
             if (e.key.keysym.scancode == SDL_SCANCODE_F2) cycle_look();
             if (e.key.keysym.scancode == SDL_SCANCODE_F5) ps2::quick_request(ps2::QuickKey::save);
             else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
@@ -2463,7 +2349,6 @@ void poll() {
             g_background = e.window.event == SDL_WINDOWEVENT_FOCUS_LOST;
             if (g_background) g_wheel_up_until = g_wheel_down_until = 0;
             if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
-                g_focus_gained_ticks = SDL_GetTicks();
                 reload_keys_if_changed();
             }
             apply_mouse_mode();
@@ -3230,7 +3115,8 @@ void while_window_answers(const std::function<void()> &work) {
 
 // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
 void tell_player(const char *title, const char *text) {
-    if (no_screen() || ps2::os::env("PS2_MESSAGE_BOX") == "0") return;
+    const std::string driver = ps2::os::env("SDL_VIDEODRIVER");
+    if (driver == "dummy" || driver == "offscreen" || ps2::os::env("PS2_MESSAGE_BOX") == "0") return;
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title, text, nullptr);
 }
 
@@ -3496,7 +3382,6 @@ void report_threads(std::uint64_t frame, int stalled_seconds) {
         if (loop)
             std::fprintf(stderr, "[watchdog] the window thread's loop has been in \"%s\" for %.1f s\n", loop,
                          static_cast<double>(ps2::hitch::now_ns() - g_window_stage_since_ns.load(std::memory_order_relaxed)) / 1e9);
-        if (g_card.state.load() == 1) std::fprintf(stderr, "[watchdog] the key card is open (its box runs on a thread of its own)\n");
     }
     std::fflush(stderr);
     const pid_t self = getpid();
@@ -3678,7 +3563,7 @@ int run_window(const std::function<int()> &emulate) {
 #endif
     wheel_force::stop();
     wheel::close();
-    if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
+    SDL_Quit();
     result = finish_window_run(result);
     if (ps2::g_options.on_exit) ps2::g_options.on_exit();  // the host's log copy hands over the last lines before the process ends
     std::fflush(nullptr);

@@ -147,7 +147,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1465,6 +1473,9 @@
+@@ -1332,6 +1340,9 @@
      if (g_menu.is_open()) {
          g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
          quickmenu::Values v;
@@ -157,7 +157,7 @@
          v.display = display_shown();
          v.feel = analog_feel::now;
          v.look = keymap::look_name(g_look);
-@@ -1884,6 +1895,15 @@
+@@ -1766,6 +1777,15 @@
          g_note_wanted = true;
          ps2::quick_request(ps2::QuickKey::renderer);
          return;
@@ -173,7 +173,7 @@
      case Command::look: cycle_look(step); break;
      case Command::scale: {
          const int current = g_menu_scale ? g_menu_scale : static_cast<int>(ps2::video_scale());
-@@ -2406,7 +2426,36 @@
+@@ -2293,7 +2313,36 @@
      }
  };
  
@@ -210,7 +210,7 @@
      window_stage("window thread: starting a pass of poll()");
      if (!g_script.empty()) play_pad_script();
      ps2::quick_watchdog();
-@@ -2452,6 +2501,8 @@
+@@ -2338,6 +2387,8 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
@@ -219,7 +219,7 @@
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2534,17 +2585,25 @@
+@@ -2419,17 +2470,25 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -253,7 +253,7 @@
      SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
      SDL_RenderClear(g_renderer);
      SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
-@@ -2648,7 +2707,33 @@
+@@ -2533,7 +2592,33 @@
      }
  }
  
@@ -287,7 +287,7 @@
      // The first blocking readback can land after five frames. Keep the first
      // samples queued until that present returns, then resume normal pacing.
      // Always release before the queue can reach the clock pacing ceiling.
-@@ -3215,17 +3300,29 @@
+@@ -3100,17 +3185,29 @@
  // (exit code CFFFFFFF, no crash line in the log). So the work runs on a helper thread (with the emulation's big stack)
  // while this thread lets SDL take the window's messages. SDL_PumpEvents only queues the events: a close request waits in the queue for
  // run_window, which handles it as usual.
@@ -318,7 +318,7 @@
  }
  
  // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
-@@ -3300,8 +3397,6 @@
+@@ -3186,8 +3283,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -327,7 +327,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3328,6 +3423,10 @@
+@@ -3214,6 +3309,10 @@
      // Window dimensions and the guest's aspect ratio are independent.
      int width = ps2::g_options.widescreen ? 1280 : 960, height = 720;
      const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
@@ -338,7 +338,7 @@
      if (!requested.empty()) {
          int w = 0, h = 0;
          char tail = 0;
-@@ -3344,6 +3443,7 @@
+@@ -3230,6 +3329,7 @@
          if (guard) ::fullscreen::set(g_window, true);
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
@@ -346,7 +346,7 @@
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
                       fullscreen ? "desktop fullscreen" : "windowed");
      }
-@@ -3559,8 +3659,8 @@
+@@ -3444,8 +3544,8 @@
      // (while_window_answers). The live resolution switch, the same kind of work, gets the same through while_busy (system.hpp). wgpu's
      // device, queue and pipelines may be made on any thread; the surface is made and set up below (attach_gpu), on this thread as before.
      // Only on Windows: the other systems keep their path as it was.
@@ -357,7 +357,7 @@
  #else
      ps2::init_graphics();
  #endif
-@@ -3593,6 +3693,9 @@
+@@ -3478,6 +3578,9 @@
          // Windows marks the window "not responding" and ends the program when it is clicked (ee_live.cpp, while_pumping).
          ps2::g_options.keep_alive = [] { poll(); };
          const int result = emulate();
@@ -367,7 +367,7 @@
          ps2::gs::close_backend();  // before its window and the libraries under it go, as in the branch with threads below
          finish_audio();
  #ifdef __APPLE__
-@@ -3670,6 +3773,9 @@
+@@ -3555,6 +3658,9 @@
          if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
      }
      emulation.join();
@@ -2547,8 +2547,8 @@
 +    none, resume, save, load, look, renderer, scale, tex_pack, sharp_2d, deinterlace, bilinear, overscan, widescreen, fullscreen, fast_opening, keys, quit,
      change_keys,        // the main menu's entry that opens the controls/keys page
      input_mode,         // controls page: cycle InputMode (Keyboard + Mouse | Controller)
-     ports_swap,
-@@ -60,6 +60,8 @@
+     edit_keys,          // the page Show keys: keys.ini in the system's editor (Windows)
+@@ -61,6 +61,8 @@
      int bilinear = -1;          // -1 auto (as the look says), 0 off (nearest), 1 smooth, 2 sharp (classic renderer only; hidden with PCSX2's)
      bool widescreen = false;    // 16:9 picture (and the game's widescreen patch words, when the run has them)
      bool widescreen_built = false;  // the 16:9 picture is built into the game (its patch): the row cannot switch it
@@ -2586,8 +2586,8 @@
      case Command::keys: return "Show keys";
      case Command::change_keys: return "Change keys";
      case Command::wheel: return "Steering wheel";
-@@ -535,7 +538,7 @@
-     if (page_ == Page::wheel) return Command::none;
+@@ -550,7 +553,7 @@
+     if (page_ == Page::wheel || page_ == Page::card) return Command::none;
      const Command c = kCommands[selected_];
      return c == Command::look || c == Command::renderer || c == Command::scale || c == Command::sharp_2d || c == Command::deinterlace ||
 -                   c == Command::bilinear || c == Command::overscan || c == Command::widescreen || c == Command::fullscreen ||
@@ -3031,7 +3031,7 @@
      return t;
  }
  
-@@ -897,8 +930,8 @@
+@@ -884,8 +917,8 @@
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
          "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
@@ -3042,7 +3042,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -968,6 +1001,26 @@
+@@ -955,6 +988,26 @@
      return true;
  }
  

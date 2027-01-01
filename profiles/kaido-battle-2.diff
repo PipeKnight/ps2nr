@@ -87,7 +87,7 @@
      return t;
  }
  
-@@ -897,8 +921,8 @@
+@@ -884,8 +908,8 @@
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
          "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
@@ -98,7 +98,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -968,6 +992,26 @@
+@@ -955,6 +979,26 @@
      return true;
  }
  
@@ -423,7 +423,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1157,6 +1166,30 @@
+@@ -1024,6 +1033,30 @@
      }
  }
  
@@ -454,7 +454,7 @@
  void poll_port(int port) {
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
-@@ -1236,11 +1269,11 @@
+@@ -1103,11 +1136,11 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -468,7 +468,7 @@
          }
          const bool pad_steers = lx == 0x80;  // no key steers
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
-@@ -1248,7 +1281,13 @@
+@@ -1115,7 +1148,13 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
@@ -483,7 +483,7 @@
      // In the background the system sends nothing new, but the last stick and trigger would stay as they were: the game would go on with them.
      // (A test script goes on without the window in front.)
      const bool unfocused = g_background && g_script.empty();
-@@ -2534,6 +2573,12 @@
+@@ -2419,6 +2458,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {

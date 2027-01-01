@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -375,6 +376,39 @@ void pictures(const std::string &folder) {
 
 }  // namespace
 
+// "Show keys": every line can be reached and every window holds the page, with and without the entry for keys.ini
+void test_card_page() {
+    const std::vector<keymap::CardRow> rows = keymap::card_rows(keymap::defaults());
+    quickmenu::Values v;
+    for (const keymap::CardRow &row : rows) v.key_rows.push_back({row.label, row.keys, row.pad});
+    const int count = static_cast<int>(rows.size());
+    for (const bool can_edit : {false, true})
+        for (const auto &[w, h] : std::vector<std::pair<int, int>>{{640, 448}, {960, 720}, {1280, 720}, {3840, 2160}}) {
+            quickmenu::Menu m;
+            quickmenu::Picture pic;
+            m.open();
+            m.show_card(count, can_edit);
+            bool fits = true;
+            for (int i = 0; i < count + can_edit + 1; ++i) {  // once round, to the first line again
+                m.draw(w, h, v, pic);
+                fits = fits && m.on_card_page() && pic.width > 0 && pic.width <= w && pic.height <= h;
+                m.move(1);
+            }
+            check(fits, "the page with the keys fits into the window on every line");
+            check(m.choose() == quickmenu::Command::none && !m.on_card_page(), "Enter on a line goes back");
+            if (can_edit) {
+                m.show_card(count, can_edit);
+                m.move(-2);
+                check(m.choose() == quickmenu::Command::edit_keys && m.on_card_page(), "the line above Back is for keys.ini");
+            }
+            m.show_card(count, can_edit);
+            m.move(-1);
+            check(m.choose() == quickmenu::Command::none && !m.on_card_page(), "Back");
+            m.show_card(count, can_edit);
+            check(m.back() && !m.on_card_page() && m.is_open() && !m.back(), "Esc and Circle: the main page, then out");
+        }
+}
+
 int main(int argc, char **argv) {
     if (argc > 2 && std::string(argv[1]) == "pictures") {
         pictures(argv[2]);
@@ -385,6 +419,7 @@ int main(int argc, char **argv) {
     test_feel_page();
     test_quickmenu_modes_and_capture();
     test_defaults_popup();
+    test_card_page();
     test_km_controller_isolation();
     std::printf("quickmenu input test: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed == 0 ? 0 : 1;

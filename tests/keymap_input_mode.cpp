@@ -279,6 +279,22 @@ int main() {
         check(assigned({f}, {}, {h, j}, {j}, f) == "h  f j ", "a key that still works another button stays there alone");
     }
 
+    // 14. The page "Show keys" has a line for every button, as it is now
+    {
+        keymap::Config c = keymap::defaults();
+        c.pad_inputs[keymap::Cross] = c.pad_inputs[keymap::Triangle];
+        const auto rows = keymap::card_rows(c);
+        int found = 0;
+        bool chosen = false;
+        for (const keymap::CardRow &row : rows) {
+            for (int a = 0; a < keymap::kChangeableCount; ++a) found += row.label == keymap::action_label(a) && row.keys == keymap::keys_text(c, a) && !row.pad.empty();
+            chosen = chosen || (row.label == "Cross" && row.pad == keymap::pad_bind_name(c.pad_inputs[keymap::Triangle]));
+        }
+        check(found == keymap::kChangeableCount, "every button has a line with its keys");
+        check(chosen, "and with the controller's button that was chosen");
+        check(!rows.empty() && rows[0].label == "Quick menu" && rows[0].keys.starts_with("F1"), "the quick menu comes first");
+    }
+
     std::printf("keymap input_mode: %d failed\n", failed);
     return failed ? 1 : 0;
 }

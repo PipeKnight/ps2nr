@@ -93,7 +93,7 @@
      return t;
  }
  
-@@ -896,9 +922,9 @@
+@@ -883,9 +909,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -106,7 +106,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -968,6 +994,26 @@
+@@ -955,6 +981,26 @@
      return true;
  }
  
@@ -526,7 +526,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1157,6 +1166,60 @@
+@@ -1024,6 +1033,60 @@
      }
  }
  
@@ -587,7 +587,7 @@
  void poll_port(int port) {
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
-@@ -1172,7 +1235,7 @@
+@@ -1039,7 +1102,7 @@
          ps2::set_pad_connected(port, now);
          if (port == 0) std::fprintf(stderr, "[pad] frame %llu: port 1 is %s\n", static_cast<unsigned long long>(ps2::frames_run()), now ? "plugged in" : "empty");
      }
@@ -596,7 +596,7 @@
      std::uint8_t l2 = 0xFF, r2 = 0xFF;
      std::uint8_t lx = 0x80, ly = 0x80, rx = 0x80, ry = 0x80;
      const bool use_kb = (port == 0 && g_keys.input_mode == keymap::InputMode::KeyboardMouse);
-@@ -1187,7 +1250,7 @@
+@@ -1054,7 +1117,7 @@
          select_combo[port] = false;
      } else {
          const auto keyboard = pressed;
@@ -605,7 +605,7 @@
          static const struct {
              int action;
              std::uint16_t mask;
-@@ -1236,11 +1299,13 @@
+@@ -1103,11 +1166,13 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -621,7 +621,7 @@
          }
          const bool pad_steers = lx == 0x80;  // no key steers
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
-@@ -1248,7 +1313,12 @@
+@@ -1115,7 +1180,12 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
@@ -635,7 +635,7 @@
      // In the background the system sends nothing new, but the last stick and trigger would stay as they were: the game would go on with them.
      // (A test script goes on without the window in front.)
      const bool unfocused = g_background && g_script.empty();
-@@ -1262,6 +1332,7 @@
+@@ -1129,6 +1199,7 @@
          rumble(port);  // while the game waits its rumble is not sent again, so it stops after 200 ms
      }
      if (port == 0) wheel_force::poll(g_window, g_menu.is_open() || g_block_input[port], pressed, lx, r2, l2);
@@ -643,7 +643,7 @@
      static std::uint64_t last[4] = {~0ull, ~0ull, ~0ull, ~0ull};
      const std::uint64_t state = pressed | (static_cast<std::uint64_t>(rx) << 16) | (static_cast<std::uint64_t>(ry) << 24) | (static_cast<std::uint64_t>(lx) << 32) |
                                  (static_cast<std::uint64_t>(ly) << 40) | (static_cast<std::uint64_t>(l2) << 48) | (static_cast<std::uint64_t>(r2) << 56);
-@@ -2534,6 +2605,12 @@
+@@ -2419,6 +2490,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {

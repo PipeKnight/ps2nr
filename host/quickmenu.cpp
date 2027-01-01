@@ -294,6 +294,7 @@ bool Menu::usable(int entry) const {
 int Menu::count() const {
     if (page_ == Page::sound) return kSoundRowCount + 1;
     if (page_ == Page::wheel) return wheel_rows_ + 2;
+    if (page_ == Page::card) return card_rows_ + card_edit_ + 1;  // the last one: Back
     if (page_ != Page::keys) return kEntries;
     return header_rows() + table_rows() + footer_rows();
 }
@@ -315,6 +316,15 @@ void Menu::show_wheel(int rows, int line) {
     wheel_rows_ = rows;
     wheel_top_ = 0;
     highlight_wheel(line);
+}
+void Menu::show_card(int rows, bool can_edit) {
+    if (page_ == Page::main) main_selected_ = selected_;
+    stop_capture();
+    display_page_ = quit_armed_ = defaults_popup_ = false;
+    page_ = Page::card;
+    card_rows_ = rows;
+    card_edit_ = can_edit;
+    selected_ = card_top_ = 0;
 }
 
 void Menu::highlight_wheel(int line) { selected_ = std::clamp(line, 0, wheel_rows_ + 1); }
@@ -485,6 +495,11 @@ Command Menu::choose() {
         back();
         return Command::none;
     }
+    if (page_ == Page::card) {
+        if (card_edit_ && selected_ == card_rows_) return Command::edit_keys;
+        back();
+        return Command::none;
+    }
     if (page_ == Page::wheel) {
         if (selected_ <= wheel_rows_) return selected_ < wheel_rows_ ? Command::wheel_line : Command::wheel_all;
         back();
@@ -532,7 +547,7 @@ Command Menu::side(int delta) {
         return Command::none;
     }
     if (page_ == Page::sound) return selected_ < kSoundRowCount ? kSoundRows[selected_] : Command::none;
-    if (page_ == Page::wheel) return Command::none;
+    if (page_ == Page::wheel || page_ == Page::card) return Command::none;
     const Command c = kCommands[selected_];
     return c == Command::look || c == Command::renderer || c == Command::scale || c == Command::sharp_2d || c == Command::deinterlace ||
                    c == Command::bilinear || c == Command::overscan || c == Command::widescreen || c == Command::fullscreen ||
@@ -574,6 +589,13 @@ bool Menu::select_at(int x, int y) {
         if (entry_h_ <= 0 || x < entry_x_ || x >= entry_x_ + entry_w_) return false;
         if (y >= rows_y_ && y < rows_y_ + kSoundRowCount * entry_h_) selected_ = (y - rows_y_) / entry_h_;
         else if (y >= footer_y_ && y < footer_y_ + entry_h_) selected_ = kSoundRowCount;
+        else return false;
+        return true;
+    }
+    if (page_ == Page::card) {
+        if (entry_h_ <= 0 || x < entry_x_ || x >= entry_x_ + entry_w_) return false;
+        if (y >= rows_y_ && y < rows_y_ + card_shown_ * entry_h_) selected_ = card_top_ + (y - rows_y_) / entry_h_;
+        else if (y >= footer_y_ && y < footer_y_ + (count() - card_rows_) * entry_h_) selected_ = card_rows_ + (y - footer_y_) / entry_h_;
         else return false;
         return true;
     }
@@ -929,6 +951,66 @@ void Menu::draw_wheel(int window_width, int window_height, const Values &values,
     c.text(text_x, y, s, asked ? "Space: leave it as it is     Esc: stop" : "F6 / F1: back to the game     Esc: back", kDim);
 }
 
+void Menu::draw_card(int window_width, int window_height, const Values &values, Picture &out) {
+    card_rows_ = static_cast<int>(values.key_rows.size());
+    selected_ = std::clamp(selected_, 0, count() - 1);
+    const int pad = 8, bar_pad = 5, label_chars = 22, keys_chars = 21;
+    const int units_w = 2 * pad + 2 * bar_pad + kKeysPageChars * 6;
+    const PageSize page = page_size(window_width, window_height, {units_w, 238, 14, count() - card_rows_, card_rows_, std::min(card_rows_, kTableRowsMin), 1, 2});
+    const int s = page.letters, row_h = page.row, text_dy = page.text_y();
+    card_shown_ = page.scrolling;
+    if (selected_ < card_rows_) card_top_ = std::clamp(card_top_, selected_ - card_shown_ + 1, selected_);
+    card_top_ = std::clamp(card_top_, 0, std::max(0, card_rows_ - card_shown_));
+    out.width = units_w * s;
+    out.height = page.height;
+    out.x = std::max(0, (window_width - out.width) / 2);
+    out.y = std::max(0, (window_height - out.height) / 2);
+    out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, kPanel);
+    Canvas c{out};
+    const int frame = std::max(1, s / 2), text_x = (pad + bar_pad) * s, inner_w = out.width - 2 * pad * s;
+    c.fill(0, 0, out.width, frame, kFrame);
+    c.fill(0, out.height - frame, out.width, frame, kFrame);
+    c.fill(0, 0, frame, out.height, kFrame);
+    c.fill(out.width - frame, 0, frame, out.height, kFrame);
+    const auto fit_text = [](const std::string &t, int max) { return static_cast<int>(t.size()) <= max ? t : t.substr(0, static_cast<std::size_t>(max - 3)) + "..."; };
+    int y = page.space.edge * s;
+    c.text(text_x, y, s, "Keys - the game waits", kTitle);
+    if (card_shown_ < card_rows_) {
+        const std::string where = std::to_string(card_top_ + 1) + "-" + std::to_string(card_top_ + card_shown_) + " of " + std::to_string(card_rows_);
+        c.text(out.width - text_x - static_cast<int>(where.size()) * 6 * s + s, y, s, where, kDim);
+    }
+    y += page.space.title * s;
+    c.fill(pad * s, y, inner_w, frame, kFrame);
+    y += page.space.after_line * s;
+    entry_x_ = out.x + pad * s;
+    entry_w_ = inner_w;
+    entry_h_ = row_h;
+    rows_y_ = out.y + y;
+    const auto line = [&](int index, const std::string &label, const std::string &keys, const std::string &button) {
+        const bool lit = index == selected_;
+        if (lit) c.fill(pad * s, y, inner_w, row_h, kBar);
+        const auto colour = lit ? kBarText : kText;
+        c.text(text_x, y + text_dy, s, fit_text(label, label_chars - 1), colour);
+        c.text(text_x + label_chars * 6 * s, y + text_dy, s, fit_text(keys, keys_chars - 1), colour);
+        c.text(text_x + (label_chars + keys_chars) * 6 * s, y + text_dy, s, fit_text(button, kKeysPageChars - label_chars - keys_chars), colour);
+        y += row_h;
+    };
+    for (int i = card_top_; i < card_top_ + card_shown_; ++i) {
+        const Values::KeyRow &row = values.key_rows[static_cast<std::size_t>(i)];
+        line(i, row.label, row.keys, row.pad);
+    }
+    y += page.space.gap * s;
+    footer_y_ = out.y + y;
+    if (card_edit_) line(card_rows_, "Edit keys.ini", "", "");
+    line(count() - 1, "Back", "", "");
+    y += page.space.before_line * s;
+    c.fill(pad * s, y, inner_w, frame, kFrame);
+    y += page.space.below_line * s;
+    c.text(text_x, y, s, "On some laptops the F keys need the Fn key held down.", kTitle);
+    y += page.space.print * s;
+    c.text(text_x, y, s, "Up / down: more     Enter / Cross / Esc / Circle: back", kDim);
+}
+
 void Menu::draw_display(int window_width, int window_height, const Values &values, Picture &out) {
     const display_settings::Shown &d = values.display;
     const std::string display_rows[kDisplayRowCount] = {std::string("Full screen:  < ") + (values.fullscreen ? "on" : "off") + " >", display_settings::window_line(d), display_settings::vsync_line(d),
@@ -996,6 +1078,10 @@ void Menu::draw(int window_width, int window_height, const Values &values, Pictu
     }
     if (page_ == Page::sound) {
         draw_sound(window_width, window_height, values, out);
+        return;
+    }
+    if (page_ == Page::card) {
+        draw_card(window_width, window_height, values, out);
         return;
     }
     if (page_ == Page::wheel) {

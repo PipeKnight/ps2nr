@@ -159,7 +159,10 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
 
 std::string input_name(int input);              // "Left Shift", "Left Mouse"
 std::string default_file_text();                // keys.ini as written on the first start
-std::string card_text(const Config &config);    // the lines of the key card
+struct CardRow {
+    std::string label, keys, pad;
+};
+std::vector<CardRow> card_rows(const Config &config);  // the page "Show keys" of the quick menu
 // the program's own keys cannot be given to the game: F1, F2, F5, F8, F9, F11
 bool is_reserved(int input);
 

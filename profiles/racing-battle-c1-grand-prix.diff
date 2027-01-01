@@ -93,7 +93,7 @@
      return t;
  }
  
-@@ -897,8 +923,8 @@
+@@ -884,8 +910,8 @@
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
          "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
@@ -104,7 +104,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -968,6 +994,26 @@
+@@ -955,6 +981,26 @@
      return true;
  }
  
@@ -339,7 +339,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -2534,6 +2541,12 @@
+@@ -2419,6 +2426,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
