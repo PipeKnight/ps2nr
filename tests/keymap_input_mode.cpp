@@ -256,6 +256,29 @@ int main() {
         check(keymap::with_analog("", {}, analog_feel::Settings{analog_feel::kOwn, 0, 5, 100}) == "trigger_start = 5\ntrigger_end = 100\n", "triggers alone touch nothing else");
     }
 
+    // 13. a new key in the F1 menu: the other button gets the old one, and no key ends up on two buttons by itself
+    {
+        using namespace keymap;
+        constexpr int f = SDL_SCANCODE_F, g = SDL_SCANCODE_G, h = SDL_SCANCODE_H, j = SDL_SCANCODE_J;
+        const auto assigned = [](std::vector<int> cross, std::vector<int> circle, std::vector<int> square, std::vector<int> l1, int key) {
+            Config c = defaults();
+            for (auto &keys : c.inputs) keys.clear();
+            c.inputs[Cross] = cross, c.inputs[Circle] = circle, c.inputs[Square] = square, c.inputs[L1] = l1;
+            std::vector<int> changed;
+            std::string message;
+            assign_input(c, Square, key, changed, message);
+            std::string all;
+            for (const int a : {Cross, Circle, Square, L1}) {
+                for (const int k : c.inputs[a]) all += static_cast<char>('f' + (k - f));
+                all += ' ';
+            }
+            return all;
+        };
+        check(assigned({f}, {}, {h}, {}, f) == "h  f  ", "two buttons swap their keys");
+        check(assigned({f}, {f, g}, {h}, {}, f) == " g f  ", "a key taken from two buttons: the old one goes to neither");
+        check(assigned({f}, {}, {h, j}, {j}, f) == "h  f j ", "a key that still works another button stays there alone");
+    }
+
     std::printf("keymap input_mode: %d failed\n", failed);
     return failed ? 1 : 0;
 }

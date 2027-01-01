@@ -938,8 +938,15 @@ bool assign_input(Config &config, int action, int input, std::vector<int> &chang
     }
     // what moves to the other button: the keys this line had (without the one it takes)
     std::vector<int> moved;
-    for (int k : old)
-        if (k != input) moved.push_back(k);
+    int holders = 0;  // the other buttons with this key; the keys can only move to one of them
+    for (int other = 0; other < ActionCount; ++other)
+        if (other != action && std::find(config.inputs[other].begin(), config.inputs[other].end(), input) != config.inputs[other].end()) ++holders;
+    for (int k : old) {
+        bool elsewhere = k == input || holders > 1;  // a key that still works another button stays there alone
+        for (int other = 0; other < ActionCount; ++other)
+            if (other != action && std::find(config.inputs[other].begin(), config.inputs[other].end(), k) != config.inputs[other].end()) elsewhere = true;
+        if (!elsewhere) moved.push_back(k);
+    }
     config.inputs[action] = {input};
     changed.push_back(action);
     std::string swapped;
