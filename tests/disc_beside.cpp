@@ -92,6 +92,7 @@ struct Gate {
     int pause = 0, half = 0, at_once = 0, most = 0;  // milliseconds of a read; how many more come back short; how many read at the same time
     std::chrono::milliseconds patience{20000};  // a read on the machine's own thread would wait for ever: it goes on after this and is noted
     std::vector<std::uint64_t> reads;           // where each read began
+    std::vector<std::uint64_t> ends;            // and where it ends
     std::uint64_t bytes = 0;                    // of all reads that have ended
     std::vector<bool> ended = std::vector<bool>(kSectors);  // the sectors they brought
     int again = 0;                              // how many sectors were read a second time
@@ -101,7 +102,7 @@ struct Gate {
     std::size_t read(std::uint64_t offset, void *out, std::size_t size) {
         std::unique_lock lock(mutex);
         most = std::max(most, ++at_once);
-        reads.push_back(offset / disc::kSector);
+        reads.push_back(offset / disc::kSector), ends.push_back((offset + size) / disc::kSector);
         if (!wake.wait_for(lock, forced ? std::chrono::milliseconds(0) : patience, [&] { return open; })) forced = true;  // once for each time it is closed
         const int nap = late && reads.size() % 7 == 0 && late_ones++ < 30 ? 80 : pause;
         if (nap) {
@@ -156,7 +157,7 @@ struct Gate {
     }
     void forget() {
         const std::lock_guard lock(mutex);
-        reads.clear(), bytes = 0, forced = false, late_ones = 0, again = 0;
+        reads.clear(), ends.clear(), bytes = 0, forced = false, late_ones = 0, again = 0;
         ended.assign(kSectors, false);
     }
     bool was_forced() {
@@ -365,6 +366,48 @@ void thread_alone() {
         g_gate.set(true);
         check(idle(d) && g_gate.again == 0, "and nothing of it is read twice");
     }
+    {  // The thread hangs in a piece, and the game needs more: the next one, which is only in the list, and a part of the one behind it. The game then reads
+       // these itself. What is behind them has to stay in the list, or the film stops there later: Initial D's first form dropped it with the piece.
+       // Nobody can see from here whether the game waits already when the gate opens, so it gets more time at every try, until a read ends where the game's
+       // request does: no piece ends there.
+        bool met = false, good = true, whole = true;
+        for (int pause = 1; pause <= 4096 && good && !met; pause *= 2) {
+            g_gate.forget();
+            disc::Beside d(reader, g_image.size());
+            constexpr std::uint64_t kStart = 100;
+            std::uint64_t at = kStart * disc::kSector;
+            const auto next = [&](std::size_t sectors) {
+                const std::size_t size = sectors * disc::kSector;
+                d.announce(at, size);
+                good = good && get(d, at, size);
+                at += size;
+            };
+            for (std::size_t i = 0; i < 12; ++i) next(178 + i * 7 % 24), good = good && idle(d);  // at rest each time, or the same could happen here unseen
+            g_gate.set(false);
+            for (std::size_t i = 12; i < 18; ++i) next(178 + i * 7 % 24);
+            good = good && g_gate.holds_one() && !g_gate.was_forced();
+            std::uint64_t end = 0;
+            {
+                const std::lock_guard lock(g_gate.mutex);
+                end = g_gate.reads.back() + 475;  // in the third piece of 178 to 201 sectors
+            }
+            const std::size_t size = static_cast<std::size_t>(end * disc::kSector - at);
+            bool right = false;
+            d.announce(at, size);
+            std::thread game([&] { right = get(d, at, size); });
+            std::this_thread::sleep_for(std::chrono::milliseconds(pause));
+            g_gate.set(true);
+            game.join();
+            good = good && right && idle(d);
+            const std::lock_guard lock(g_gate.mutex);
+            met = std::find(g_gate.ends.begin(), g_gate.ends.end(), end) != g_gate.ends.end();
+            const auto last = static_cast<std::ptrdiff_t>(*std::max_element(g_gate.ends.begin(), g_gate.ends.end()));
+            good = good && g_gate.again == 0 && last > static_cast<std::ptrdiff_t>(end);
+            whole = whole && std::all_of(g_gate.ended.begin() + kStart, g_gate.ended.begin() + last, [](bool there) { return there; });
+        }
+        check(met && good, "the game reads a part of a piece that is only in the list, and nothing twice");
+        check(whole, "and the rest of that piece is still fetched");
+    }
     g_gate.forget();
     {  // requests that grow faster than the lead: a part is there, the rest is not
         disc::Beside d(reader, g_image.size());
@@ -534,7 +577,10 @@ int main(int argc, char **) {
     machine();
     std::printf("disc beside: %d failed\n", failed);
     // The program ends in the middle of a read that is fetched ahead.
-    g_gate.pause = 100;
+    {
+        const std::lock_guard lock(g_gate.mutex);  // the thread may be reading
+        g_gate.pause = 100;
+    }
     for (std::uint32_t i = 0; i < 4; ++i) disc::announce(6000 + i * 32, 32);
     check(g_gate.holds_one(), "the thread is reading when the program ends");
     std::fflush(stdout);
