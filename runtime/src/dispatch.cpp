@@ -81,6 +81,21 @@ bool loaded_at(const ModuleInfo &m, std::uint32_t base) {
     return true;
 }
 
+// !loaded_at() for a module with a fixed base, but the word that differed last time comes first. A module that is not in place usually still
+// differs there, and then its other words (hundreds of thousands in a large window) need no look. Where it differed is only a hint: the answer
+// always comes from the memory as it is now.
+std::vector<std::uint32_t> g_differed;
+bool differs(std::size_t index) {
+    const ModuleInfo &m = g_modules[index];
+    if (g_differed.size() < g_modules.size()) g_differed.resize(g_modules.size());
+    std::uint32_t &last = g_differed[index];
+    const auto other = [&](std::uint32_t k) { return ld32(m.fixed_base + m.checks[2 * k]) != m.checks[2 * k + 1]; };
+    if (last < m.check_count && other(last)) return true;
+    for (std::uint32_t k = 0; k < m.check_count; ++k)
+        if (other(k)) return last = k, true;
+    return false;
+}
+
 // The word a call checks turns with each call, so every translated code word
 // is proven again within check_count calls: one word per call keeps calls
 // cheap while even a one word change of the image is caught in time.
@@ -179,7 +194,7 @@ Resolved resolve_instance(std::uint32_t pc, bool needs_entry = false) {
                 // below could only agree with it or send us on to the next module; skipping it first saves one pass over every check word
                 // (tens of thousands) for each call into code the module has no entry for, which the interpreter makes all the time.
                 if (std::any_of(g_instances.begin(), g_instances.end(), [&](const Instance &i) { return i.module == &m; })) continue;
-                if (!loaded_at(m, m.fixed_base)) continue;
+                if (differs(k)) continue;
                 const Instance *added = add_instance(m.fixed_base, &m, rank, &g_soft[k]);
                 if (!needs_entry) return {added, nullptr, 0};
                 if (const std::uint16_t entry = module_entry(*added, pc, unit)) return {added, unit, entry};
