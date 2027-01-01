@@ -234,6 +234,7 @@ push  tests/fetch_unzip.py
 push  tests/fetch_unfinished.py
 push  tests/setup_patience.py
 push  tests/setup_parts.py
+push  tests/setup_libraries.py
 push  tests/start_settings.py
 push  @seconds=900 tests/start_kit.py
 push  @windows tests/start_window.ps1
@@ -263,6 +264,7 @@ port  @seconds=2400 tests/exec_chain.py
 port  @seconds=2400 tests/delay_branch.py
 port  @seconds=2400 tests/quick_load_pads.py
 port  @windows @seconds=2400 tests/present_message.py
+port  @alone @seconds=3000 CXX={cxx} tests/whole_setup.py
 port  @not-macos @seconds=2400 tests/run_ahead_elf.py
 
 # --- the player's window

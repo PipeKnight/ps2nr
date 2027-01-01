@@ -42,7 +42,7 @@ class SuiteTests(unittest.TestCase):
                 suite.read_list(bad)
 
     def test_only_zero_passes(self):
-        self.assertEqual(self.run_script('print("fine")'), ('', 'fine\n'.replace('\n', os.linesep) if os.name == 'nt' else 'fine\n'))
+        self.assertEqual(self.run_script('print("fine")'), ('', 'fine\n'))
         self.assertEqual(self.run_script('raise SystemExit(77)')[0], 'ended with 77')
         self.assertIn('ended with', self.run_script('import os; os.abort()')[0])
 

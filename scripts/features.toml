@@ -319,5 +319,7 @@ with = "a package that builds `scripts/StartProgram.cs` into its EXE"
 
 [[feature]]
 id = "setup.kit"
-name = "Setup with disc check, progress, repair and updates"
-missing = "each port has its own copy"
+name = "Setup from the disc image to the finished game, with nothing but a profile; closed, it goes on where it was"
+found = ["scripts/desktop.py", "def prepare("]
+test = "tests/whole_setup.py"
+with = "a package that `scripts/start_program.py --sdk` makes"

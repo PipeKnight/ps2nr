@@ -1,10 +1,12 @@
 """Makes the Windows start program of a game from its profile: Launcher.cs, its support files, and on Windows the EXE itself.
 
+    python scripts/start_program.py --profile my-game.toml --version 0.1.0 --sdk EXPORTED_SDK.zip --out FOLDER [--support FOLDER]
     python scripts/start_program.py wrc-3 --version 1.2.0 --support FOLDER --out FOLDER
-    python scripts/start_program.py --profile my-game.toml --version 0.1.0 --support FOLDER --out FOLDER [--source EXPORTED_SDK] [--icon my.ico]
 
---support is a folder with tools/desktop.py, the game's own setup, and whatever that needs. docs/start-program.md says what the start program expects
-of it. The tool installer comes from scripts/portable.ps1, without the parts for developers. The settings of the window are those that the engine in
+--sdk is the engine as scripts/export_backend.py exports it for this game. With it the package gets the setup that every game shares, scripts/desktop.py,
+and needs nothing else. --support is a folder with the game's own files: entries.txt with code addresses that the translator does not find, licences, or
+a tools/desktop.py of its own, which then takes the place of the shared one. docs/start-program.md says what the start program expects of it. --icon is
+the picture of the program. The tool installer comes from scripts/portable.ps1, without the parts for developers. The settings of the window are those that the engine in
 --source has (default: this one). The names come from [start] in the profile (scripts/game_profile.py).
 
 Nothing that belongs to a game goes into the program: a package must not hold a disc image, a memory card or generated game code. This refuses the usual
@@ -24,6 +26,7 @@ import start_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = Path(__file__).resolve().parent
+SETUP = ("desktop.py", "setup_kit.py", "together.py", "patience.py", "libraries.py", "disc.py")
 KIT = ("StartProgram.cs", "StartWindow.cs", "GameFolder.cs", "DiscImage.cs")
 REGIONS = {"SLUS": "USA", "SCUS": "USA", "SLES": "Europe", "SCES": "Europe", "SLPS": "Japan", "SLPM": "Japan", "SCPS": "Japan",
            "SLKA": "Korea", "SCKA": "Korea", "SLAJ": "Asia", "SCAJ": "Asia"}
@@ -108,9 +111,33 @@ class Launcher {{
 """
 
 
-def support(folder):
+def shared_setup(profile, version, sdk, own):
+    """The files of the setup that every game shares, and the engine. own: whether the game brings a tools/desktop.py"""
+    with zipfile.ZipFile(sdk) as archive:
+        mark = next((n for n in archive.namelist() if re.fullmatch(r"[^/]+/PIPEKNIGHT", n)), None)
+        game = archive.read(mark).decode("ascii", "replace").split("\n")[0] if mark else "no exported engine"
+    if game != profile["game"]:
+        raise KitError(f"{sdk}: is for {game}, not for {profile['game']}")
+    wrong = [d["serial"] for d in profile["discs"] if d["vectors"] not in ("boot", "none")]
+    if wrong and not own:
+        raise KitError(f"{profile['game']}.toml: the shared setup prepares vector programs with vectors = \"boot\" only, so {', '.join(wrong)} needs a tools/desktop.py of its own")
+    about = {"game": profile["game"], "title": profile["title"], "version": version, "variable": profile["start"]["variable"], "card": profile["start"]["card"],
+             "environment": profile["setup"]["environment"],
+             "discs": [{"serial": d["serial"], "programs": [d["boot"], *d["also"]], "vectors": d["vectors"]} for d in profile["discs"]]}
+    parts = {f"tools/{name}": text_of(SCRIPTS / name).encode("utf-8") for name in SETUP}
+    parts["game.json"] = (json.dumps(about, indent=2) + "\n").encode("ascii")
+    parts["engine.zip"] = sdk.read_bytes()
+    return parts
+
+
+def support(folder, profile=None, version="", sdk=None):
     """The ZIP inside the program: the same bytes for the same files, on every system"""
-    files = {p.relative_to(folder).as_posix(): p for p in sorted(folder.rglob("*")) if p.is_file() and "__pycache__" not in p.parts}
+    files = {p.relative_to(folder).as_posix(): p for p in sorted(folder.rglob("*")) if p.is_file() and "__pycache__" not in p.parts} if folder else {}
+    shared = shared_setup(profile, version, sdk, "tools/desktop.py" in files) if sdk else {}
+    if twice := sorted(set(shared) & set(files) - {"tools/desktop.py"}):
+        raise KitError(f"{folder}: {twice[0]} comes from the engine; take it out")
+    if sdk and "tools/desktop.py" not in files:
+        files["tools/desktop.py"] = None
     if "tools/desktop.py" not in files:
         raise KitError(f"{folder}: has no tools/desktop.py")
     if "portable.ps1" in files:
@@ -118,7 +145,7 @@ def support(folder):
     wrong = [name for name in files if name.lower().endswith(NOT_OURS)]
     if wrong:
         raise KitError(f"{folder}: {wrong[0]} looks like a part of a disc or a player's file, which must not go into a package")
-    parts = {name: path.read_bytes() for name, path in files.items()}
+    parts = {**shared, **{name: path.read_bytes() for name, path in files.items() if path}}
     parts["portable.ps1"] = installer().encode("utf-8-sig")
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -146,13 +173,18 @@ def main():
     ap.add_argument("game", nargs="?", help="a game of profiles/")
     ap.add_argument("--profile", type=Path, help="the profile of any other game")
     ap.add_argument("--version", required=True)
-    ap.add_argument("--support", type=Path, required=True)
+    ap.add_argument("--sdk", type=Path, help="the exported engine; the package gets the shared setup then")
+    ap.add_argument("--support", type=Path, help="the game's own files")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--source", type=Path, default=ROOT)
     ap.add_argument("--icon", type=Path)
     o = ap.parse_args()
     if bool(o.game) == bool(o.profile):
         ap.error("name a game of profiles/, or give the file of another one with --profile")
+    if not o.sdk and not o.support:
+        ap.error("give the exported engine with --sdk, or a folder with the game's own setup with --support")
+    if o.support and not o.support.is_dir():
+        ap.error(f"{o.support}: there is no such folder")
     try:
         profile = load(o.profile or ROOT / f"profiles/{o.game}.toml")
         if o.game and not profile["start"]["given"]:
@@ -161,7 +193,7 @@ def main():
             raise KitError(f"{o.icon}: there is no such file")
         known = start_settings.settings(text_of(SCRIPTS / "start_settings.toml"))
         window = "".join("\t".join(row) + "\n" for row in start_settings.rows(o.source, known))
-        source, packed = launcher(profile, o.version, window), support(o.support.resolve())
+        source, packed = launcher(profile, o.version, window), support(o.support and o.support.resolve(), profile, o.version, o.sdk)
         out = o.out.resolve()
         out.mkdir(parents=True, exist_ok=True)
         (out / "Launcher.cs").write_bytes(source.encode("ascii"))
@@ -172,7 +204,7 @@ def main():
         program = out / f"{profile['start']['folder']}-Windows-x64.exe"
         compile_program(out, program, o.icon.resolve() if o.icon else None)
         print(program)
-    except (KitError, ProfileError, start_settings.ListError, OSError) as error:
+    except (KitError, ProfileError, start_settings.ListError, OSError, zipfile.BadZipFile) as error:
         sys.exit(f"start program: {error}")
 
 

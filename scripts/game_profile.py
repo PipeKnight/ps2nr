@@ -35,6 +35,9 @@ stays in profiles/GAME.diff. An almost empty profile is enough:
     note = "More is under F1."       #   a few words under the settings of the start window
     space = [2560, 512]              #   MB that the setup needs, and that stay afterwards
 
+    [setup]                          # optional, for the setup that every game shares (scripts/desktop.py):
+    environment = { PS2_PAD_PEDAL_RANGE = "22-97,22-97" }   # switches of the engine that this game needs
+
     [[start.setting]]                # optional: a setting of this game's own setup, beside those that every game has
     name = "controls"
     label = "Controls"
@@ -47,11 +50,12 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 GENRES = {"racing"}
-FIELDS = {"schema": int, "game": str, "title": str, "genre": str, "achievements": dict, "disc": list, "start": dict}
+FIELDS = {"schema": int, "game": str, "title": str, "genre": str, "achievements": dict, "disc": list, "start": dict, "setup": dict}
 ACHIEVEMENTS = {"id": int, "names": list}
 DISC = {"serial": str, "boot": str, "also": list, "vectors": str, "tested": list}
 VECTORS = ("boot", "drive", "own", "none")
 START = {"title": str, "folder": str, "card": str, "variable": str, "images": list, "note": str, "space": list, "setting": list}
+SETUP = {"environment": dict}
 SETTING = {"name": str, "label": str, "choices": list}
 IMAGES = ("iso", "bin", "mdf", "img")
 
@@ -120,6 +124,17 @@ def start_of(raw, game, title, where):
     return got
 
 
+def setup_of(raw, where):
+    """What the shared setup gives to the engine"""
+    table = raw.get("setup", {})
+    fields(f"{where}, [setup]", table, SETUP)
+    environment = table.get("environment", {})
+    for name, value in environment.items():
+        if not re.fullmatch(r"PS2_[A-Z0-9_]+", name) or not isinstance(value, str) or not value or not value.isprintable():
+            raise ProfileError(f"{where}, [setup]: environment holds switches of the engine such as PS2_LATE_DEPTH_AGE = \"1\", not {name} = {value!r}")
+    return {"environment": environment}
+
+
 def parse(text, name):
     """The checked profile as a dict with every default filled in. name: the file's name without .toml"""
     where = f"{name}.toml"
@@ -178,7 +193,7 @@ def parse(text, name):
             seen[what] = at
         discs.append({"serial": serial, "boot": boot, "also": also, "vectors": vectors, "tested": tested})
     return {"game": game, "title": raw["title"], "genre": genre, "achievement_id": mine.get("id", 0), "achievement_names": names, "discs": discs,
-            "start": start_of(raw, game, raw["title"], where)}
+            "start": start_of(raw, game, raw["title"], where), "setup": setup_of(raw, where)}
 
 
 def unprepared(profile):

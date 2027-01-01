@@ -5,15 +5,19 @@ A port for Windows is one EXE. It asks for the disc image, the settings and the 
 ## What a game brings
 
 1. A profile with its name and its discs. `[start]` in it holds the names of the folder and the memory card, the kinds of disc images and settings of its own. Without `[start]` they follow from the title. [scripts/game_profile.py](../scripts/game_profile.py) lists the lines.
-2. A folder with `tools/desktop.py`, the game's own setup, and whatever that needs.
+2. The engine, as `scripts/export_backend.py` exports it for this game.
 
 One command makes the program from these two:
 
 ```
-python scripts/start_program.py --profile my-game.toml --version 1.0.0 --support FOLDER --out FOLDER --icon my.ico
+python scripts/start_program.py --profile my-game.toml --version 1.0.0 --sdk engine.zip --out FOLDER --icon my.ico
 ```
 
 It writes `Launcher.cs` and a ZIP with the setup and the tool installer, and compiles both with the C# compiler that is a part of Windows. On another system it stops before that last step. The installer in the ZIP has no parts for developers. [tests/start_kit.py](../tests/start_kit.py) checks all of it.
+
+The setup in the ZIP is then [scripts/desktop.py](../scripts/desktop.py), the same for every game: it looks at the disc, fetches the libraries, builds the translator, translates and compiles the game, compiles the vector programs, prepares the graphics card, and deletes what only the compiler needed. Closed at any point, it goes on where it was. [tests/whole_setup.py](../tests/whole_setup.py) does all of that with a made-up game.
+
+`--support FOLDER` adds files of the game's own: `entries.txt` with code that the translator does not find, licences, or a `tools/desktop.py` that takes the place of the shared one. A game needs its own when its vector programs are not in the boot program. Switches of the engine that a game needs stand in its profile, under `[setup]`.
 
 A released game must keep the names it has, because its players' files lie under them. So the command refuses a game of `profiles/` that does not have them in its profile yet.
 
@@ -92,4 +96,6 @@ If the start program is ended by force, everything it started ends with it. When
 
 ## Not in it yet
 
-Linux and macOS, and one shared `tools/desktop.py`. Its base is there; the steps from the disc image to the finished game still belong to each game.
+- Packages for Linux and macOS, and build tools for a Linux system that has none. The shared setup runs there with the system's own compiler.
+- The shared setup does not delete the build tools on Windows when it is done, as my released ports do.
+- It translates the boot program only, not code that a game loads later.

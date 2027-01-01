@@ -1,6 +1,7 @@
 """The start program of a game comes from its profile (scripts/start_program.py). Made-up games; on Windows the program is compiled and asked a few questions.
 
     python tests/start_kit.py"""
+import json
 import os
 from pathlib import Path
 import re
@@ -41,11 +42,40 @@ def check(ok, what, more=""):
     print("ok  " if ok else "FAIL", what, "" if ok else more, flush=True)
 
 
-def make(folder, text, *more, version="1.2.3-dev"):
+def make(folder, text, *more, version="1.2.3-dev", own=("--support", "support")):
     (folder / "made-up.toml").write_text(text, encoding="utf-8")
-    command = [sys.executable, "-B", ROOT / "scripts/start_program.py", "--profile", folder / "made-up.toml", "--version", version, "--support", folder / "support", "--out", folder / "out", *more]
+    command = [sys.executable, "-B", ROOT / "scripts/start_program.py", "--profile", folder / "made-up.toml", "--version", version, *own[:1], *(folder / name for name in own[1:]), "--out", folder / "out", *more]
     run = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=120)
     return run.returncode, run.stdout + run.stderr
+
+
+def shared_setup(folder):
+    """With an exported engine, here a stand-in, the package gets the setup that every game shares."""
+    def engine(name, game):
+        with zipfile.ZipFile(folder / name, "w") as archive:
+            archive.writestr("engine-1/PIPEKNIGHT", game + "\n0123\n")
+            archive.writestr("engine-1/CMakeLists.txt", "")
+        return "--sdk", folder / name
+
+    ready = SMALL + 'vectors = "boot"\n[setup]\nenvironment = { PS2_A = "1" }\n'
+    sdk, text = engine("sdk.zip", "made-up"), SMALL.replace('serial', 'vectors = "drive"\nserial')
+    out = folder / "shared"
+    done = make(folder, ready, *sdk, "--out", out, own=())
+    check(done[0] == 0, "a package from a profile and an engine", done[1])
+    with zipfile.ZipFile(out / "support.zip") as archive:
+        names, about = archive.namelist(), json.loads(archive.read("game.json"))
+    check(names == ["engine.zip", "game.json", "portable.ps1", *(f"tools/{n}" for n in sorted(start_program.SETUP))], "has the whole setup", str(names))
+    check(about["discs"] == [{"serial": "SLES-00000", "programs": ["SLES_000.00"], "vectors": "boot"}] and about["environment"] == {"PS2_A": "1"} and about["version"] == "1.2.3-dev", "and knows the game", str(about))
+    refused("an engine for another game", "is for other", make(folder, ready, *engine("other.zip", "other"), own=()))
+    (folder / "plain.zip").write_bytes(b"no zip")
+    refused("an engine that is none", "start program: ", make(folder, ready, "--sdk", folder / "plain.zip", own=()))
+    refused("vector programs that the shared setup cannot prepare", "needs a tools/desktop.py of its own", make(folder, text, *sdk, own=()))
+    done = make(folder, text, *sdk, "--out", out)
+    with zipfile.ZipFile(out / "support.zip") as archive:
+        check(done[0] == 0 and archive.read("tools/desktop.py") == b"# made up\n" and "tools/setup_kit.py" in archive.namelist(), "a game's own setup takes the place of the shared one", done[1])
+    (folder / "support/game.json").write_text("{}")
+    refused("a file that the engine brings", "comes from the engine", make(folder, ready, *sdk))
+    (folder / "support/game.json").unlink()
 
 
 def refused(what, words, done):
@@ -67,8 +97,8 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="start kit ", ignore_cleanup_errors=True) as temp:
         folder = Path(temp).resolve()
-        refused("no folder with the setup", "no tools/desktop.py", make(folder, WHOLE))
         (folder / "support/tools").mkdir(parents=True)
+        refused("no setup in the folder", "no tools/desktop.py", make(folder, WHOLE))
         (folder / "support/tools/desktop.py").write_bytes(b"# made up\n")
         refused("a version that Windows cannot take", "1.2.3-dev", make(folder, WHOLE, version="1.2"))
         refused("a game without a disc", "names no [[disc]]", make(folder, SMALL[:SMALL.index("[[disc]]")]))
@@ -86,6 +116,7 @@ def main():
             check(archive.namelist() == ["portable.ps1", "tools/desktop.py"], "the support files", str(archive.namelist()))
         written = (folder / "out/Launcher.cs").read_text(encoding="ascii")
         check('"setting\\tfullscreen\\tDisplay\\n"' in written, "the window has the settings of the engine", written)
+        shared_setup(folder)
         if os.name == "nt":
             program = folder / "out/MadeUp Files-Windows-x64.exe"
 
