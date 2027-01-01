@@ -740,7 +740,7 @@
      else if (port == 2) memory_card(at, out_size);
      else if (device == 0x5FFFFu || device == 0x00030064u || port >= 2) no_device();
      else controller(port, at, out_size);
-@@ -1162,6 +1165,8 @@
+@@ -1160,6 +1163,8 @@
      if (pad >= 0 && pad < kHostPads) g_pads[pad].connected = g_plugged[pad] = connected;
  }
  
@@ -749,7 +749,7 @@
  std::uint16_t rumble(int pad) { return pad >= 0 && pad < kHostPads ? g_feel[pad].rumble.load(std::memory_order_relaxed) : 0; }
  
  }
-@@ -1177,7 +1182,22 @@
+@@ -1175,7 +1180,22 @@
      s.pod(g_stat);
      s.deque(g_in);
      s.deque(g_out);
@@ -773,7 +773,7 @@
          s.pod(g_pads);
          s.pod(g_mtap);
      } else {
-@@ -1196,6 +1216,7 @@
+@@ -1194,6 +1214,7 @@
          }
          g_predicted_pages.clear();
      } else if (s.loading()) {

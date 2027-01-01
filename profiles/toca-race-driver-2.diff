@@ -51,7 +51,7 @@
  
  if(NOT EMSCRIPTEN)
      # Rewritten EE instructions after FlushCache/iFlushCache, no game needed.
-@@ -1280,6 +1297,9 @@
+@@ -1281,6 +1298,9 @@
  
      add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
      target_link_libraries(ps2run PRIVATE ps2game ps2runtime)
@@ -648,7 +648,7 @@
              b.why = "cannot write into " + ps2::os::utf8(g->cache);
              return b;
          }
-@@ -2198,7 +2198,7 @@
+@@ -2193,7 +2193,7 @@
      // The stamp says which libraries this runner may load: the translator, the headers, the flags and the program they were made for.
      std::uint64_t h = 0xCBF29CE484222325ull;
      h = lb::fnv(h, kGeneratorVersion, std::strlen(kGeneratorVersion));
@@ -1223,7 +1223,7 @@
          g_stale_bytes = end - first;
 --- a/runtime/src/iop/sio2.cpp
 +++ b/runtime/src/iop/sio2.cpp
-@@ -1177,7 +1177,13 @@
+@@ -1175,7 +1175,13 @@
      s.pod(g_stat);
      s.deque(g_in);
      s.deque(g_out);

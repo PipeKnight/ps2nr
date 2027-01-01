@@ -407,7 +407,10 @@ Auto Modellista profile. It turns the whole mix down before it is cut to 16 bits
 moments keep their shape. The console's own numbers and 0 dB stay as they are.
 Launchers that set `PS2_EE_LIVE_DRAIN=1` for first-run preparation can set
 `PS2_EE_LIVE_DRAIN_SECONDS` from 1 to 3600 (default 60) to finish compiling
-unpacked code before the preparation process exits.
+unpacked code before the preparation process exits. `PS2_VU_LIVE_DRAIN=1` does
+the same for vector programs, with `PS2_VU_LIVE_DRAIN_SECONDS` (default 1800).
+Both are the seconds without a single finished file, not the time in all, so a
+slow computer gets as long as it needs. Time asleep does not count.
 
 Clone `https://github.com/PipeKnight/ps2nr.git` beside the game repository or set
 `PIPEKNIGHT_PS2_SOURCE` to the checkout. The game selects its own commit and profile.

@@ -67,7 +67,7 @@
  
  if(NOT EMSCRIPTEN)
      # Rewritten EE instructions after FlushCache/iFlushCache, no game needed.
-@@ -860,6 +883,10 @@
+@@ -861,6 +884,10 @@
      add_executable(ps2vupreparetest EXCLUDE_FROM_ALL tests/vu_prepare.cpp)
      target_include_directories(ps2vupreparetest PRIVATE runtime/src)
      target_link_libraries(ps2vupreparetest PRIVATE ps2runtime)
@@ -78,7 +78,7 @@
      # texture data that waits for PATH3, against a plain model, no game needed: ninja ps2path3heldtest
      add_executable(ps2path3heldtest EXCLUDE_FROM_ALL tests/path3_held.cpp)
      target_include_directories(ps2path3heldtest PRIVATE runtime/include runtime/src)
-@@ -1280,6 +1307,9 @@
+@@ -1281,6 +1308,9 @@
  
      add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
      target_link_libraries(ps2run PRIVATE ps2game ps2runtime)
@@ -1818,7 +1818,7 @@
              b.why = "cannot write into " + ps2::os::utf8(g->cache);
              return b;
          }
-@@ -2198,7 +2198,7 @@
+@@ -2193,7 +2193,7 @@
      // The stamp says which libraries this runner may load: the translator, the headers, the flags and the program they were made for.
      std::uint64_t h = 0xCBF29CE484222325ull;
      h = lb::fnv(h, kGeneratorVersion, std::strlen(kGeneratorVersion));
@@ -2464,7 +2464,7 @@
          if (g_trace_modules) std::fprintf(stderr, "[iop] %s handled natively\n", name.c_str());
 --- a/runtime/src/iop/sio2.cpp
 +++ b/runtime/src/iop/sio2.cpp
-@@ -1177,7 +1177,13 @@
+@@ -1175,7 +1175,13 @@
      s.pod(g_stat);
      s.deque(g_in);
      s.deque(g_out);

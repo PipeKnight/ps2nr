@@ -353,6 +353,13 @@ void stop_all() {
     for (Process &p : tc.alive) kill_process(p);
 }
 
+unsigned wait_limit(const char *name, unsigned usual) {
+    const std::string text = ps2::os::env(name);
+    char *end = nullptr;
+    const unsigned long asked = std::strtoul(text.c_str(), &end, 10);
+    return !text.empty() && !*end && asked >= 1 && asked <= 3600 ? static_cast<unsigned>(asked) : usual;
+}
+
 void use_environment() {
     static const bool once = [] {
         Toolchain &tc = toolchain();
@@ -532,6 +539,7 @@ bool compile_and_link(const Job &job, Timing &timing) {
             watch_priority(t, job);
             if (job.cancel && job.cancel->load()) kill_process(process);
         });
+        ++tc.steps;
         {
             std::lock_guard lock(tc.mutex);
             for (std::size_t i = 0; i < tc.alive.size(); ++i)
@@ -633,6 +641,7 @@ bool compile_and_link(const Job &job, Timing &timing) {
             tc.alive.push_back(process);
         }
         const int code = wait_for(process, [&] { watch_priority(t, job); });
+        ++tc.steps;
         {
             std::lock_guard lock(tc.mutex);
             for (std::size_t i = 0; i < tc.alive.size(); ++i)

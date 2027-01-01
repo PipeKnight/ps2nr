@@ -17,7 +17,7 @@
      # cancelled alarms of the IOP leave nothing behind, no game needed: ninja ps2alarmtest
      add_executable(ps2alarmtest EXCLUDE_FROM_ALL tests/iop_alarms.cpp)
      target_include_directories(ps2alarmtest PRIVATE runtime/src)
-@@ -1238,6 +1248,9 @@
+@@ -1239,6 +1249,9 @@
      endif()
      # when uploads have become too slow for the usual way, no game data and no card: ninja ps2uploadtest
      add_executable(ps2uploadtest EXCLUDE_FROM_ALL tests/slow_uploads.cpp)
@@ -1126,7 +1126,7 @@
  
 --- a/runtime/src/iop/sio2.cpp
 +++ b/runtime/src/iop/sio2.cpp
-@@ -1177,7 +1177,16 @@
+@@ -1175,7 +1175,16 @@
      s.pod(g_stat);
      s.deque(g_in);
      s.deque(g_out);

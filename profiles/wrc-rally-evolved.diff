@@ -2813,7 +2813,7 @@
      bool background = true;               // PS2_EE_LIVE_BG=0 switches it off
      bool verbose = false;                 // PS2_EE_LIVE_VERBOSE=1: one line for every window that settles
      std::vector<Watch> watch;             // one per window
-@@ -2106,6 +2108,9 @@
+@@ -2101,6 +2103,9 @@
          last = now;
      }
      if (g->done_count.load()) take_finished();
@@ -2823,7 +2823,7 @@
      if (!g->background) return;
      if (++g->tick < kWatchEvery) return;
      g->tick = 0;
-@@ -2266,6 +2271,14 @@
+@@ -2261,6 +2266,14 @@
      }
      if (files) say("loaded %zu translated code windows from %zu files in %s", modules, files, cache.c_str());
  
@@ -2838,7 +2838,7 @@
      g->compiler = lb::find_compiler();
      if (g->compiler.empty()) {
          say("no C++ compiler found (PS2_VU_CXX names one, or put one in a compiler folder next to the runner): no new live libraries will be built");
-@@ -2284,7 +2297,7 @@
+@@ -2279,7 +2292,7 @@
  }
  
  bool started() { return g != nullptr; }
@@ -2847,7 +2847,7 @@
  
  constexpr std::uint32_t kLoadedCap = 0x400000;   // the longest run of memory taken as a loaded program (loaded_run) or as the image of a segment
  
-@@ -2529,7 +2542,7 @@
+@@ -2524,7 +2537,7 @@
  }
  
  bool translate_missing(std::uint32_t pc) {
@@ -2856,7 +2856,7 @@
      ps2::check_program_units();   // what serves the rest of the code is asked below (has_code)
      const auto began = Clock::now();
      std::error_code error;
-@@ -2719,6 +2732,18 @@
+@@ -2714,6 +2727,18 @@
      }
      if (g->async_pcs.count(pc) || g->failed.count(pc)) return false;
      ++g->async_misses;

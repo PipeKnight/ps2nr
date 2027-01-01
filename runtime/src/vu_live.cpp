@@ -280,6 +280,7 @@ void worker() {
         Timing timing;
         std::size_t programs = 0;
         const bool ok = build(batch, id, timing, programs);
+        ++lb::toolchain().steps;
         // The window can call _Exit as soon as drain() returns. Publish
         // the complete diagnostic line before waking that waiter.
         if (ok)
@@ -398,14 +399,12 @@ bool active() { return g && g->worker; }
 bool drain() {
     if (!g) return false;
     std::unique_lock lock(g->mutex);
-    // A cold race can enqueue several expensive batches. Bound each wait
-    // separately so finishing a batch renews the stall deadline.
+    // A cold race can queue several expensive batches, and one batch can take a slow computer very long. So every file that is finished counts
+    // as progress, and only a compiler that finishes none for half an hour is given up.
+    lb::Patience patience(lb::wait_limit("PS2_VU_LIVE_DRAIN_SECONDS", 1800), lb::toolchain().steps.load());
     while (g->worker && (g->building || !g->pending.empty())) {
-        const auto remaining = g->pending.size();
-        if (!g->idle.wait_for(lock, std::chrono::minutes(10), [remaining] {
-                return !g->worker || (!g->building && g->pending.empty()) || g->pending.size() < remaining;
-            })) {
-            say("timed out waiting for the vector compiler, %zu programs pending", remaining);
+        if (g->idle.wait_for(lock, std::chrono::seconds(1)) == std::cv_status::timeout && patience.over(lb::toolchain().steps.load())) {
+            say("timed out waiting for the vector compiler: nothing finished for too long, %zu programs pending", g->pending.size());
             return false;
         }
     }

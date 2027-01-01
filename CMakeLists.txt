@@ -852,6 +852,7 @@ if(NOT EMSCRIPTEN)
     endif()
     # a vector program compiled in the background, and what drain() waits for, no game needed: ninja ps2vulivetest, run it with an empty folder
     add_executable(ps2vulivetest EXCLUDE_FROM_ALL tests/vu_live_drain.cpp)
+    target_include_directories(ps2vulivetest PRIVATE runtime/src)
     target_link_libraries(ps2vulivetest PRIVATE ps2runtime)
     if(WIN32)
         target_link_libraries(ps2vulivetest PRIVATE synchronization)

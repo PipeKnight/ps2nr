@@ -11,7 +11,7 @@
      add_executable(ps2savetest EXCLUDE_FROM_ALL tests/save_files.cpp)
      target_include_directories(ps2savetest PRIVATE runtime/src)
      target_link_libraries(ps2savetest PRIVATE ps2runtime)
-@@ -1236,8 +1240,6 @@
+@@ -1237,8 +1241,6 @@
      if(WIN32)
          target_link_libraries(ps2vifdefertest PRIVATE synchronization)
      endif()
@@ -20,7 +20,7 @@
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1254,7 +1256,12 @@
+@@ -1255,7 +1257,12 @@
      # a unit that crashed the compiler is built with lower optimisation (scripts/build_units.sh); no list, no change
      include("${CMAKE_SOURCE_DIR}/cmake/lowopt.cmake")
      ps2_lowopt_apply(ps2game)
@@ -34,7 +34,7 @@
      target_link_libraries(ps2game PUBLIC ps2runtime)
      target_compile_options(ps2game PRIVATE -Wno-unused-label -Wno-unused-variable)
  
-@@ -1411,6 +1418,45 @@
+@@ -1412,6 +1419,45 @@
      endif()
  endif()
  
@@ -2473,7 +2473,7 @@
      remember(job->name, job->base, job->image, {}, false);
      say("switched in the background translation of window 0x%08X (image %s, %u KiB%s): settled at frame %llu, ready %.1f s later (translate %.1f, compile %.1f, link %.1f), %zu entry points%s%s, %zu instructions, %zu files",
          job->base, job->name.c_str(), size / 1024, job->quick ? ", quick" : "", static_cast<unsigned long long>(job->frame), lb::seconds_since(job->queued), job->timing.generate, job->timing.compile, job->timing.link, job->entry_points,
-@@ -2213,15 +2216,14 @@
+@@ -2208,15 +2211,14 @@
      std::error_code error;
      if (fs::is_directory(g->cache, error)) {
          const std::string mine = lb::hex(g->stamp >> 32, 8);
@@ -2493,7 +2493,7 @@
                  } else {
                      fs::remove(e.path(), error);
                  }
-@@ -2244,9 +2246,24 @@
+@@ -2239,9 +2241,24 @@
              const std::string stem = ps2::os::utf8(p.stem());
              const int rank = stem.find('q', 9) == std::string::npos ? 1 : 0;
              const bool whole = stem.find('w', 9) != std::string::npos;
@@ -2519,7 +2519,7 @@
          // A loaded image whose quick library is gone has nothing to upgrade.
          std::erase_if(g->pending, [&](const State::PendingUpgrade &p) {
              if (p.name.empty()) return false;
-@@ -2689,7 +2706,7 @@
+@@ -2684,7 +2701,7 @@
      if (!request.focused) {
          g->whole.insert(name);
          if (quick) g->fast.insert(name);
@@ -3815,7 +3815,7 @@
          put(3, static_cast<std::uint8_t>(raw));
          put(4, static_cast<std::uint8_t>(raw >> 8));
          if (p.mode != kDigital) {
-@@ -1154,6 +1157,10 @@
+@@ -1152,6 +1155,10 @@
      if (pad >= 0 && pad < kHostPads && axis >= 0 && axis < 4) g_pads[pad].axes[axis] = value;
  }
  

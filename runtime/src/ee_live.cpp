@@ -2074,20 +2074,15 @@ void drain_misses() {
     if (!g || !g->ready) return;
     // Test runners can finish emulation before a small library has linked. This runs only after gameplay.
     // Include a settled window serving a miss, but do not wait for later optimisations.
-    // First-run preparation can include an entire unpacked game. Keep the short
-    // test timeout unless the launcher explicitly requests more time.
-    unsigned long seconds = 60;
-    if (const auto value = ps2::os::env("PS2_EE_LIVE_DRAIN_SECONDS"); !value.empty()) {
-        char *end = nullptr;
-        const auto requested = std::strtoul(value.c_str(), &end, 10);
-        if (!*end && requested >= 1 && requested <= 3600) seconds = requested;
-    }
-    const auto deadline = Clock::now() + std::chrono::seconds(seconds);
+    // Every finished file counts as progress. First-run preparation can include an entire unpacked game, so a launcher can ask for more patience.
+    lb::Patience patience(lb::wait_limit("PS2_EE_LIVE_DRAIN_SECONDS", 60), lb::toolchain().steps.load());
     while (std::any_of(g->active.begin(), g->active.end(), [](const auto &job) { return !job->upgrade; })) {
         std::unique_lock lock(g->mutex);
-        if (!g->wake.wait_until(lock, deadline, [] { return g->done_count.load() != 0; })) {
-            say("timed out draining pending translations after the run");
-            break;
+        while (g->done_count.load() == 0) {
+            if (g->wake.wait_for(lock, std::chrono::seconds(1)) == std::cv_status::timeout && patience.over(lb::toolchain().steps.load())) {
+                say("timed out draining pending translations after the run");
+                return;
+            }
         }
         lock.unlock();
         take_finished();

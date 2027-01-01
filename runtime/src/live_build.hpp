@@ -53,11 +53,30 @@ struct Process {
 #endif
 };
 
+// Says when something that is waited for has shown nothing new for too long. How long it takes altogether never counts: a slow computer may need
+// hours. The seconds really waited are counted, not the clock, which goes on while a Windows computer sleeps.
+class Patience {
+public:
+    Patience(unsigned seconds, std::uint64_t signs) : seconds_(seconds), signs_(signs) {}
+    // after each second of waiting; `signs` is a number that changes with every step done
+    bool over(std::uint64_t signs) {
+        quiet_ = signs == signs_ ? quiet_ + 1 : 0;
+        signs_ = signs;
+        return quiet_ >= seconds_;
+    }
+
+private:
+    unsigned seconds_, quiet_ = 0;
+    std::uint64_t signs_;
+};
+unsigned wait_limit(const char *name, unsigned usual);  // a limit in seconds from the environment, 1 to 3600
+
 // The compiler processes of the runner, whoever started them. stop_all() (registered with atexit by the first user) ends them.
 struct Toolchain {
     std::mutex mutex;                         // guards alive and stopping
     std::vector<Process> alive;
     bool stopping = false;
+    std::atomic<std::uint64_t> steps{0};      // compilers and linkers that ended, and batches done: what a Patience looks at
     std::atomic<bool> normal_priority{false}; // true once a compile step starved at below normal priority (watch_priority)
     double starve_s = 5.0;                    // a step this long at below normal priority switches to normal for good (0: never)
 };

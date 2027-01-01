@@ -19,7 +19,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1238,6 +1241,12 @@
+@@ -1239,6 +1242,12 @@
      endif()
      # when uploads have become too slow for the usual way, no game data and no card: ninja ps2uploadtest
      add_executable(ps2uploadtest EXCLUDE_FROM_ALL tests/slow_uploads.cpp)
@@ -1693,7 +1693,7 @@
              std::vector<std::uint8_t> fresh(static_cast<std::size_t>(h.arg0) * 16);
 --- a/runtime/src/iop/sio2.cpp
 +++ b/runtime/src/iop/sio2.cpp
-@@ -1177,7 +1177,16 @@
+@@ -1175,7 +1175,16 @@
      s.pod(g_stat);
      s.deque(g_in);
      s.deque(g_out);

@@ -1009,14 +1009,12 @@ void write_card(bool hurry, bool periodic = false) {
 bool claim_card(std::chrono::milliseconds patience) {
     Card &c = g_card;
     if (g_options.memcard_path.empty() || c.owner.held()) return true;
-    const auto until = std::chrono::steady_clock::now() + patience;
-    for (bool said = false;;) {
+    for (std::chrono::milliseconds waited{0};; waited += std::chrono::milliseconds(100)) {  // counted, because the clock goes on while a computer sleeps
         bool busy = false;
         std::string why;
         if (c.owner.take(g_options.memcard_path + ".lock", busy, why) || !busy) return true;
-        if (std::chrono::steady_clock::now() >= until) return false;
-        if (!said) std::fprintf(stderr, "[mc] another run has the memory card %s: waiting for it to end\n", g_options.memcard_path.c_str());
-        said = true;
+        if (waited >= patience) return false;
+        if (waited.count() == 0) std::fprintf(stderr, "[mc] another run has the memory card %s: waiting for it to end\n", g_options.memcard_path.c_str());
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 }
