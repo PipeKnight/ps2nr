@@ -598,6 +598,15 @@ fn display(@builtin(global_invocation_id) gid: vec3<u32>) {
         let g = prm(19u);
         c = min(((c & 255u) * (g & 255u)) >> 7u, 255u) | (min((((c >> 8u) & 255u) * ((g >> 8u) & 255u)) >> 7u, 255u) << 8u) | (min((((c >> 16u) & 255u) * ((g >> 16u) & 255u)) >> 7u, 255u) << 16u);
     }
+    if (prm(24u) != 0u) {  // DisplaySource::weight: over the picture that stands there
+        let old = scratch[prm(8u) + gid.y * w + gid.x];
+        var sum = 0u;
+        for (var ch = 0u; ch < 24u; ch += 8u) {
+            let a = i32((old >> ch) & 255u);
+            sum |= u32(a + (((i32((c >> ch) & 255u) - a) * i32(prm(24u))) >> 7u)) << ch;
+        }
+        c = sum;
+    }
     c = c | 0xFF000000u;
     // PS2_FULL_PICTURE: the whole picture (prm 20, prm 21 lines) where the field is still what it was when the picture was shrunk into it (prm 22, 0: all of it is)
     let whole = prm(20u) != 0u && (prm(22u) == 0u || scratch[prm(22u) + sy * w + gid.x] == c);

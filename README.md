@@ -888,7 +888,7 @@ tables of the MPEG decoder are adapted from Jean-Philip Desjardins's
 [Play! Framework](https://github.com/jpd002/Play--Framework/tree/587f278917acc0026bf5fc34b39f995fc26bd015/src/mpeg2).
 The game SDK includes the [BSD 2-clause notice](runtime/src/ipu/NOTICE) for these tables.
 The idea of showing the whole picture instead of the field (`PS2_FULL_PICTURE`) and the way to recognise it come from the MIT
-[Enthusia](https://github.com/PipeKnight/enthusia-professional-racing) port, commit 2987c60.
+[Enthusia](https://github.com/PipeKnight/enthusia-professional-racing) port, commit 2987c60. So do the half transparent shapes on every other line and the pictures laid over the last one, commit 0a64ea0.
 The rule for the mipmap addresses that the console works out itself comes from
 [measurements on a console](https://github.com/PCSX2/pcsx2/discussions/5604) by TellowKrinkle, F0bes and
 refractionpcsx2 (findings only, no code).
@@ -919,6 +919,10 @@ Some games draw a whole picture and then shrink it to half the lines, because a 
 time. On a screen that shows every line this loses half of the height, at every resolution. With `PS2_FULL_PICTURE=1` the
 window shows the picture from before the shrinking. What the game draws over it afterwards, a dashboard or a map, stays
 visible. It is off by default; a game's port can switch it on in `switches.txt`.
+
+Two more things are made for a TV and need help here. A shape that a game draws on every other line only, on the other lines in the next picture, looks
+half transparent on a TV; the whole picture would show it as stripes, so it is mixed half and half instead. Enthusia's ghost car is one. And a picture
+can be laid over the last one with less than full strength, which leaves a trail behind what moves; the whole picture is mixed in the same way.
 
 The engine recognises the step by itself and says so once: `[gs] full picture: the game shrinks ...`. A game that does
 not do this looks the same with the setting on. Seen in saved moments of 22 games: Battle Gear 3, Enthusia, Sega Rally 2006,

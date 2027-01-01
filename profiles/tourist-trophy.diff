@@ -1086,7 +1086,7 @@
  #ifdef _WIN32
      if (g_blit && g_blit_group) prime_startup_uploads();
  #endif
-@@ -8624,7 +8717,7 @@
+@@ -8718,7 +8811,7 @@
          const std::uint32_t param = display_params(g_last_src, current);
          push_display(g_last_src, current, param);
          const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -1095,7 +1095,7 @@
          const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
          const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
          wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
-@@ -8640,9 +8733,7 @@
+@@ -8734,9 +8827,7 @@
  void apply_pending_scale() {
      const std::uint32_t wanted = painter_scale(ps2::video_scale());
      if (wanted == g_scale) return;
@@ -1106,7 +1106,7 @@
  }
  
  // A picture the game has not changed since the last present (nothing drawn, uploaded or copied, the same read circuits, the same
-@@ -8670,7 +8761,7 @@
+@@ -8764,7 +8855,7 @@
      const DisplayOverlay &o = src.overlay;
      const std::uint32_t words[30] = {src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby,
                                       static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height, g_surface_width, g_surface_height,
@@ -1115,7 +1115,7 @@
                                       static_cast<std::uint32_t>(ps2::deinterlace_mode())};
      std::memcpy(key, words, sizeof words);
  }
-@@ -8728,7 +8819,7 @@
+@@ -8822,7 +8913,7 @@
      const std::uint32_t param = display_params(src, current, full, full >= 0 && g_blend_fields ? previous : 0u);
      push_display(src, current, param);
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -1124,7 +1124,7 @@
      const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
      const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
      post::drain();  // the last picture is presented before this one's acquire
-@@ -8775,7 +8866,7 @@
+@@ -8869,7 +8960,7 @@
          ps2::hitch::enter_present_stage("presenting the picture (wgpuSurfacePresent)");
          {
              wt::Scope s(wt::kPresent);
@@ -1133,7 +1133,7 @@
          }
  #endif
          ps2::hitch::enter_present_stage(nullptr);
-@@ -8930,6 +9021,31 @@
+@@ -9024,6 +9115,31 @@
      g_overlay.on = g_overlay.group != nullptr;
  }
  
@@ -1165,7 +1165,7 @@
  bool present_again() {
      if (!g_surface) return false;
      post::drain();
-@@ -8938,7 +9054,7 @@
+@@ -9032,7 +9148,7 @@
      // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
      // window's size, the picture look and the Deinterlace choice of now
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -1174,7 +1174,7 @@
      const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
      const std::uint32_t tail[4] = {blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
      wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
-@@ -9102,16 +9218,28 @@
+@@ -9196,16 +9312,28 @@
  }
  
  bool display(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
@@ -1744,7 +1744,7 @@
  // Square root of the absolute value, rounded to nearest; a negative operand raises the invalid flag.
 --- a/runtime/src/gs/gpu/gpu.hpp
 +++ b/runtime/src/gs/gpu/gpu.hpp
-@@ -87,6 +87,11 @@
+@@ -88,6 +88,11 @@
  bool suspended();
  bool resume(std::uint32_t scale);
  bool present(const DisplaySource &src);
@@ -1772,7 +1772,7 @@
  }
  
  // PS2_FULL_PICTURE (full_picture.hpp). Only the thread that draws uses it.
-@@ -3313,7 +3318,7 @@
+@@ -3379,7 +3384,7 @@
  
  // A long stop of the drawing thread with the window still answering, where the host offers that (Windows).
  void while_busy(const std::function<void()> &work) {

@@ -8542,7 +8542,7 @@ std::uint32_t display_params(const DisplaySource &src, std::uint32_t scratch_at,
     const DisplayOverlay &o = src.overlay;
     return push_params({src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, scratch_at,
                         o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby, static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height,
-                        src.gain, full < 0 ? 0u : full_base(full), full < 0 ? 0u : g_full[full].height, full < 0 || !g_full[full].over ? 0u : full_field_base(full), before});
+                        src.gain, full < 0 ? 0u : full_base(full), full < 0 ? 0u : g_full[full].height, full < 0 || !g_full[full].over ? 0u : full_field_base(full), before, src.weight});
 }
 
 void drop_full(int slot) { g_full[slot].on = false; }
@@ -8552,10 +8552,12 @@ void drop_full() {
 }
 
 void hold_full(int slot, const DisplaySource &whole, std::uint32_t target, std::uint32_t shown_height) {
+    DisplaySource now = whole;
+    if (const Full &old = g_full[slot]; !old.on || old.width != whole.width || old.height != whole.height) now.weight = 0;  // nothing to mix it with
     g_full[slot].on = false;
     if (g_live || !g_scratch || !FullPicture::on() || static_cast<std::uint64_t>(whole.width) * std::max(whole.height, shown_height) * g_scale * g_scale + 2 * kCurveWords > g_field_words) return;
     flush_all();
-    push_display(whole, full_base(slot), display_params(whole, full_base(slot)));
+    push_display(whole, full_base(slot), display_params(now, full_base(slot)));
     g_full[slot] = {true, false, target, whole.width, whole.height, shown_height};
 }
 
@@ -8578,6 +8580,98 @@ void cover_full(int slot, const DisplaySource &field) {
     flush_all();
     push_display(field, full_field_base(slot), display_params(field, full_field_base(slot)));
     g_full[slot].over = true;
+}
+
+namespace {
+// A program and a bind group of its own: the eight buffers of gs.wgsl are all in use.
+constexpr const char *kHalfShader = R"(
+@group(0) @binding(0) var<storage, read_write> vram: array<u32>;
+@group(0) @binding(1) var<storage, read> before: array<u32>;
+@group(0) @binding(2) var<uniform> area: vec4<u32>;  // first word, words
+@compute @workgroup_size(64)
+fn half(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x + gid.y * 65536u;
+    if (i >= area.y) { return; }
+    let now = vram[area.x + i];
+    let old = before[i];
+    if (now == old) { return; }
+    vram[area.x + i] = (now & 0xFF000000u) | (((now & old) + (((now ^ old) >> 1u) & 0x7F7F7F7Fu)) & 0xFFFFFFu);
+}
+)";
+struct Half {
+    WGPUBuffer before = nullptr, area = nullptr;
+    WGPUComputePipeline program = nullptr;
+    std::uint64_t capacity = 0;
+    std::uint32_t scale = 0;  // of the copy; 0: none
+    bool failed = false;
+} g_half;
+
+bool half_program() {
+    if (g_half.program || g_half.failed) return g_half.program != nullptr;
+    WGPUShaderSourceWGSL source = WGPU_SHADER_SOURCE_WGSL_INIT;
+    source.code = view(kHalfShader);
+    WGPUShaderModuleDescriptor md = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    md.nextInChain = &source.chain;
+    WGPUShaderModule module = wgpuDeviceCreateShaderModule(g_device, &md);
+    WGPUComputePipelineDescriptor cd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;  // the layout comes from the shader
+    cd.compute.module = module;
+    cd.compute.entryPoint = view("half");
+    g_half.program = module ? wgpuDeviceCreateComputePipeline(g_device, &cd) : nullptr;
+    if (module) wgpuShaderModuleRelease(module);
+    g_half.area = make_buffer(16, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst);
+    g_half.failed = !g_half.program || !g_half.area;
+    return !g_half.failed;
+}
+}
+
+bool half_begin(std::uint32_t at, std::uint32_t bytes) {
+    g_half.scale = 0;
+    if (!g_device || !g_vram || g_live || hwcache::g_on || !half_program()) return false;
+    const std::uint64_t samples = static_cast<std::uint64_t>(g_scale) * g_scale, size = bytes * samples;
+    if (g_half.capacity != size) {
+        if (g_half.before) wgpuBufferRelease(g_half.before);
+        g_half.before = make_buffer(size, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
+        g_half.capacity = g_half.before ? size : 0;
+        if (!g_half.before) return false;
+    }
+    copy_buffer(g_vram, at * samples, g_half.before, 0, size);
+    g_half.scale = g_scale;
+    return true;
+}
+
+void half_end(std::uint32_t at, std::uint32_t bytes) {
+    if (!g_half.scale || g_half.scale != g_scale) return;  // the resolution was changed in between: this one picture shows the shapes solid
+    g_half.scale = 0;
+    flush_all();
+    submit();
+    post::drain();
+    const std::uint32_t words = bytes / 4 * g_scale * g_scale, area[4] = {at / 4 * g_scale * g_scale, words, 0, 0}, groups = (words + 63) / 64;
+    wgpuQueueWriteBuffer(g_queue, g_half.area, 0, area, sizeof area);
+    WGPUBindGroupEntry be[3] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT};
+    const WGPUBuffer buffers[3] = {g_vram, g_half.before, g_half.area};
+    for (std::uint32_t i = 0; i < 3; ++i) be[i].binding = i, be[i].buffer = buffers[i], be[i].size = i == 2 ? 16 : WGPU_WHOLE_SIZE;
+    WGPUBindGroupLayout layout = wgpuComputePipelineGetBindGroupLayout(g_half.program, 0);
+    WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    bd.layout = layout;
+    bd.entryCount = 3;
+    bd.entries = be;
+    WGPUBindGroup group = wgpuDeviceCreateBindGroup(g_device, &bd);
+    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
+    WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, nullptr);
+    wgpuComputePassEncoderSetPipeline(pass, g_half.program);
+    wgpuComputePassEncoderSetBindGroup(pass, 0, group, 0, nullptr);
+    wgpuComputePassEncoderDispatchWorkgroups(pass, std::min(groups, 1024u), (groups + 1023) / 1024, 1);
+    wgpuComputePassEncoderEnd(pass);
+    wgpuComputePassEncoderRelease(pass);
+    WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
+    wgpuQueueSubmit(g_queue, 1, &cmd);
+    wgpuCommandBufferRelease(cmd);
+    wgpuCommandEncoderRelease(enc);
+    wgpuBindGroupRelease(group);
+    wgpuBindGroupLayoutRelease(layout);
+    const Range r{at, static_cast<std::uint64_t>(at) + bytes};  // the caches, as after a copy inside the memory
+    mark_rendered(r);
+    if (track_ids()) stamp_pages(r, true);
 }
 
 unsigned long long batches() { return g_batch_count; }

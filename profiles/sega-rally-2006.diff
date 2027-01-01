@@ -643,7 +643,7 @@
  
  // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
  // Microsoft's DXC another, which moved a colour or a texel position by the last bit on a few pixels (docs/speed.md, section DXC).
-@@ -1141,10 +1143,11 @@
+@@ -1150,10 +1152,11 @@
      let linear = select(0u, 1u, mmin >= 4u);
      let mxl = (s.mip >> 1u) & 7u;
      let capped = min(u32(lod), 16u * mxl);
@@ -657,7 +657,7 @@
  }
  
  fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
-@@ -1296,7 +1299,45 @@
+@@ -1305,7 +1308,45 @@
      return true;
  }
  
@@ -704,7 +704,7 @@
      let ux = u32(x);
      let uy = u32(y);
      let z = min(at.z, s.zmax);
-@@ -1369,7 +1410,22 @@
+@@ -1378,7 +1419,22 @@
                      lv = nv * f32(1u << l.th);
                  }
              }
@@ -728,7 +728,7 @@
              if (i == 0u) {
                  t = c;
              } else {
-@@ -1620,6 +1676,7 @@
+@@ -1629,6 +1685,7 @@
      let kind = data[p + 1u] & 0xFFu;
      upscaled_source = (data[p + 1u] & 0x100u) != 0u;
      self_tex = (data[p + 1u] & 0x200u) != 0u;
@@ -736,7 +736,7 @@
      var at: Attr;
      sharp_sprite = false;
      switch kind {
-@@ -1726,6 +1783,7 @@
+@@ -1735,6 +1792,7 @@
                  t.y = floor(t.y * 256.0 + 0.5) / 256.0;
              }
              t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
@@ -744,7 +744,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
          }
          case 1u {
-@@ -1766,7 +1824,14 @@
+@@ -1775,7 +1833,14 @@
              let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
              let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
              // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
@@ -760,7 +760,7 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
-@@ -1863,7 +1928,7 @@
+@@ -1872,7 +1937,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
          }
      }
@@ -792,7 +792,7 @@
          g_transfer_stale = true;
          g_stale_first = first;
          g_stale_bytes = end - first;
-@@ -2458,6 +2463,23 @@
+@@ -2522,6 +2527,23 @@
      const std::uint32_t kind = static_cast<std::uint32_t>(key.buf >> 24) & 0x3Fu;
      if ((kind == PSMZ32 || kind == PSMZ16 || kind == PSMZ16S) && trip::arm(key, data, qwords)) return;
      trip::touch(data, bytes);  // a download into memory a depth trip still holds: that one is made right first
@@ -816,7 +816,7 @@
      // A depth buffer is always read as it is now: a game that reads its depth and writes it back (Digital Devil Saga does it in
      // every frame) would otherwise put the depth of the frame before back and draw against it (lights that are tested against
      // the ceiling go missing while the camera moves).
-@@ -2946,7 +2968,7 @@
+@@ -3010,7 +3032,7 @@
      // single message that took longer than the limit (docs/hitches.md). The picture's lines are printed when it is handed to the screen.
      static double busy[16] = {};
      static std::uint32_t messages[16] = {}, last_frame = 0;
@@ -825,7 +825,7 @@
      const bool hitch_on = hitch::on();
      trip::serve_all();
      for (std::uint32_t n = 1; queue::render().peek(h, payload); ++n) {
-@@ -2957,11 +2979,14 @@
+@@ -3021,11 +3043,14 @@
  #endif
          bool presented = false;
          hitch::Clock::time_point step_start{};
@@ -842,7 +842,7 @@
          }
          switch (h.type) {
          case queue::kGif: gif::render(static_cast<int>(h.arg0), payload, h.arg1); break;
-@@ -3039,7 +3064,10 @@
+@@ -3103,7 +3128,10 @@
              busy[kind] += ms;
              ++messages[kind];
              if (h.type == queue::kVblank) last_frame = h.arg0;
@@ -854,7 +854,7 @@
                  std::fprintf(stderr, "[hitch] window thread: one message of kind %u (arg %u, %u bytes) took %.1f ms (its CPU time %.1f ms), around frame %u\n", h.type, h.arg0, h.arg1, ms,
                               hitch::thread_cpu_ms() - step_cpu, last_frame);
              if (presented) {
-@@ -3067,7 +3095,7 @@
+@@ -3131,7 +3159,7 @@
                      std::fprintf(stderr, "\n");
                  }
                  for (unsigned k = 0; k < 16; ++k) busy[k] = 0, messages[k] = 0;
@@ -1213,7 +1213,7 @@
  // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/runtime/src/gs/gpu/gpu.hpp
 +++ b/runtime/src/gs/gpu/gpu.hpp
-@@ -55,7 +55,7 @@
+@@ -56,7 +56,7 @@
  // range of the texture arena while the draws of the frames before still read from it.
  void wait_idle(bool submit_pending = true);
  void download(std::uint8_t *memory, std::uint32_t offset = 0, std::uint32_t bytes = kMemorySize);

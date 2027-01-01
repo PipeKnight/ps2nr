@@ -270,6 +270,7 @@ host  tests/audio_menu.py {bin}/ps2audiomenutest
 # --- pictures
 card  ps2mipmaptest
 card  ps2fullpicturetest
+card  ps2fullpicturetest --scale 2
 card  ps2bytereadstest
 card  ps2paletteendtest
 card  ps2bilinearcuttest

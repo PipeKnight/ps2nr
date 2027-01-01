@@ -1955,7 +1955,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -8818,6 +9174,7 @@
+@@ -8912,6 +9268,7 @@
          g_hitch_now = HitchWork{};
      }
      log.picture();
@@ -1963,7 +1963,7 @@
      return true;
  }
  
-@@ -9134,6 +9491,8 @@
+@@ -9228,6 +9585,8 @@
  
  void suspend() {
      if (g_mode == Mode::off) return;
@@ -1992,7 +1992,7 @@
  
  // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
  // Microsoft's DXC another, which moved a colour or a texel position by the last bit on a few pixels (docs/speed.md, section DXC).
-@@ -683,6 +687,7 @@
+@@ -692,6 +696,7 @@
      // setup's table entry starts (word 0 is `mip`, words 1 to 6 the base pointer and buffer width of levels 1 to 6).
      mip: u32,
      mip_at: u32,
@@ -2000,7 +2000,7 @@
  }
  
  const F_IIP: u32 = 1u;
-@@ -707,10 +712,10 @@
+@@ -716,10 +721,10 @@
      s.flags = data[at];
      s.fbp = data[at + 1u];
      s.fbw = data[at + 2u];
@@ -2013,7 +2013,7 @@
      s.modes = data[at + 7u];
      s.aref = data[at + 8u];
      s.fix = data[at + 9u];
-@@ -733,7 +738,7 @@
+@@ -742,7 +747,7 @@
      s.ta1 = (data[at + 20u] >> 8u) & 0xFFu;
      s.fogcol = data[at + 21u];
      s.clut = data[at + 22u];
@@ -2022,7 +2022,7 @@
      s.dec = data[at + 24u];
      s.tf = fmt_at(at + 25u);
      s.ff = fmt_at(at + 30u);
-@@ -1004,7 +1009,14 @@
+@@ -1013,7 +1018,14 @@
      return blend4(tap_upscaled(s, x0, y0), tap_upscaled(s, x0 + 1, y0), tap_upscaled(s, x0, y0 + 1), tap_upscaled(s, x0 + 1, y0 + 1), u - f32(x0), v - f32(y0));
  }
  
@@ -2038,7 +2038,7 @@
      if (self_tex) {
          return convert(s, load_at(pix_fl, k));
      }
-@@ -1034,7 +1046,7 @@
+@@ -1043,7 +1055,7 @@
      if (!has(s, F_BILINEAR)) {
          return fetch(s, i32(floor(uin)), i32(floor(vin)), k);
      }
@@ -2047,7 +2047,7 @@
          return sample_upscaled(s, uin, vin);
      }
      let u = uin - 0.5;
-@@ -1141,10 +1153,11 @@
+@@ -1150,10 +1162,11 @@
      let linear = select(0u, 1u, mmin >= 4u);
      let mxl = (s.mip >> 1u) & 7u;
      let capped = min(u32(lod), 16u * mxl);
@@ -2061,7 +2061,7 @@
  }
  
  fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
-@@ -1273,7 +1286,7 @@
+@@ -1282,7 +1295,7 @@
      if (x < s.scax0 || x > s.scax1 || y < s.scay0 || y > s.scay1) {
          return false;
      }
@@ -2070,7 +2070,7 @@
      if (scanmsk == 2u && (y & 1) == 0) {
          return false;
      }
-@@ -1289,14 +1302,179 @@
+@@ -1298,14 +1311,179 @@
              let z = min(zin, s.zmax);
              let old = depth_at(k) & s.zmax;
              if ((ztst == 2u && z < old) || (ztst == 3u && z <= old)) {
@@ -2252,7 +2252,7 @@
      let ux = u32(x);
      let uy = u32(y);
      let z = min(at.z, s.zmax);
-@@ -1352,6 +1530,12 @@
+@@ -1361,6 +1539,12 @@
                  base.flags = base.flags & ~F_BILINEAR;
              }
          }
@@ -2265,7 +2265,7 @@
          let levels = select(1u, 2u, p.frac != 0u);
          var t = 0u;
          for (var i = 0u; i < levels; i = i + 1u) {
-@@ -1360,7 +1544,15 @@
+@@ -1369,7 +1553,15 @@
              var lu = u;
              var lv = v;
              if (n != 0u) {
@@ -2282,7 +2282,7 @@
                  if (has(s, F_FST)) {
                      lu = u / f32(1u << n);
                      lv = v / f32(1u << n);
-@@ -1369,7 +1561,101 @@
+@@ -1378,7 +1570,101 @@
                      lv = nv * f32(1u << l.th);
                  }
              }
@@ -2385,7 +2385,7 @@
              if (i == 0u) {
                  t = c;
              } else {
-@@ -1514,7 +1800,22 @@
+@@ -1523,7 +1809,22 @@
              } else if (bd == 1u) {
                  dv = cd;
              }
@@ -2409,7 +2409,7 @@
              if (colclamp) {
                  o = clamp(o, vec3<i32>(0), vec3<i32>(255));
              } else {
-@@ -1613,13 +1914,37 @@
+@@ -1622,13 +1923,37 @@
      return at + select(0, 1, rest >= whole);
  }
  
@@ -2449,7 +2449,7 @@
      var at: Attr;
      sharp_sprite = false;
      switch kind {
-@@ -1649,7 +1974,7 @@
+@@ -1658,7 +1983,7 @@
              let flat = y0 == y1 || y1 == y2 || y2 == y0;
              let upright = x0 == x1 || x1 == x2 || x2 == x0;
              let level = fat(p + 25u) == 0.0 && fat(p + 26u) == 0.0;
@@ -2458,7 +2458,7 @@
              let a0 = rect && (x1 == x2 || y1 == y2);
              let a1 = rect && (x2 == x0 || y2 == y0);
              let a2 = rect && (x0 == x1 || y0 == y1);
-@@ -1683,12 +2008,19 @@
+@@ -1692,12 +2017,19 @@
              let in0 = a0 || edge_in(select(ce0, s0, at_s), inclusive & 1u);
              let in1 = a1 || edge_in(select(ce1, s1, at_s), inclusive & 2u);
              let in2 = a2 || edge_in(select(ce2, c2, at_s), inclusive & 4u);
@@ -2481,7 +2481,7 @@
              // The finer samples of the last native pixel row and column lie past its corner (x + 1/SCALE ...), where a 2D piece's
              // texture coordinates run on beyond the texels the console reads: the neighbour on the texture sheet (another letter,
              // another icon, the sheet's border) shows as a thin line along the piece's right and bottom edges, filtered or not (lines
-@@ -1726,6 +2058,7 @@
+@@ -1735,6 +2067,7 @@
                  t.y = floor(t.y * 256.0 + 0.5) / 256.0;
              }
              t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
@@ -2489,7 +2489,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
          }
          case 1u {
-@@ -1766,7 +2099,14 @@
+@@ -1775,7 +2108,14 @@
              let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
              let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
              // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
@@ -2505,7 +2505,7 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
-@@ -1801,6 +2141,14 @@
+@@ -1810,6 +2150,14 @@
                  ux = clamp(ux, ax, max(ax, ceil(max(x0, x0 + dx)) - 1.0));
                  uy = clamp(uy, ay, max(ay, ceil(max(y0, y0 + dy)) - 1.0));
              }
@@ -2520,7 +2520,7 @@
              var tx = 0.0;
              var ty = 0.0;
              if (dx != 0.0) {
-@@ -1863,16 +2211,77 @@
+@@ -1872,16 +2220,77 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
          }
      }
@@ -2599,7 +2599,7 @@
      let x = i & ((1u << s.tw) - 1u);
      // prm(3u) is the starting texel row (0 for full/cached decodes; >= 0 for partial-row picture decodes).
      let y = prm(3u) + (i >> s.tw);
-@@ -1975,6 +2384,7 @@
+@@ -1984,6 +2393,7 @@
          // more than the reads (draw program 5 to 6 % faster in the God of War fights).
          let si = data[p];
          var s = load_setup(setups + si * SETUP_WORDS);
@@ -2639,7 +2639,7 @@
      // Run-ahead rewinds the CPU painter's own VRAM. A card's commands and private memory cannot be rolled back with it.
      if (g_options.run_ahead) return;
      const std::string chosen = os::env("PS2_GS");
-@@ -1303,7 +1312,7 @@
+@@ -1363,7 +1372,7 @@
                      }
                  }
              }
@@ -2648,7 +2648,7 @@
  #ifdef PS2_GPU
              if (gpu_on()) gpu::draw(s, corners, needed);
  #endif
-@@ -1367,7 +1376,7 @@
+@@ -1428,7 +1437,7 @@
      State &s = g_state;
      ++g_writes[reg & 127u];
      constexpr std::uint64_t kVertexRegs = (1ull << 0x01) | (1ull << 0x02) | (1ull << 0x03) | (1ull << 0x04) | (1ull << 0x05) | (1ull << 0x0A) | (1ull << 0x0C) | (1ull << 0x0D);
@@ -2657,7 +2657,7 @@
      if (gsseq() && !snapshot::speculating()) [[unlikely]] {
          static std::uint64_t n = 0, start = std::strtoull(gsseq(), nullptr, 10);
          if (++n >= start && n < start + 100000) std::fprintf(stderr, "[gs] w %02X %016llX\n", reg, static_cast<unsigned long long>(value));
-@@ -1419,6 +1428,7 @@
+@@ -1480,6 +1489,7 @@
      case 0x3B: s.texa = value; break;
      case 0x3D: s.fogcol = value; break;
      case 0x3F:
@@ -2665,7 +2665,7 @@
  #ifdef PS2_GPU
          if (gpu_on()) gpu::texflush();
  #endif
-@@ -1441,6 +1451,7 @@
+@@ -1502,6 +1512,7 @@
      case 0x51: s.trxpos = value; break;
      case 0x52: s.trxreg = value; break;
      case 0x53:
@@ -2673,7 +2673,7 @@
          if (trace_display()) {
              std::fprintf(stderr, "[gs] trx dir %llu buf 0x%016llX pos 0x%016llX reg 0x%016llX\n", static_cast<unsigned long long>(value & 3u),
                           static_cast<unsigned long long>(s.bitbltbuf), static_cast<unsigned long long>(s.trxpos), static_cast<unsigned long long>(s.trxreg));
-@@ -1701,6 +1712,270 @@
+@@ -1765,6 +1776,270 @@
      return triplets * 3u;
  }
  
@@ -2944,7 +2944,7 @@
  // `count` qwords of PACKED data in a row, the first for descriptor `reg` of `regs` (`nreg` of them): the same writes in the same order as
  // write_packed for each one, but one call for the run instead of one per qword. On the God of War ship (about 53,000 small triangles a
  // frame, nine qwords each) the calls, the trace check and the reloads around them took about 0.3 ms of the drawing thread a frame.
-@@ -1716,10 +1991,16 @@
+@@ -1780,10 +2055,16 @@
          return;
      }
      std::uint32_t k = 0;
@@ -2964,9 +2964,9 @@
      }
      for (; k < count; ++k) {
          Reg128 q;
-@@ -3192,6 +3473,7 @@
-     if (!s.transient()) flush_and_wait();
-     if (!s.transient() && s.loading()) full_forget();
+@@ -3258,6 +3539,7 @@
+     else if (s.loading()) g_half.open = false;
+     else if (!s.transient()) half_end();
      if (!s.transient() && s.loading()) {
 +        raster::texflush();
          // What was read back from the picture memory of the program that has run on is not the picture memory that is loaded now: the
@@ -3388,7 +3388,7 @@
 +}
 --- a/runtime/src/gs/gpu/gpu.hpp
 +++ b/runtime/src/gs/gpu/gpu.hpp
-@@ -40,7 +40,10 @@
+@@ -41,7 +41,10 @@
  // Windows: whether Direct3D 11 opens on a real graphics chip, named in `adapter` (d3d11_probe.cpp). Elsewhere false.
  bool hardware_d3d11(std::string &adapter);
  void draw(const State &s, const Vertex *v, int count);
@@ -3400,10 +3400,10 @@
  void image_begin(const State &s);
  void image_data(const std::uint8_t *data, std::size_t bytes);
  void local_copy(const State &s);
-@@ -95,6 +98,9 @@
- // The game has looked up every colour of the field in a curve since cover_full(): the kept picture gets the same curve.
- void curve_full(int slot, const DisplaySource &field);
- void drop_full();
+@@ -100,6 +103,9 @@
+ // since half and half with it. false: not possible here, and nothing is kept.
+ bool half_begin(std::uint32_t at, std::uint32_t bytes);
+ void half_end(std::uint32_t at, std::uint32_t bytes);
 +// Start after the third picture. Join before leaving the window.
 +void prepare_rest(bool wait = false);
 +void finish_preparation();

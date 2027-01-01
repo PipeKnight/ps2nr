@@ -501,7 +501,7 @@
  
  // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
  // Microsoft's DXC another, which moved a colour or a texel position by the last bit on a few pixels (docs/speed.md, section DXC).
-@@ -707,7 +710,7 @@
+@@ -716,7 +719,7 @@
      s.flags = data[at];
      s.fbp = data[at + 1u];
      s.fbw = data[at + 2u];
@@ -510,7 +510,7 @@
      s.fbmsk = data[at + 4u];
      s.zbp = data[at + 5u];
      s.zpsm = data[at + 6u];
-@@ -733,7 +736,7 @@
+@@ -742,7 +745,7 @@
      s.ta1 = (data[at + 20u] >> 8u) & 0xFFu;
      s.fogcol = data[at + 21u];
      s.clut = data[at + 22u];
@@ -519,7 +519,7 @@
      s.dec = data[at + 24u];
      s.tf = fmt_at(at + 25u);
      s.ff = fmt_at(at + 30u);
-@@ -1141,10 +1144,11 @@
+@@ -1150,10 +1153,11 @@
      let linear = select(0u, 1u, mmin >= 4u);
      let mxl = (s.mip >> 1u) & 7u;
      let capped = min(u32(lod), 16u * mxl);
@@ -533,7 +533,7 @@
  }
  
  fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
-@@ -1296,7 +1300,45 @@
+@@ -1305,7 +1309,45 @@
      return true;
  }
  
@@ -580,7 +580,7 @@
      let ux = u32(x);
      let uy = u32(y);
      let z = min(at.z, s.zmax);
-@@ -1369,7 +1411,22 @@
+@@ -1378,7 +1420,22 @@
                      lv = nv * f32(1u << l.th);
                  }
              }
@@ -604,7 +604,7 @@
              if (i == 0u) {
                  t = c;
              } else {
-@@ -1620,6 +1677,7 @@
+@@ -1629,6 +1686,7 @@
      let kind = data[p + 1u] & 0xFFu;
      upscaled_source = (data[p + 1u] & 0x100u) != 0u;
      self_tex = (data[p + 1u] & 0x200u) != 0u;
@@ -612,7 +612,7 @@
      var at: Attr;
      sharp_sprite = false;
      switch kind {
-@@ -1726,6 +1784,7 @@
+@@ -1735,6 +1793,7 @@
                  t.y = floor(t.y * 256.0 + 0.5) / 256.0;
              }
              t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
@@ -620,7 +620,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
          }
          case 1u {
-@@ -1766,7 +1825,14 @@
+@@ -1775,7 +1834,14 @@
              let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
              let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
              // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
@@ -636,7 +636,7 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
-@@ -1863,7 +1929,7 @@
+@@ -1872,7 +1938,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
          }
      }
@@ -647,7 +647,7 @@
  @compute @workgroup_size(64)
 --- a/runtime/src/gs/gs.cpp
 +++ b/runtime/src/gs/gs.cpp
-@@ -1336,6 +1336,26 @@
+@@ -1397,6 +1397,26 @@
      }
  }
  
@@ -674,7 +674,7 @@
  [[gnu::always_inline]] static inline void vertex(std::uint32_t x, std::uint32_t y, std::uint32_t z, std::uint8_t f, bool draw) {
      State &s = g_state;
      if (s.count >= 3) s.count = 2;
-@@ -1354,7 +1374,7 @@
+@@ -1415,7 +1435,7 @@
      std::memcpy(&v.t, &tbits, 4);
      v.u = static_cast<std::uint32_t>(s.uv) & 0x3FFFu;
      v.v = static_cast<std::uint32_t>(s.uv >> 16) & 0x3FFFu;

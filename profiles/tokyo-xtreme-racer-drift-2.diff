@@ -334,7 +334,7 @@
  
  // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
  // Microsoft's DXC another, which moved a colour or a texel position by the last bit on a few pixels (docs/speed.md, section DXC).
-@@ -1141,10 +1143,11 @@
+@@ -1150,10 +1152,11 @@
      let linear = select(0u, 1u, mmin >= 4u);
      let mxl = (s.mip >> 1u) & 7u;
      let capped = min(u32(lod), 16u * mxl);
@@ -348,7 +348,7 @@
  }
  
  fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
-@@ -1296,7 +1299,67 @@
+@@ -1305,7 +1308,67 @@
      return true;
  }
  
@@ -417,7 +417,7 @@
      let ux = u32(x);
      let uy = u32(y);
      let z = min(at.z, s.zmax);
-@@ -1369,7 +1432,28 @@
+@@ -1378,7 +1441,28 @@
                      lv = nv * f32(1u << l.th);
                  }
              }
@@ -447,7 +447,7 @@
              if (i == 0u) {
                  t = c;
              } else {
-@@ -1426,6 +1510,9 @@
+@@ -1435,6 +1519,9 @@
          b = (f * b + (255 - f) * fb) >> 8u;
      }
  
@@ -457,7 +457,7 @@
      var write_fb = true;
      var write_z = !has(s, F_ZMSK);
      var write_alpha = true;
-@@ -1458,7 +1545,10 @@
+@@ -1467,7 +1554,10 @@
                  ok = av != s.aref;
              }
          }
@@ -469,7 +469,7 @@
              switch mode(s, 4u, 2u) {
                  case 0u {
                      return;
-@@ -1528,6 +1618,16 @@
+@@ -1537,6 +1627,16 @@
              g = g & 0xFF;
              b = b & 0xFF;
          }
@@ -486,7 +486,7 @@
          var out_a = u32(a & 0xFF);
          if (has(s, F_FBA)) {
              out_a = out_a | 0x80u;
-@@ -1620,6 +1720,7 @@
+@@ -1629,6 +1729,7 @@
      let kind = data[p + 1u] & 0xFFu;
      upscaled_source = (data[p + 1u] & 0x100u) != 0u;
      self_tex = (data[p + 1u] & 0x200u) != 0u;
@@ -494,7 +494,7 @@
      var at: Attr;
      sharp_sprite = false;
      switch kind {
-@@ -1726,6 +1827,7 @@
+@@ -1735,6 +1836,7 @@
                  t.y = floor(t.y * 256.0 + 0.5) / 256.0;
              }
              t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
@@ -502,7 +502,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
          }
          case 1u {
-@@ -1766,7 +1868,14 @@
+@@ -1775,7 +1877,14 @@
              let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
              let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
              // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
@@ -518,7 +518,7 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
-@@ -1863,7 +1972,7 @@
+@@ -1872,7 +1981,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
          }
      }
@@ -595,15 +595,15 @@
  // PS2_FULL_PICTURE (full_picture.hpp). Only the thread that draws uses it.
  static FullPicture g_full_picture;
  static std::vector<std::uint32_t> g_full_pixels[FullPicture::kSlots], g_full_field[FullPicture::kSlots];  // the same store when the software renderer makes the pictures
-@@ -1277,7 +1336,7 @@
+@@ -1334,7 +1393,7 @@
      const std::uint32_t prim = static_cast<std::uint32_t>(s.prim) & 7u;
      const int needed = prim == 0 ? 1 : (prim == 1 || prim == 2 || prim == 6) ? 2 : prim == 7 ? 1 : 3;
      if (s.count < needed) return;
 -    if (draw) {
 +    if (draw && !(prim == 4 && txrd2_overflow(s))) {
+         const std::uint64_t mask = s.scanmsk;
          if (g_full_on) [[unlikely]] {
-             int slot = 0;
-             const FullPicture::Found found = g_full_picture.draw(s, g_setup_generation, slot);
+             if (!(mask & 2u)) half_end();
 --- a/host/pad_test.cpp
 +++ b/host/pad_test.cpp
 @@ -19,10 +19,11 @@

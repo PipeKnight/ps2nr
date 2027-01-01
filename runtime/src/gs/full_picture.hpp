@@ -11,6 +11,10 @@
 // painted over completely, or drawn on without a new picture for kStale displays, is a field like any other again. Whatever does not fit leaves everything
 // as it was: menus and films that are drawn as fields, games with other sizes, half a copy.
 //
+// A picture can also be laid over the last one with less than full strength, so that something of it stays: a trail behind what moves. Enthusia does so while
+// the camera of its car selection swings (127 of 128 at first, 14 in the fastest part). The whole picture is then mixed with the same strength into the one
+// that was kept for the same field buffer, because that is what the console mixes as well.
+//
 // Tourist Trophy, after the shrinking, looks up every colour of the field in a curve and writes the field anew, page by page. That is no dashboard: when a game
 // has read the field back and then filled all of it with pieces of one kind, the curve is worked out from the field before and after, and the whole
 // picture gets it too (curve() here, in gs.wgsl for the graphics card). Pixels that do not follow one curve count as drawn over.
@@ -35,7 +39,7 @@ namespace ps2::gs {
 class FullPicture {
 public:
     struct Source {
-        std::uint32_t fbp = 0, fbw = 0, psm = 0, width = 0, height = 0, gain = 0;
+        std::uint32_t fbp = 0, fbw = 0, psm = 0, width = 0, height = 0, gain = 0, weight = 0x80;  // weight: 0x80 is the picture alone, less mixes it into the one before
     };
     struct Kept {
         bool on = false, over = false;  // over: something was drawn on the field since
@@ -61,6 +65,8 @@ public:
     // What the display reads: the field buffer (block, width in 64 pixels) and the size of the picture. Two are remembered, for games that take turns.
     void shown(bool fields, std::uint32_t fbp, std::uint32_t fbw, std::uint32_t width, std::uint32_t height) {
         for (Kept &k : kept_) ++k.age;
+        for (Made &m : made_) m.left -= m.left != 0;
+        if (++idle_ > 2) covered_ = 0;  // half a copy that nobody finished
         if (!fields || !fbw || height % 2) return void(fbw_ = 0);
         if (fbp != target_[0]) target_[1] = target_[0], target_[0] = fbp;
         if (fbw_ == 0) target_[1] = fbp;
@@ -73,6 +79,17 @@ public:
         if (generation != seen_) seen_ = generation, look(s);
         if (what_ == Drawing::elsewhere) [[likely]] return Found::nothing;
         return what_ == Drawing::copy ? piece(s, slot) : other(s, slot);
+    }
+    // Whether shapes of this state have to be shown to draw() one by one: they copy the picture or go over a field that is kept or shown.
+    bool watches(const State &s, std::uint32_t generation) {
+        if (generation != seen_) seen_ = generation, look(s);
+        return what_ != Drawing::elsewhere;
+    }
+    // The picture that the game has made at this place within the last few displays, so what it draws there now goes into the next one. Null: none.
+    const Source *making(std::uint32_t fbp, std::uint32_t fbw) const {
+        for (const Made &m : made_)
+            if (m.left && m.source.fbp == fbp && m.source.fbw == fbw) return &m.source;
+        return nullptr;
     }
     // Something is written into the memory from block `at` on, by an upload or a copy. Ask until it says nothing.
     Found write(std::uint32_t at, int &slot) {
@@ -134,6 +151,7 @@ public:
 
     void forget() {
         for (Kept &k : kept_) k = Kept{};
+        for (Made &m : made_) m = Made{};
         covered_ = 0, seen_ = ~seen_, what_ = Drawing::elsewhere;
     }
     const Kept &kept(int slot) const { return kept_[slot]; }
@@ -210,7 +228,8 @@ private:
         tbp_ = tbp, psm_ = psm, decal_ = tfx == 1;
         const std::uint32_t alpha = static_cast<std::uint32_t>(c.alpha & 0xFFu);
         // (source - there) * alpha + there covers all where alpha is 0x80: a fixed one (Battle Gear 3), or that of the shape
-        blend_ = (attr & 0x40u) && !(alpha == 0x64 && (c.alpha >> 32 & 0xFFu) == 0x80);
+        blend_ = (attr & 0x40u) != 0;
+        fixed_ = alpha == 0x64 ? static_cast<std::uint32_t>(c.alpha >> 32) & 0xFFu : 0u;
         solid_ = alpha == 0x44 && !(c.tex0 >> 34 & 1u);
     }
 
@@ -227,23 +246,47 @@ private:
         const double aside = a.v - static_cast<double>(y0) * lines / (height_ / 2);
         const bool fits = x0 >= -16 && y0 >= -16 && std::abs(du) <= 16 && aside >= -16 && aside <= 48 && std::abs(static_cast<int>(b.u) - x1 - du) <= 8 && lines % 2 == 0 && lines * 4 >= height_ / 2 * 5 && lines <= height_;
         if (!fits) return other(s, slot);
-        if (blend_ && !(solid_ && last.a == 0x80)) return Found::nothing;  // a second pass over the same picture
+        const int held = find(fbp_);
+        std::uint32_t weight = !blend_ ? 0x80u : fixed_ ? std::min(fixed_, 0x80u) : solid_ ? std::min<std::uint32_t>(last.a, 0x80u) : 0u;
+        if (!weight || (weight < 0x80 && held >= 0 && kept_[held].age == 0)) return Found::nothing;  // a second pass over the same picture
+        if (weight < 0x80 && held < 0) {  // nothing to mix it with
+            if (weight < 0x60) return Found::nothing;
+            weight = 0x80;
+        }
         const std::uint32_t gain = decal_ ? 0x808080u : last.r | static_cast<std::uint32_t>(last.g) << 8 | static_cast<std::uint32_t>(last.b) << 16;
-        const Source now{tbp_, fbw_, psm_, width_, lines, gain};
-        if ((x0 < 16 && y0 < 16) || fbp_ != fill_ || std::memcmp(&now, &filling_, sizeof now)) covered_ = 0, fill_ = fbp_, filling_ = now;
+        Source now{tbp_, fbw_, psm_, width_, lines, gain, weight};
+        const std::uint32_t whole = width_ * (height_ / 2);
+        // Enthusia draws both passes piece by piece: a piece, and at once the filter over it. The first piece tells the strength of the picture; the filter shows
+        // the same picture a line lower, so it takes away from the one before as well.
+        const int place[4] = {x0, y0, x1, y1};
+        if (covered_ && covered_ < whole && (weight != filling_.weight || std::memcmp(place, place_, sizeof place) == 0) && fbp_ == fill_ && tbp_ == filling_.fbp) return filter_ = weight, Found::nothing;
+        idle_ = 0;
+        std::memcpy(place_, place, sizeof place);
+        if ((x0 < 16 && y0 < 16) || fbp_ != fill_ || std::memcmp(&now, &filling_, sizeof now)) covered_ = 0, filter_ = 0, fill_ = fbp_, filling_ = now;
         const auto first = [](int v) { return std::max((v + 15) / 16, 0); };
         const int right = std::min(first(x1), static_cast<int>(width_)), bottom = std::min(first(y1), static_cast<int>(height_ / 2));
-        const std::uint32_t whole = width_ * (height_ / 2);
         if (covered_ >= whole) return Found::nothing;
         covered_ += static_cast<std::uint32_t>(std::max(right - first(x0), 0) * std::max(bottom - first(y0), 0));
         if (covered_ < whole) return Found::nothing;
-        slot = find(fbp_);
+        now.weight = 0x80 - ((0x80 - weight) * (0x80 - filter_) >> 7);
+        Made &made = made_[made_[0].source.fbp == now.fbp || (made_[1].source.fbp != now.fbp && made_[0].left <= made_[1].left) ? 0 : 1];
+        made = Made{now, kStale};
+        slot = held;
         if (slot < 0) slot = !kept_[0].on ? 0 : !kept_[1].on ? 1 : kept_[0].age >= kept_[1].age ? 0 : 1;
         kept_[slot] = Kept{true, false, fbp_, fbw_, fpsm_, height_, 0, now};
         return Found::whole;
     }
 
+    struct Made {
+        Source source;
+        std::uint32_t left = 0;  // displays for which it counts
+    };
+
     Kept kept_[kSlots];
+    Made made_[kSlots];
+    std::uint32_t filter_ = 0, fixed_ = 0;  // the strength of the second pass; a fixed one of the pieces, 0: that of the shape
+    std::uint32_t idle_ = 0;                // displays since the last piece
+    int place_[4] = {};                     // where the last piece went
     std::uint32_t target_[2] = {}, fbw_ = 0, width_ = 0, height_ = 0, seen_ = 0, fbp_ = 0, fpsm_ = 0, tbp_ = 0, psm_ = 0, covered_ = 0, fill_ = 0;
     std::uint64_t kind_ = 0;
     int ofx_ = 0, ofy_ = 0;

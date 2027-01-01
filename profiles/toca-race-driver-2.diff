@@ -1106,7 +1106,7 @@
  
  // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
  // Microsoft's DXC another, which moved a colour or a texel position by the last bit on a few pixels (docs/speed.md, section DXC).
-@@ -1141,10 +1144,11 @@
+@@ -1150,10 +1153,11 @@
      let linear = select(0u, 1u, mmin >= 4u);
      let mxl = (s.mip >> 1u) & 7u;
      let capped = min(u32(lod), 16u * mxl);
@@ -1120,7 +1120,7 @@
  }
  
  fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
-@@ -1296,7 +1300,45 @@
+@@ -1305,7 +1309,45 @@
      return true;
  }
  
@@ -1167,7 +1167,7 @@
      let ux = u32(x);
      let uy = u32(y);
      let z = min(at.z, s.zmax);
-@@ -1369,7 +1411,22 @@
+@@ -1378,7 +1420,22 @@
                      lv = nv * f32(1u << l.th);
                  }
              }
@@ -1191,7 +1191,7 @@
              if (i == 0u) {
                  t = c;
              } else {
-@@ -1617,9 +1674,10 @@
+@@ -1626,9 +1683,10 @@
      rt_copy = false;
      // word 1: the kind of shape in the low byte, bit 8 when the texture is an upscaled picture the GS drew (gpu.cpp, kUpscaledSource),
      // bit 9 when a nearest triangle reads strictly its own framebuffer pixel (gpu.cpp, kSelfTex)
@@ -1204,7 +1204,7 @@
      var at: Attr;
      sharp_sprite = false;
      switch kind {
-@@ -1649,7 +1707,7 @@
+@@ -1658,7 +1716,7 @@
              let flat = y0 == y1 || y1 == y2 || y2 == y0;
              let upright = x0 == x1 || x1 == x2 || x2 == x0;
              let level = fat(p + 25u) == 0.0 && fat(p + 26u) == 0.0;
@@ -1213,7 +1213,7 @@
              let a0 = rect && (x1 == x2 || y1 == y2);
              let a1 = rect && (x2 == x0 || y2 == y0);
              let a2 = rect && (x0 == x1 || y0 == y1);
-@@ -1726,6 +1784,7 @@
+@@ -1735,6 +1793,7 @@
                  t.y = floor(t.y * 256.0 + 0.5) / 256.0;
              }
              t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
@@ -1221,7 +1221,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
          }
          case 1u {
-@@ -1766,7 +1825,14 @@
+@@ -1775,7 +1834,14 @@
              let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
              let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
              // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
@@ -1237,7 +1237,7 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
-@@ -1863,7 +1929,7 @@
+@@ -1872,7 +1938,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
          }
      }
@@ -1929,7 +1929,7 @@
  // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/runtime/src/gs/gpu/gpu.hpp
 +++ b/runtime/src/gs/gpu/gpu.hpp
-@@ -55,7 +55,7 @@
+@@ -56,7 +56,7 @@
  // range of the texture arena while the draws of the frames before still read from it.
  void wait_idle(bool submit_pending = true);
  void download(std::uint8_t *memory, std::uint32_t offset = 0, std::uint32_t bytes = kMemorySize);

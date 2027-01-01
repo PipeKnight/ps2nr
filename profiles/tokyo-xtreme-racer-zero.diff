@@ -289,7 +289,7 @@
  
  // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
  // Microsoft's DXC another, which moved a colour or a texel position by the last bit on a few pixels (docs/speed.md, section DXC).
-@@ -1141,10 +1143,11 @@
+@@ -1150,10 +1152,11 @@
      let linear = select(0u, 1u, mmin >= 4u);
      let mxl = (s.mip >> 1u) & 7u;
      let capped = min(u32(lod), 16u * mxl);
@@ -303,7 +303,7 @@
  }
  
  fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
-@@ -1296,7 +1299,45 @@
+@@ -1305,7 +1308,45 @@
      return true;
  }
  
@@ -350,7 +350,7 @@
      let ux = u32(x);
      let uy = u32(y);
      let z = min(at.z, s.zmax);
-@@ -1369,7 +1410,22 @@
+@@ -1378,7 +1419,22 @@
                      lv = nv * f32(1u << l.th);
                  }
              }
@@ -374,7 +374,7 @@
              if (i == 0u) {
                  t = c;
              } else {
-@@ -1620,6 +1676,7 @@
+@@ -1629,6 +1685,7 @@
      let kind = data[p + 1u] & 0xFFu;
      upscaled_source = (data[p + 1u] & 0x100u) != 0u;
      self_tex = (data[p + 1u] & 0x200u) != 0u;
@@ -382,7 +382,7 @@
      var at: Attr;
      sharp_sprite = false;
      switch kind {
-@@ -1726,6 +1783,7 @@
+@@ -1735,6 +1792,7 @@
                  t.y = floor(t.y * 256.0 + 0.5) / 256.0;
              }
              t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
@@ -390,7 +390,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
          }
          case 1u {
-@@ -1766,7 +1824,14 @@
+@@ -1775,7 +1833,14 @@
              let is_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
              let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
              // (a bilinear read of an upscaled picture is exact one to one by itself: snapped, all its samples would read the same spot)
@@ -406,7 +406,7 @@
              let near_x = abs(abs(du) - abs(dx)) <= abs(dx) * 0.05;
              let near_y = abs(abs(dv) - abs(dy)) <= abs(dy) * 0.05;
              let exact = abs(du) >= abs(dx) * 0.999 && abs(dv) >= abs(dy) * 0.999;
-@@ -1863,7 +1928,7 @@
+@@ -1872,7 +1937,7 @@
              at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
          }
      }
@@ -457,7 +457,7 @@
  // PS2_TRACE_DRAWS=<frame>[,<count>] prints the GS draws of <count> frames (default 1) from <frame> on, to stderr. A frame
  // is the time from one vertical blank to the next, numbered like the --frames-dir pictures and --press (the numbers go on
  // after --load-state); the draws of frame N first show in the picture of frame N+1 or later. Primitives in a row that draw
-@@ -1284,6 +1317,7 @@
+@@ -1344,6 +1377,7 @@
              full_found(found, slot);
          }
          if (!trace::any() || trace::draw(s, needed)) {
@@ -465,14 +465,14 @@
              const Vertex *corners = s.queue;
              [[maybe_unused]] Vertex narrow[3];
              [[maybe_unused]] std::uint64_t scissor = 0;
-@@ -1313,6 +1347,7 @@
+@@ -1373,6 +1407,7 @@
                      ++g_setup_generation;
                  }
              }
 +            if (hud) { hud->tex1 &= ~0x60ull; ++g_setup_generation; }
          }
+         if (g_full_on) [[unlikely]] s.scanmsk = mask;
          ++g_primitives;
-     }
 --- a/host/pad_test.cpp
 +++ b/host/pad_test.cpp
 @@ -19,10 +19,11 @@

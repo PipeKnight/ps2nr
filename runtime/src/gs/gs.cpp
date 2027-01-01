@@ -1207,28 +1207,85 @@ static void full_found(FullPicture::Found found, int slot) {
                      k.target, (f.gain & 255u) / 128.0);
     }
 #ifdef PS2_GPU
-    if (gpu_on()) gpu::hold_full(slot, gpu::DisplaySource{f.fbp, f.fbw, f.psm, 0, 0, f.width, f.height, false, {}, f.gain}, k.target, k.shown_height);
+    if (gpu_on()) gpu::hold_full(slot, gpu::DisplaySource{f.fbp, f.fbw, f.psm, 0, 0, f.width, f.height, false, {}, f.gain, f.weight < 0x80 ? f.weight : 0}, k.target, k.shown_height);
 #endif
     if (!here) return;
     g_full_field[slot].clear();
-    g_full_pixels[slot].resize(static_cast<std::size_t>(f.width) * f.height);
+    const std::size_t pixels = static_cast<std::size_t>(f.width) * f.height;
+    const int weight = g_full_pixels[slot].size() == pixels ? static_cast<int>(f.weight) : 0x80;  // mixed into the picture before
+    g_full_pixels[slot].resize(pixels);
     for (std::uint32_t y = 0; y < f.height; ++y)
         for (std::uint32_t x = 0; x < f.width; ++x) {
             const std::uint32_t c = shown_colour(f.psm, read_pixel(f.psm, f.fbp, f.fbw, x, y));
             std::uint32_t out = 0xFF000000u;
-            for (int ch = 0; ch < 24; ch += 8) out |= std::min(((c >> ch & 255u) * (f.gain >> ch & 255u)) >> 7, 255u) << ch;
-            g_full_pixels[slot][static_cast<std::size_t>(y) * f.width + x] = out;
+            std::uint32_t &kept = g_full_pixels[slot][static_cast<std::size_t>(y) * f.width + x];
+            for (int ch = 0; ch < 24; ch += 8) {
+                const int now = static_cast<int>(std::min(((c >> ch & 255u) * (f.gain >> ch & 255u)) >> 7, 255u)), old = static_cast<int>(kept >> ch & 255u);
+                out |= static_cast<std::uint32_t>(old + ((now - old) * weight >> 7)) << ch;
+            }
+            kept = out;
         }
+}
+
+// Something drawn on every other line only (register SCANMSK), on the other lines in the next picture, is half transparent on a TV: the step into the
+// field mixes each pair of lines. Enthusia draws the ghost car this way. The whole picture would show it as stripes. So while whole pictures are
+// shown, such shapes are drawn on all lines, and afterwards each pixel they changed is mixed half and half with what was there before. Pixels that
+// they do not touch stay exactly as they were. Their depth counts on all lines: what the game draws later and behind them is hidden there, where a TV shows
+// half of it (at the start of a race against the ghost car, when it stands in the player's own car).
+struct HalfLines {
+    bool open = false;
+    std::uint32_t at = 0, bytes = 0;  // the picture in graphics memory
+    std::vector<std::uint8_t> before;
+};
+static HalfLines g_half;
+
+static void half_end() {
+    if (!g_half.open) return;
+    g_half.open = false;
+    ++g_setup_generation;
+#ifdef PS2_GPU
+    if (gpu_on()) gpu::half_end(g_half.at, g_half.bytes);
+#endif
+    if (!cpu_raster() || g_half.before.size() != g_half.bytes) return;
+    for (std::uint32_t i = 0; i < g_half.bytes; i += 4) {
+        std::uint32_t now, old;
+        std::memcpy(&now, g_memory + g_half.at + i, 4), std::memcpy(&old, g_half.before.data() + i, 4);
+        if (now == old) continue;
+        now = (now & 0xFF000000u) | (((now & old) + (((now ^ old) >> 1) & 0x7F7F7F7Fu)) & 0xFFFFFFu);
+        std::memcpy(g_memory + g_half.at + i, &now, 4);
+    }
+}
+
+// The next shape has SCANMSK on: true when it is to be drawn on all lines.
+static bool half_begin(const State &s) {
+    const std::uint64_t attr = s.prmodecont & 1u ? s.prim : s.prmode, frame = s.ctx[(attr >> 9) & 1u].frame;
+    const FullPicture::Source *f = (frame >> 24 & 0x3Fu) > 1 ? nullptr : g_full_picture.making(static_cast<std::uint32_t>(frame & 0x1FFu) * 32, static_cast<std::uint32_t>(frame >> 16) & 0x3Fu);
+    if (!f) return false;  // not a picture that is shown whole, or not one of 32 or 24 bits
+    const std::uint32_t at = f->fbp * 256, bytes = f->fbw * ((f->height + 31) / 32) * 8192;
+    if (g_half.open && g_half.at == at && g_half.bytes == bytes) return true;
+    half_end();
+    if (at + bytes > kMemorySize) return false;
+#ifdef PS2_GPU
+    if (gpu_on() && !gpu::half_begin(at, bytes)) return false;
+#endif
+    g_half.at = at, g_half.bytes = bytes;
+    if (cpu_raster()) g_half.before.assign(g_memory + at, g_memory + at + bytes);
+    static bool told = false;
+    if (!told) told = true, std::fprintf(stderr, "[gs] full picture: the game draws something on every other line; it is shown half transparent instead\n");
+    ++g_setup_generation;
+    return g_half.open = true;
 }
 
 static void full_forget() {
     if (!g_full_on) return;
+    g_half.open = false;
     g_full_picture.forget();
     for (int i = 0; i < FullPicture::kSlots; ++i) full_found(FullPicture::Found::gone, i);
 }
 
 static void full_shown(const DisplayRegs &r) {
     if (!g_full_on) return;
+    half_end();
     const int circuit = (r.pmode & 2u) ? 1 : 0;
     const std::uint64_t fb = r.dispfb[circuit], disp = r.display[circuit];
     const std::uint32_t magh = (static_cast<std::uint32_t>(disp >> 23) & 0xFu) + 1;
@@ -1278,7 +1335,10 @@ static std::uint32_t full_pixel(int slot, std::uint32_t x, std::uint32_t y, std:
     const int needed = prim == 0 ? 1 : (prim == 1 || prim == 2 || prim == 6) ? 2 : prim == 7 ? 1 : 3;
     if (s.count < needed) return;
     if (draw) {
+        const std::uint64_t mask = s.scanmsk;
         if (g_full_on) [[unlikely]] {
+            if (!(mask & 2u)) half_end();
+            else if (half_begin(s)) s.scanmsk = 0;
             int slot = 0;
             const FullPicture::Found found = g_full_picture.draw(s, g_setup_generation, slot);
             full_found(found, slot);
@@ -1314,6 +1374,7 @@ static std::uint32_t full_pixel(int slot, std::uint32_t x, std::uint32_t y, std:
                 }
             }
         }
+        if (g_full_on) [[unlikely]] s.scanmsk = mask;
         ++g_primitives;
     }
     switch (prim) {
@@ -1447,6 +1508,7 @@ void write(std::uint32_t reg, std::uint64_t value) {
         }
         trace::transfer(s, value);
         s.trxdir = value;
+        half_end();
         if (g_full_on && ((value & 3u) == 0 || (value & 3u) == 2)) {
             int slot = 0;
             for (FullPicture::Found found; (found = g_full_picture.write(static_cast<std::uint32_t>(s.bitbltbuf >> 32) & 0x3FFFu, slot)) != FullPicture::Found::nothing;) full_found(found, slot);
@@ -1599,7 +1661,9 @@ template <bool Xyzf>
     // Accumulate up to 64 vertices into a sliding stack buffer with a draw bitmask and submit the entire chunk
     // in one gpu::draw_strip() call instead of shifting 80 bytes of s.queue[0..1] and crossing into gpu::draw()
     // on every single vertex.
-    if (prim == 4u && gpu_on() && !cpu_raster() && !trace::any()) [[likely]] {
+    // Not where PS2_FULL_PICTURE has to see each shape: over the field (a dashboard), and on every other line.
+    const bool seen = g_full_on && prim == 4u && ((s.scanmsk & 2u) || g_half.open || g_full_picture.watches(s, g_setup_generation));
+    if (prim == 4u && !seen && gpu_on() && !cpu_raster() && !trace::any()) [[likely]] {
         static_assert(offsetof(Vertex, g) == offsetof(Vertex, r) + 1 && offsetof(Vertex, b) == offsetof(Vertex, r) + 2 &&
                       offsetof(Vertex, a) == offsetof(Vertex, r) + 3);
         constexpr std::uint32_t kChunk = 64u;
@@ -3191,6 +3255,8 @@ void render_state(ps2::state::Stream &s) {
     // The single-threaded CPU painter reads directly from VRAM. It has no pending draws, download cache or renderer extras.
     if (!s.transient()) flush_and_wait();
     if (!s.transient() && s.loading()) full_forget();
+    else if (s.loading()) g_half.open = false;
+    else if (!s.transient()) half_end();
     if (!s.transient() && s.loading()) {
         // What was read back from the picture memory of the program that has run on is not the picture memory that is loaded now: the
         // copies kept to answer the next read (and the ranges that are read a frame late) start again, as in a program that was

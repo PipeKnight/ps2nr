@@ -16,6 +16,7 @@ struct DisplaySource {
     bool halved;
     DisplayOverlay overlay;
     std::uint32_t gain = 0;  // full_picture.hpp: 0x80 in each of three bytes leaves the colours alone, 0 as well
+    std::uint32_t weight = 0;  // full_picture.hpp: of 128, how much of this goes over what stands at its place in the scratch buffer; 0: all
 };
 
 struct SurfaceTarget {
@@ -95,6 +96,10 @@ void drop_full(int slot);
 // The game has looked up every colour of the field in a curve since cover_full(): the kept picture gets the same curve.
 void curve_full(int slot, const DisplaySource &field);
 void drop_full();
+// Shapes on every other line (gs.cpp, HalfLines): half_begin keeps a copy of graphics memory at..at+bytes, half_end mixes every word that has changed
+// since half and half with it. false: not possible here, and nothing is kept.
+bool half_begin(std::uint32_t at, std::uint32_t bytes);
+void half_end(std::uint32_t at, std::uint32_t bytes);
 std::uint32_t scale();
 unsigned long long batches();  // batches drawn so far
 bool scale_fits(std::uint32_t scale);  // has this device room for the memory of that scale?
