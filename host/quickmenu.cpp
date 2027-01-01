@@ -914,7 +914,7 @@ void Menu::draw_wheel(int window_width, int window_height, const Values &values,
         c.text(text_x + label_chars * 6 * s, y + text_dy, s, fit_text(text, text_chars), lit ? kBarText : kText);
         y += row_h;
     };
-    for (int i = wheel_top_; i < wheel_top_ + wheel_shown_; ++i) line(i, values.wheel_rows[static_cast<std::size_t>(i)].label, asked && i == selected_ ? "..." : values.wheel_rows[static_cast<std::size_t>(i)].text);
+    for (int i = wheel_top_; i < wheel_top_ + wheel_shown_; ++i) line(i, values.wheel_rows[static_cast<std::size_t>(i)].label, values.wheel_rows[static_cast<std::size_t>(i)].text);
     y += page.space.gap * s;
     footer_y_ = out.y + y;
     line(wheel_rows_, "Ask for all, one after the other", "");

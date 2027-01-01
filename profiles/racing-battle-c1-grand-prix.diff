@@ -161,7 +161,7 @@
  
  #include <algorithm>
  #include <cmath>
-@@ -535,12 +535,12 @@
+@@ -534,12 +534,12 @@
      unplug(0), plug(0), pump();
      check(on(0), "a break shorter than one picture is not shown to the game");
      drives(0, 0), out(0), later();
@@ -179,7 +179,7 @@
      out(0);
      check(on(0), "player 1 used the keyboard last: a controller that goes to sleep does not empty the port");
      in(0), drives(0, 0);
-@@ -768,6 +768,68 @@
+@@ -767,6 +767,68 @@
      return g_failed ? 1 : 0;
  }
  
@@ -248,7 +248,7 @@
  void test_start_hint() {
      const auto shown = [](int pictures, bool wanted, int menu_at, int other_until) {
          start_hint::Hint hint;
-@@ -806,6 +868,34 @@
+@@ -805,6 +867,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
  
@@ -283,7 +283,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -1031,11 +1121,11 @@
+@@ -1030,11 +1120,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
  
@@ -298,7 +298,7 @@
  
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -1052,15 +1142,15 @@
+@@ -1051,15 +1141,15 @@
  
          keys_page(0);
          press({kRight, kGuide});
@@ -318,7 +318,7 @@
  
          // two controllers of the same model
          unplug(0);
-@@ -1223,6 +1313,7 @@
+@@ -1222,6 +1312,7 @@
      }
      test_ports();
      test_start_hint();
@@ -351,7 +351,7 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
-@@ -848,6 +849,13 @@
+@@ -857,6 +858,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -365,7 +365,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1231,9 +1239,10 @@
+@@ -1240,9 +1248,10 @@
      }
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
      if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
@@ -378,7 +378,7 @@
          pressed = 0;
          lx = ly = rx = ry = 0x80;
          l2 = r2 = 0xFF;
-@@ -2437,6 +2446,8 @@
+@@ -2449,6 +2458,8 @@
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
              menu_paint();  // the panel for the new size
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
@@ -387,7 +387,7 @@
              if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                  g_focus_gained_ticks = SDL_GetTicks();
                  reload_keys_if_changed();
-@@ -2505,6 +2516,12 @@
+@@ -2521,6 +2532,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {

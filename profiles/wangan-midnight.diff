@@ -166,7 +166,7 @@
  
  #include <algorithm>
  #include <cmath>
-@@ -480,6 +480,67 @@
+@@ -479,6 +479,67 @@
      return g_failed ? 1 : 0;
  }
  
@@ -234,7 +234,7 @@
  SDL_Joystick *plug_unknown(int axes, int buttons, int hats, std::initializer_list<int> triggers, SDL_JoystickType type);
  void unplug_unknown(SDL_Joystick *j);
  
-@@ -535,12 +596,12 @@
+@@ -534,12 +595,12 @@
      unplug(0), plug(0), pump();
      check(on(0), "a break shorter than one picture is not shown to the game");
      drives(0, 0), out(0), later();
@@ -252,7 +252,7 @@
      out(0);
      check(on(0), "player 1 used the keyboard last: a controller that goes to sleep does not empty the port");
      in(0), drives(0, 0);
-@@ -768,6 +829,68 @@
+@@ -767,6 +828,68 @@
      return g_failed ? 1 : 0;
  }
  
@@ -321,7 +321,7 @@
  void test_start_hint() {
      const auto shown = [](int pictures, bool wanted, int menu_at, int other_until) {
          start_hint::Hint hint;
-@@ -798,6 +921,11 @@
+@@ -797,6 +920,11 @@
      ps2::iop::sio2::reset();
      if (wheel::enabled()) return test_wheel();
      pump();
@@ -333,7 +333,7 @@
  
      std::printf("port 1 with no controller (the keyboard drives it)\n");
      {
-@@ -806,6 +934,34 @@
+@@ -805,6 +933,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
  
@@ -368,7 +368,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -1222,6 +1378,7 @@
+@@ -1221,6 +1377,7 @@
          test_unknown_pads(profile.empty() || profile == "classic");
      }
      test_ports();
@@ -411,7 +411,7 @@
      if (std::getenv("PS2_SDL_RENDERER")) return false;
      SDL_SysWMinfo info;
      SDL_VERSION(&info.version);
-@@ -848,6 +852,13 @@
+@@ -857,6 +861,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -425,7 +425,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1139,6 +1150,30 @@
+@@ -1148,6 +1159,30 @@
      }
  }
  
@@ -456,7 +456,7 @@
  void poll_port(int port) {
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
-@@ -1218,11 +1253,11 @@
+@@ -1227,11 +1262,11 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -470,7 +470,7 @@
          }
          const bool pad_steers = lx == 0x80;  // no key steers
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
-@@ -1230,10 +1265,17 @@
+@@ -1239,10 +1274,17 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
@@ -491,7 +491,7 @@
          pressed = 0;
          lx = ly = rx = ry = 0x80;
          l2 = r2 = 0xFF;
-@@ -1315,8 +1357,7 @@
+@@ -1324,8 +1366,7 @@
  // --- the quick menu ---
  
  void toggle_fullscreen() {
@@ -501,7 +501,7 @@
  }
  
  void window_pixels(int &w, int &h) {
-@@ -1462,7 +1503,7 @@
+@@ -1471,7 +1512,7 @@
          v.bilinear = g_keys.bilinear;
          v.widescreen = ps2::widescreen_wanted();
          v.widescreen_built = ps2::g_options.widescreen_built;
@@ -510,7 +510,7 @@
          if (g_menu.on_keys_page()) {
              v.input_mode = static_cast<int>(g_keys.input_mode);
              v.input_mode_name = keymap::input_mode_name(g_keys.input_mode);
-@@ -2437,6 +2478,8 @@
+@@ -2449,6 +2490,8 @@
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
              menu_paint();  // the panel for the new size
          if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
@@ -519,7 +519,7 @@
              if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                  g_focus_gained_ticks = SDL_GetTicks();
                  reload_keys_if_changed();
-@@ -2505,6 +2548,12 @@
+@@ -2521,6 +2564,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -532,7 +532,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -3281,7 +3330,8 @@
+@@ -3297,7 +3346,8 @@
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
@@ -542,7 +542,7 @@
  #ifdef __APPLE__
      if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
  #endif
-@@ -3304,6 +3354,7 @@
+@@ -3320,6 +3370,7 @@
          }
      }
      g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);

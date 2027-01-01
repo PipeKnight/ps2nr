@@ -57,7 +57,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | Steering wheel with force feedback (racing games) | Working: with a wheel the system knows | no test: needs a wheel |
 | Sticks and triggers in F1: where a trigger begins and ends; with PS2_PAD_STICK_CURVE also the left stick's dead zone and curve | Working | `ps2feeltest` |
 | 50 or 60 pictures a second in F1, for a European game whose clocks can follow (--rates names their words) | Working | `ps2ratestest` |
-| Steering wheel page in F1 and on F6: every wheel, pedal and button is asked for in the picture (racing games) | Working | `ps2padtest` |
+| Steering wheel page in F1 and on F6: every wheel, pedal and button is asked for in the picture (racing games) | Working | `ps2wheelpagetest` |
 | Accelerator and brake on the triggers, face buttons stay free (racing games) | Working | `ps2padtest` |
 | Trigger travel matched to the game (racing games) | Needs a game adapter: the pressure at which its pedals begin and end |  |
 | Window and full screen | Working | no test: needs a screen |

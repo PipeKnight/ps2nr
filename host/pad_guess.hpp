@@ -5,6 +5,7 @@
 #include <SDL.h>
 #include "ps2/os.hpp"
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -30,6 +31,19 @@ inline std::string label(SDL_Joystick *j) { return label(SDL_JoystickGetVendor(j
 
 // Wheels, flight sticks and the like: made for playing, but no pad.
 inline bool is_other(SDL_JoystickType type) { return type >= SDL_JOYSTICK_TYPE_WHEEL && type <= SDL_JOYSTICK_TYPE_THROTTLE; }
+
+// A steering wheel, as far as its kind, its maker or its name tells. SDL knows the kind of few models only.
+inline bool is_wheel(int device) {
+    if (SDL_JoystickGetDeviceType(device) == SDL_JOYSTICK_TYPE_WHEEL) return true;
+    const int vendor = SDL_JoystickGetDeviceVendor(device);
+    if (vendor == 0x346E || vendor == 0x0EB7 || vendor == 0x3416 || vendor == 0x2433) return true;  // Moza, Fanatec, Cammus, Asetek
+    const char *given = SDL_JoystickNameForIndex(device);
+    std::string name = given ? given : "";
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    for (const char *word : {"wheel", "driving force", "moza", "fanatec", "simucube", "simagic", "cammus", "asetek", "simsteering", "directforce", "g25 ", "g27 ", "g29 ", "g920 ", "g923 ", "pedals"})
+        if (name.find(word) != std::string::npos) return true;
+    return false;
+}
 
 inline bool is_pad(SDL_Joystick *j) {
     switch (SDL_JoystickGetType(j)) {

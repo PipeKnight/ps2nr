@@ -232,11 +232,10 @@ int test_wheel() {
     move(w, 0, 12000), wait(300), move(w, 0, 20000), wait(300), move(w, 0, 32767), wait(400);
     check(wheel::question.line == wheel::kLeft && wheel::question.stage == wheel::Stage::move, "a wheel on its way is not taken too early");
     wait(700);
-    check(wheel::question.stage == wheel::Stage::release, "held left: taken");
+    check(wheel::question.line == wheel::kRight, "held left: taken, and the right lock is next at once, for a wheel that does not turn back by itself");
     wait(1000);
-    check(wheel::question.line == wheel::kLeft, "the next line waits until the wheel is let go");
+    check(wheel::question.line == wheel::kRight && wheel::notice.empty(), "it can stay where it is");
     move(w, 0, 0), wait(400);
-    check(wheel::question.line == wheel::kRight, "the right lock is next");
     move(w, 0, 32767), wait(1200);
     check(wheel::question.line == wheel::kRight && wheel::notice == "The other way, please", "left again is refused: %s", wheel::notice.c_str());
     move(p, 1, 32767), move(w, 0, 0), wait(1200);

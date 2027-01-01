@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -77,10 +78,20 @@ inline int button_now(const Action &a, bool driving) {
     return number >= 1 && number <= 16 ? static_cast<int>(number) : 0;
 }
 
+struct Axis {
+    int rest = 0, from = 0;       // released; where it stood when the line was asked for
+    int last = 0, turned = 0;     // at the last look; where it last turned round
+    int way = 0, turns = 0;       // an axis that nobody has connected goes up and down all the time
+    std::uint32_t turn_time = 0;
+    int first = 0;                // the first thing it ever said, when that was a jump away from the middle
+    bool silent = true;           // has said nothing yet
+    bool restless() const { return turns >= 8; }
+};
 struct Device {
     SDL_Joystick *handle;
     std::string id;
-    std::vector<int> rest, last;  // the axes: released, and at the last look
+    std::vector<Axis> axes;
+    bool looked = false;          // the released places are known
 };
 struct Binding {
     std::string id = "-";
@@ -199,15 +210,20 @@ inline bool save() {
 }
 
 // --- asking for a line ---
-enum class Stage { rest, move, release };  // hands off; do it; let go again
+// Nothing here waits for the devices to be as they should. Some buttons are down all the time (a gear lever, a rotary switch), a strong wheel without
+// forces stays where it is let go, a pedal that measures force is never still, others tell where they are only once they are touched. So what is down
+// already is left out, waiting for rest and for letting go has an end, and the furthest place counts, not a still one.
+enum class Stage { rest, move, release };  // hands off for a moment; do it; let go again
 struct Question {
     int line = -1;
     bool all = false;       // the next line follows by itself
     Stage stage = Stage::rest;
-    std::uint32_t since = 0;
-    Binding seen;           // the axis that is being moved
+    std::uint32_t since = 0, begun = 0;
+    Binding seen;           // the axis that is being moved, as far as it has been
     std::vector<Binding> held;  // buttons that were down already
+    int refused = 0;
 };
+constexpr std::uint32_t kQuiet = 1000, kQuietLimit = 2500, kLetGoLimit = 1500;  // milliseconds
 inline Question question;
 inline bool asking() { return question.line >= 0; }
 
@@ -217,7 +233,18 @@ inline void close() {
     question = {};
     armed = false;
 }
+// What is plugged in, for the page
+inline std::string names() {
+    std::string out;
+    for (auto &d : devices) {
+        const char *name = SDL_JoystickName(d.handle);
+        out += (out.empty() ? "Found: " : ", ") + std::string(name && *name ? name : "a device without a name");
+    }
+    return out.empty() ? "No wheel is plugged in" : out;
+}
+inline void ask(int line, bool all, std::uint32_t now);
 inline void scan() {
+    const Question before = question;
     close();
     for (int i = 0; i < SDL_NumJoysticks(); ++i) {
         auto *j = SDL_JoystickOpen(i);
@@ -226,9 +253,27 @@ inline void scan() {
         SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(j), guid, sizeof(guid));
         int ordinal = 0;
         for (auto &d : devices) if (d.id.compare(0, 32, guid) == 0) ++ordinal;
-        devices.push_back({j, std::string(guid) + "-" + std::to_string(ordinal), {}, {}});
+        devices.push_back({j, std::string(guid) + "-" + std::to_string(ordinal), {}, false});
     }
-    notice.clear();
+    static std::string logged;  // for a player's log: what is there, and what it says before anybody touches it
+    std::string found = devices.empty() ? "[wheel] nothing is plugged in\n" : "";
+    for (auto &d : devices) {
+        char text[96];
+        std::snprintf(text, sizeof text, " (%04x:%04x), %d axes at", SDL_JoystickGetVendor(d.handle), SDL_JoystickGetProduct(d.handle), SDL_JoystickNumAxes(d.handle));
+        const char *name = SDL_JoystickName(d.handle);
+        found += std::string("[wheel] found ") + (name ? name : "a device without a name") + text;
+        for (int i = 0; i < SDL_JoystickNumAxes(d.handle); ++i) found += " " + std::to_string(SDL_JoystickGetAxis(d.handle, i));
+        found += ", " + std::to_string(SDL_JoystickNumButtons(d.handle)) + " buttons, down:";
+        for (int i = 0; i < SDL_JoystickNumButtons(d.handle); ++i)
+            if (SDL_JoystickGetButton(d.handle, i)) found += " " + std::to_string(i + 1);
+        found += ", " + std::to_string(SDL_JoystickNumHats(d.handle)) + " hats\n";
+    }
+    notice = names();
+    if (found != logged) std::fputs(found.c_str(), stderr), logged = found;
+    if (before.line >= 0) {  // asked again by itself, whatever came or went
+        ask(before.line, before.all, SDL_GetTicks());
+        if (question.line >= 0) notice = "The devices have changed, once more please";
+    }
 }
 inline Device *find(const Binding &b) {
     for (auto &d : devices)
@@ -279,12 +324,12 @@ inline std::string text(int line) {
 inline std::string prompt() {
     const Action &a = actions()[question.line];
     if (question.stage == Stage::release) return "Good. Let go.";
-    if (question.stage == Stage::rest) return "Wheel straight, let go of pedals and buttons...";
+    if (question.stage == Stage::rest) return "One moment: hands and feet off, please";
     switch (question.line) {
     case kLeft: return "Turn the wheel fully left and hold it";
-    case kRight: return "Turn the wheel fully right and hold it";
-    case kGas: return "Press the accelerator to the floor and hold it";
-    case kBrake: return "Press the brake to the floor and hold it";
+    case kRight: return "Now turn the wheel fully right and hold it";
+    case kGas: return "Press the accelerator to the floor";
+    case kBrake: return "Press the brake to the floor";
     default: return a.label + ": press its button, paddle or pedal";
     }
 }
@@ -301,6 +346,46 @@ inline std::vector<Binding> down_now() {
     return list;
 }
 
+// Follows the axes of a device. A place counts as turned round when the axis comes back by more than a twelfth of its way.
+inline void look(Device &d, std::uint32_t now) {
+    const bool fresh = d.axes.empty();
+    d.axes.resize(static_cast<std::size_t>(std::max(0, SDL_JoystickNumAxes(d.handle))));
+    for (int i = 0; i < static_cast<int>(d.axes.size()); ++i) {
+        Axis &a = d.axes[i];
+        const int v = SDL_JoystickGetAxis(d.handle, i);
+        if (fresh) a.rest = a.from = a.last = a.turned = v, a.turn_time = now;
+        if (a.silent && std::abs(v) > 400) {
+            a.silent = false;
+            if (!fresh && std::abs(v - a.last) > 16000) a.first = v;
+        }
+        if (a.way * (v - a.turned) >= 0 && (a.way || std::abs(v - a.turned) > 2700)) {
+            if (!a.way) a.way = v > a.turned ? 1 : -1;
+            a.turned = v;
+        } else if (a.way && std::abs(v - a.turned) > 2700) a.way = -a.way, a.turned = v, ++a.turns, a.turn_time = now;
+        if (now - a.turn_time > 700) {
+            if (a.restless()) a.rest = a.from = v;  // it has come to rest after all
+            a.turns = 0;
+        }
+        a.last = v;
+    }
+}
+// From now on what moves counts for the line that is asked for
+inline void start_moving(std::uint32_t now) {
+    question.stage = Stage::move;
+    question.since = now;
+    question.seen = {};
+    question.held = down_now();
+    for (auto &d : devices) {
+        look(d, now);
+        for (auto &a : d.axes) a.from = std::abs(a.last - a.rest) < 4096 ? a.rest : a.last;
+    }
+}
+inline void take_rest() {
+    for (auto &d : devices) {
+        for (auto &a : d.axes) a.rest = a.last, a.first = 0;
+        d.looked = true;
+    }
+}
 inline void ask(int line, bool all, std::uint32_t now) {
     if (line < 0 || line >= static_cast<int>(actions().size())) return;
     notice.clear();
@@ -308,8 +393,12 @@ inline void ask(int line, bool all, std::uint32_t now) {
         notice = "No wheel is plugged in";
         return;
     }
-    question = {line, all, Stage::rest, now, {}, {}};
-    for (auto &d : devices) d.rest.clear(), d.last.clear();
+    question = {line, all, Stage::rest, now, now, {}, down_now(), 0};
+    for (auto &d : devices) {
+        d.looked = false;
+        look(d, now);
+        for (auto &a : d.axes) a.from = a.last;
+    }
     armed = false;
 }
 inline void stop() { question = {}; }
@@ -319,18 +408,13 @@ inline void go_on(std::uint32_t now) {
         stop();
         return;
     }
-    question = {question.line + 1, true, Stage::move, now, {}, down_now()};  // the rest is known
+    question = {question.line + 1, true, Stage::move, now, now, {}, {}, 0};  // the rest is known
+    start_moving(now);
 }
 inline void skip(std::uint32_t now) {
     if (!asking()) return;
-    if (question.stage == Stage::rest) question.stage = Stage::move;  // nothing can be told from an axis that nobody has looked at
-    bool looked = true;
-    for (auto &d : devices) looked = looked && static_cast<int>(d.rest.size()) == SDL_JoystickNumAxes(d.handle);
-    const bool all = question.all;
-    const int line = question.line;
-    if (looked || !all) go_on(now);
-    else if (line + 1 < static_cast<int>(actions().size())) ask(line + 1, true, now);
-    else stop();
+    if (question.stage == Stage::rest) take_rest();
+    go_on(now);
 }
 inline void clear(int line) {
     if (line < 0 || line >= static_cast<int>(active.map.size())) return;
@@ -347,9 +431,19 @@ inline void accept(const Binding &b, std::uint32_t now) {
     if (question.line == kLeft && active.map[kRight].set() && !active.problem(kRight).empty()) active.map[kRight] = {};  // another wheel, or turned round
     if (const std::string why = active.problem(question.line); !why.empty()) {
         active.map[question.line] = before;
+        const int refused = question.refused + (question.line == kRight && !b.same(active.map[kLeft]));
+        if (refused > 1) {  // twice the same other axis: the one before was not the wheel
+            active.map[kLeft] = {};
+            ready = false;
+            question.line = kLeft;
+            question.refused = 0;
+            start_moving(now);
+            notice = "Another axis than before. So once more:";
+            return;
+        }
+        start_moving(now);
+        question.refused = refused;
         notice = why;
-        question.seen = {};
-        question.held = down_now();
         return;
     }
     if (question.all)  // what comes later in the row is asked anyway
@@ -359,8 +453,28 @@ inline void accept(const Binding &b, std::uint32_t now) {
     armed = false;
     const int other = active.twin(question.line);
     notice = !save() ? "Could not be saved, it counts until you quit" : other >= 0 ? "This is used for " + actions()[other].label + " as well" : std::string();
+    std::fprintf(stderr, "[wheel] %s: %s %d, %d to %d\n", actions()[question.line].word.c_str(), b.kind == 'a' ? "axis" : b.kind == 'b' ? "button" : "hat", b.index + 1, b.idle, b.end);
+    if (Device *d = b.kind == 'a' ? find(b) : nullptr) d->axes[b.index].first = 0;
     question.stage = Stage::release;
     question.since = now;
+    question.seen = {};
+}
+
+// What the page receives while it asks, for the line that is asked for
+inline std::string received() {
+    std::string out;
+    int most = 1500;
+    for (auto &d : devices)
+        for (int i = 0; i < static_cast<int>(d.axes.size()); ++i)
+            if (const Axis &a = d.axes[i]; !a.restless() && std::abs(a.last - a.rest) > most) {
+                most = std::abs(a.last - a.rest);
+                out = "axis " + std::to_string(i + 1) + (a.last < a.rest ? " -" : " +") + std::to_string(most * 100 / (a.last < a.rest ? a.rest + 32769 : 32768 - a.rest)) + " %";
+            }
+    int more = 0;
+    for (const Binding &b : down_now())
+        if (std::none_of(question.held.begin(), question.held.end(), [&](const Binding &h) { return h.same(b); }) && ++more <= 2)
+            out += (out.empty() ? "" : ", ") + (b.kind == 'b' ? "button " + std::to_string(b.index + 1) : std::string("hat"));
+    return out.empty() ? "..." : out;
 }
 
 // Looks at the devices while the page is open. True when something changed that the page shows.
@@ -369,46 +483,65 @@ inline bool tick(std::uint32_t now) {
     if (asking()) {
         SDL_JoystickUpdate();
         const auto down = down_now();
-        if (question.stage == Stage::rest) {
-            bool quiet = down.empty();
-            for (auto &d : devices) {
-                d.last.resize(SDL_JoystickNumAxes(d.handle), 1 << 20);
-                for (int i = 0; i < static_cast<int>(d.last.size()); ++i) {
-                    const int v = SDL_JoystickGetAxis(d.handle, i);
-                    if (std::abs(v - d.last[i]) > 1200) quiet = false, d.last[i] = v;
-                }
+        for (auto &d : devices) look(d, now);
+        std::erase_if(question.held, [&](const Binding &h) { return std::none_of(down.begin(), down.end(), [&](const Binding &b) { return b.same(h); }); });
+        const auto pressed = std::find_if(down.begin(), down.end(), [&](const Binding &b) { return std::none_of(question.held.begin(), question.held.end(), [&](const Binding &h) { return h.same(b); }); });
+        const bool axis_only = question.line < kButtons;
+        if (question.stage != Stage::release && pressed != down.end()) {
+            if (axis_only) notice = question.line < kGas ? "That is a button. Please turn the wheel" : "That is a button. Please press the pedal";
+            else {
+                if (question.stage == Stage::rest) take_rest();
+                accept(*pressed, now);
             }
-            if (!quiet) question.since = now;
-            else if (now - question.since >= 1000) {
-                for (auto &d : devices) d.rest = d.last;
-                for (auto &d : devices)
-                    for (int i = 0; i < static_cast<int>(d.rest.size()); ++i) d.rest[i] = SDL_JoystickGetAxis(d.handle, i);
-                question.stage = Stage::move;
-                question.since = now;
-            }
-        } else if (question.stage == Stage::move) {
-            Binding best;
-            int distance = question.line < kButtons ? 8191 : 14000;
+        } else if (question.stage == Stage::rest) {
             for (auto &d : devices)
-                for (int i = 0; i < static_cast<int>(d.rest.size()) && i < SDL_JoystickNumAxes(d.handle); ++i) {
-                    const Binding b{d.id, i, d.rest[i], SDL_JoystickGetAxis(d.handle, i), 'a'};
-                    if (question.line >= kGas && b.same(active.map[kLeft])) continue;  // a wheel that is not quite straight
-                    if (const int delta = std::abs(b.end - b.idle); delta > distance) distance = delta, best = b;
+                for (auto &a : d.axes)
+                    if (std::abs(a.last - a.from) > 1200) {
+                        if (!a.restless()) question.since = now;
+                        a.from = a.last;
+                    }
+            if (now - question.since >= kQuiet || now - question.begun >= kQuietLimit) take_rest(), start_moving(now);
+        } else if (question.stage == Stage::move) {
+            const int distance = axis_only ? 8191 : 14000;
+            Binding best;
+            int most = distance;
+            for (auto &d : devices)
+                for (int i = 0; i < static_cast<int>(d.axes.size()); ++i) {
+                    Axis &a = d.axes[i];
+                    if (a.first && std::abs(a.last) > 4096 && (a.last < 0) != (a.first < 0)) a.rest = a.from = a.first, a.first = 0;  // it had been released there
+                    if (std::abs(a.last - a.rest) < 4096) a.from = a.rest;
+                    const Binding b{d.id, i, a.rest, a.last, 'a'};
+                    const int way = std::abs(a.last - a.rest);
+                    if (a.restless() || way <= most || std::abs(a.last - a.from) <= distance / 2) continue;
+                    if (question.line >= kGas && b.same(active.map[kLeft])) {  // a wheel that is not quite straight
+                        if (way > 20000) notice = "That is the axis of the steering";
+                        continue;
+                    }
+                    most = way, best = b;
                 }
-            std::erase_if(question.held, [&](const Binding &h) { return std::none_of(down.begin(), down.end(), [&](const Binding &b) { return b.same(h); }); });
-            const auto pressed = std::find_if(down.begin(), down.end(), [&](const Binding &b) { return std::none_of(question.held.begin(), question.held.end(), [&](const Binding &h) { return h.same(b); }); });
-            if (question.line >= kButtons && pressed != down.end()) accept(*pressed, now);
-            else if (!best.set()) question.seen = {};
-            else if (!best.same_way(question.seen) || std::abs(best.end - question.seen.end) > 700) {  // still on its way
-                question.seen = best;
-                question.since = now;
-            } else if (now - question.since >= (question.line < kButtons ? 900u : 250u)) {
-                if (question.line >= kButtons) best.end = best.end > best.idle ? std::max(best.end, 32767 * 3 / 4) : std::min(best.end, -32768 * 3 / 4);
-                accept(best, now);
+            Binding &seen = question.seen;
+            const auto reach = [](const Binding &b) { return std::abs(b.end - b.idle); };
+            bool gone = !best.set() && seen.set();  // let go again
+            if (const Device *d = gone ? find(seen) : nullptr; d && d->axes[seen.index].first) {  // a pedal on its way through the middle, or a switch that is back in it?
+                if (std::abs(d->axes[seen.index].last) > 400) question.since = now;
+                gone = now - question.since >= 150;
+                if (!gone) return false;
             }
-        } else if (travel(active.map[question.line]) < 0.1 && now - question.since >= 250) go_on(now);
+            if (best.set() && (!best.same_way(seen) || best.idle != seen.idle)) seen = best, question.since = now;
+            else if (best.set() && reach(best) > reach(seen)) {
+                if (reach(best) > reach(seen) + 700) question.since = now;
+                seen = best;
+            }
+            // held at its end, or a pedal that went to the floor and was let go
+            if ((best.set() && now - question.since >= (axis_only ? 900u : 250u)) ||
+                (gone && question.line >= kGas && reach(seen) > (axis_only ? (std::abs(seen.idle) > 16000 ? 39000 : 19000) : distance))) {
+                Binding b = seen;
+                if (!axis_only) b.end = b.end > b.idle ? std::max(b.end, 32767 * 3 / 4) : std::min(b.end, -32768 * 3 / 4);
+                accept(b, now);
+            } else if (gone) seen = {};
+        } else if (question.line < kGas || now - question.since >= kLetGoLimit || (travel(active.map[question.line]) < 0.1 && now - question.since >= 250)) go_on(now);
     }
-    std::string all = notice + (asking() ? prompt() : std::string()) + std::to_string(question.line);
+    std::string all = notice + (asking() ? prompt() + received() : std::string()) + std::to_string(question.line);
     for (int i = 0; i < static_cast<int>(actions().size()); ++i) all += '\n' + text(i);
     if (all == shown) return false;
     shown.swap(all);
@@ -419,9 +552,7 @@ inline bool tick(std::uint32_t now) {
 inline bool event(const SDL_Event &e) {
     if (!enabled()) return false;
     if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_JOYDEVICEREMOVED) {
-        const bool was = asking();
         scan();
-        if (was) notice = "The devices have changed: please start again";
         return true;
     }
     return e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED || e.type == SDL_CONTROLLERBUTTONDOWN ||
@@ -446,7 +577,7 @@ inline void read(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &brake, 
         return std::clamp((travel(active.map[i]) - low) / (high - low), 0.0, 1.0);
     };
     const int throttle = std::lround(255 * axis(kGas)), stop = std::lround(255 * axis(kBrake));
-    if (!armed && (throttle || stop)) return;
+    if (!armed && (throttle > 40 || stop > 40)) return;  // a pedal need not come back all the way
     armed = true;
     const bool driving = wheel::driving();
     const double steering = axis(kRight) - axis(kLeft);

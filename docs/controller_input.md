@@ -45,8 +45,10 @@ Confirming puts back the bindings the active mode uses (`Keyboard + Mouse`: the 
 
 A program started with `PS2_PAD_PROFILE=wheel` has the entry **Steering wheel** in the Quick Menu, also on **`F6`**. The page has a line for each action: steering left and right, accelerator, brake, then the buttons. It shows what each line uses now and how far it is pressed.
 
-- **Ask for all, one after the other** goes through the lines; `Enter` on a line asks for that one. The question stands in the picture. Steering and pedals are taken when they are held still for a moment, buttons when they are pressed. Buttons, the directions of a hat and further pedals (a clutch) count.
+- **Ask for all, one after the other** goes through the lines; `Enter` on a line asks for that one. The question stands in the picture. Steering is taken when it is held still for a moment, a pedal also when it went to the floor and came back, a button when it is pressed. Meanwhile the line shows what the game receives. Buttons, the directions of a hat and further pedals (a clutch) count.
 - `Space` leaves a line as it is, `Delete` empties it, `Esc` stops.
+- The page finds a way on, whatever the devices are like: what is down already (a gear lever, a rotary switch) is left out, every wait has an end, and the furthest place counts. So an axis that never rests, a wheel that does not turn back by itself or a pedal that does not come back all the way do not stop it. When something is plugged in or pulled out, the same line is asked for again.
+- The page names the devices it found, and the log lists them with their axes and buttons (`[wheel] found`).
 - The page says when something is used twice, refuses the steering as a pedal, and tells when the wheel is not plugged in.
 
 The choices are in `wheel.ini` beside `keys.ini`. A `wheel.ini` of the released versions is read. The file is written in two parts: first what a released version understands (steering, both pedals, L1, R1, Circle, Cross and Start), then everything. So the wheel also works after going back to a released version. If that version saves its own setup, only those nine lines are left.
@@ -138,4 +140,5 @@ Test targets in `CMakeLists.txt`:
 - `ps2keymaptest` (`tests/keymap_input_mode.cpp`) — `keys.ini` `input_mode`, `controller_port1_*`, and `pad_*` binding tests (requires `PS2_GENERATED` and SDL2).
 - `ps2quickmenuinputtest` (`tests/quickmenu_input_test.cpp`) — Quick Menu controls page, 3-second countdown capture, Restore Defaults popup, and K+M vs controller isolation tests (requires `PS2_GENERATED` and SDL2).
 - `PS2_PAD_PROFILE=wheel ps2padtest` — the steering wheel page with a virtual wheel and pedals: every line asked for, refusals, a new start, driving and menus, a `wheel.ini` of the released versions, the new file read by the released reader (`tests/released_wheel.hpp`), unplugging.
+- `ps2wheelpagetest` (`tests/wheel_page.cpp`) — the steering wheel page with 16 made-up wheels and pedals that do not behave as in a textbook, and which devices count as a wheel. No window and no game.
 - `ps2padtest` (`host/pad_test.cpp`) — virtual controllers through the window's code: remapping, both modes, two controllers of the same model unplugged and plugged in again.

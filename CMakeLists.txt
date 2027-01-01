@@ -1355,6 +1355,10 @@ if(PS2_GENERATED)
         target_compile_definitions(ps2padtest PRIVATE TT_PAD_TEST)
         target_include_directories(ps2padtest PRIVATE runtime/src)
         target_link_libraries(ps2padtest PRIVATE ps2runtime SDL2::SDL2)
+        # the page "Steering wheel" with wheels and pedals that do not behave as in a textbook: ninja ps2wheelpagetest
+        add_executable(ps2wheelpagetest EXCLUDE_FROM_ALL tests/wheel_page.cpp)
+        target_include_directories(ps2wheelpagetest PRIVATE host)
+        target_link_libraries(ps2wheelpagetest PRIVATE ps2runtime SDL2::SDL2)
         # the keys.ini widescreen line, no game and no window needed: ninja -C build/native-<game> ps2keymapwidescreentest
         add_executable(ps2keymapwidescreentest EXCLUDE_FROM_ALL tests/keymap_widescreen.cpp host/keymap.cpp)
         target_include_directories(ps2keymapwidescreentest PRIVATE runtime/src host)

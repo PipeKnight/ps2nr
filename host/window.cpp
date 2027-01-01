@@ -609,6 +609,13 @@ void offer_pad(int device) {
         g_pad_note = pad_guess::label(SDL_JoystickGetDeviceVendor(device), SDL_JoystickNameForIndex(device)) + " cannot be used here: no known button layout";
 }
 
+// A wheel is plugged in, but the game was started with a layout for controllers. Only whoever starts the game can change that (PS2_PAD_PROFILE), so it is
+// said in the log and not in the picture.
+void tell_about_wheel(int device) {
+    if (wheel::enabled() || !pad_guess::is_wheel(device)) return;
+    std::fprintf(stderr, "[wheel] %s is plugged in, but the game was not started with the wheel's layout\n", or_unknown(SDL_JoystickNameForIndex(device)));
+}
+
 void join_pad(SDL_JoystickID id) {
     if (pad_guess::waiting.empty()) return;
     std::string name, map;
@@ -633,6 +640,7 @@ void join_pad(SDL_JoystickID id) {
 //   <frame> plug <n>                          plugs in virtual controller n (0 to 3)
 //   <frame> unknown <n>                       plugs in one that SDL knows no layout for: 6 axes, 24 buttons and a hat. The names of the
 //                                             buttons below then stand for its buttons 0 to 14 (a 0, b 1, dpup 11, which is Start)
+//   <frame> wheel <n>                         plugs in one that calls itself a steering wheel
 //   <frame> unplug <n>                        pulls it out again
 //   <frame> button <n> <name> <frames>        holds a button: a b x y back guide start leftstick rightstick leftshoulder
 //                                             rightshoulder dpup dpdown dpleft dpright
@@ -701,9 +709,9 @@ void load_pad_script(const std::string &path) {
         step.pad = pad;
         const std::string w = what;
         bool ok = fields >= 3 && pad >= 0 && pad < 4;
-        if (ok && (w == "plug" || w == "unknown" || w == "unplug")) {
+        if (ok && (w == "plug" || w == "unknown" || w == "wheel" || w == "unplug")) {
             step.kind = w == "unplug" ? Step::kUnplug : Step::kPlug;
-            step.control = w == "unknown";
+            step.control = w == "unknown" ? 1 : w == "wheel" ? 2 : 0;
         }
         else if (ok && w == "button" && std::sscanf(line, "%*u %*s %*d %*s %llu", &frames) == 1) {
             step.kind = Step::kButton;
@@ -727,7 +735,7 @@ void load_pad_script(const std::string &path) {
     std::fprintf(stderr, "[pad] playing %zu steps from %s on virtual controllers\n", g_script.size(), path.c_str());
 }
 
-void plug_virtual(int n, bool on, bool unknown = false) {
+void plug_virtual(int n, bool on, int kind = 0) {
     VirtualPad &v = g_virtual[n];
     if (on == (v.joystick != nullptr)) return;
     if (!on) {
@@ -753,7 +761,8 @@ void plug_virtual(int n, bool on, bool unknown = false) {
     desc.name = kNames[n];
     desc.userdata = reinterpret_cast<void *>(static_cast<std::intptr_t>(n));
     desc.Rumble = virtual_rumble;
-    if (unknown) {  // as Windows shows an 8BitDo pad in its D-input mode
+    if (kind == 2) desc.type = SDL_JOYSTICK_TYPE_WHEEL, desc.name = "Virtual steering wheel";
+    if (kind == 1) {  // as Windows shows an 8BitDo pad in its D-input mode
         desc.type = SDL_JOYSTICK_TYPE_UNKNOWN;
         desc.naxes = 6;
         desc.nbuttons = 24;
@@ -796,7 +805,7 @@ void play_pad_script() {
     for (; g_next_step < g_script.size() && g_script[g_next_step].frame <= now; ++g_next_step) {
         const Step &s = g_script[g_next_step];
         if (s.kind == Step::kPlug || s.kind == Step::kUnplug) {
-            plug_virtual(s.pad, s.kind == Step::kPlug, s.control == 1);
+            plug_virtual(s.pad, s.kind == Step::kPlug, s.control);
             continue;
         }
         SDL_Joystick *j = g_virtual[s.pad].joystick;
@@ -1475,7 +1484,10 @@ void menu_paint(bool show_again = true) {
         if (g_menu.on_wheel_page()) {
             for (int i = 0; i < static_cast<int>(wheel::actions().size()); ++i) v.wheel_rows.push_back({wheel::actions()[static_cast<std::size_t>(i)].label, wheel::text(i)});
             v.wheel_note = wheel::notice;
-            if (wheel::asking()) v.wheel_prompt = wheel::prompt();
+            if (wheel::asking()) {
+                v.wheel_prompt = wheel::prompt();
+                v.wheel_rows[static_cast<std::size_t>(wheel::question.line)].text = wheel::received();
+            }
         }
         v.volume = g_keys.volume;
         v.headroom_db = g_keys.headroom_db;
@@ -1836,7 +1848,7 @@ void set_volume(int percent) {
 // "Steering wheel" of F1, also on F6: what wheel, pedals and buttons do in this game (wheel.hpp)
 void show_wheel_page() {
     const int rows = static_cast<int>(wheel::actions().size());
-    wheel::notice = wheel::devices.empty() ? "No wheel is plugged in" : wheel::ready ? "" : "Start with \"Ask for all\"";
+    wheel::notice = wheel::names();
     g_menu.show_wheel(rows, wheel::ready ? 0 : rows);
 }
 
@@ -2462,6 +2474,7 @@ void poll() {
             if (g_menu.is_open() && g_menu.on_keys_page()) menu_paint();
         }
         if (e.type == SDL_JOYDEVICEADDED && !SDL_IsGameController(e.jdevice.which)) offer_pad(e.jdevice.which);
+        if (e.type == SDL_JOYDEVICEADDED) tell_about_wheel(e.jdevice.which);
     }
     if (g_menu.is_open() && g_menu.capturing()) {
         bool timed_out = false;
@@ -2479,14 +2492,17 @@ void poll() {
             menu_paint();
         }
         static std::string told;
-        if (const std::string text = wheel::title(); text != told) {  // the title says it; full screen has none, so what has to be done also stands over the picture
-            told = text;
-            refresh_title();
-            if (!g_menu.is_open() && text.find("F6") != std::string::npos) {
-                g_note_text = "Wheel: " + text.substr(text.find("| ") + 2);
-                g_note_until = SDL_GetTicks() + 8000;
-                menu_paint(false);
-            }
+        static Uint32 since = 0;
+        static bool said = true;
+        const std::string text = wheel::title();
+        if (text != told) told = text, since = SDL_GetTicks(), said = text.empty(), refresh_title();
+        // The title says it; full screen has none, so what has to be done also stands over the picture. That the pedals are down is said after two seconds
+        // only: they are for a moment after every visit to the menu.
+        if (!said && !g_menu.is_open() && (text.find("F6") != std::string::npos || SDL_GetTicks() - since >= 2000)) {
+            said = true;
+            g_note_text = "Wheel: " + text.substr(text.find("| ") + 2);
+            g_note_until = SDL_GetTicks() + 8000;
+            menu_paint(false);
         }
     }
     show_notice();
@@ -3393,6 +3409,7 @@ bool open_window(bool fullscreen) {
     match_port1_controller();
     for (int i = 0; i < SDL_NumJoysticks(); ++i)
         if (!SDL_IsGameController(i)) offer_pad(i);
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) tell_about_wheel(i);
     SDL_ShowCursor(SDL_DISABLE);  // no pointer over the game (the title bar and the window's edge still show it)
     g_notice_text = kStartNotice;
     std::fprintf(stderr, "[menu] the quick menu: F1%s on the keyboard, hold Select then press Start (or Guide) on a controller\n",

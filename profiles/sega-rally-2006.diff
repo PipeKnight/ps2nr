@@ -54,7 +54,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -848,6 +850,13 @@
+@@ -857,6 +859,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -68,7 +68,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1315,8 +1324,7 @@
+@@ -1324,8 +1333,7 @@
  // --- the quick menu ---
  
  void toggle_fullscreen() {
@@ -78,7 +78,7 @@
  }
  
  void window_pixels(int &w, int &h) {
-@@ -1462,7 +1470,7 @@
+@@ -1471,7 +1479,7 @@
          v.bilinear = g_keys.bilinear;
          v.widescreen = ps2::widescreen_wanted();
          v.widescreen_built = ps2::g_options.widescreen_built;
@@ -87,7 +87,7 @@
          if (g_menu.on_keys_page()) {
              v.input_mode = static_cast<int>(g_keys.input_mode);
              v.input_mode_name = keymap::input_mode_name(g_keys.input_mode);
-@@ -2429,6 +2437,8 @@
+@@ -2441,6 +2449,8 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
@@ -96,7 +96,7 @@
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2504,7 +2514,18 @@
+@@ -2520,7 +2530,18 @@
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
  }
  
@@ -115,7 +115,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -2516,11 +2537,28 @@
+@@ -2532,11 +2553,28 @@
          g_tex_w = w;
          g_tex_h = h;
      }
@@ -144,7 +144,7 @@
  }
  
  void present() {
-@@ -2529,7 +2567,14 @@
+@@ -2545,7 +2583,14 @@
          return;
      }
      std::uint32_t w = 0, h = 0;
@@ -160,7 +160,7 @@
  }
  
  double audio_seconds() { return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency()); }
-@@ -3281,7 +3326,8 @@
+@@ -3297,7 +3342,8 @@
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
@@ -170,7 +170,7 @@
  #ifdef __APPLE__
      if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
  #endif
-@@ -3304,9 +3350,11 @@
+@@ -3320,9 +3366,11 @@
          }
      }
      g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
@@ -878,7 +878,7 @@
  
  #include <algorithm>
  #include <cmath>
-@@ -535,12 +536,12 @@
+@@ -534,12 +535,12 @@
      unplug(0), plug(0), pump();
      check(on(0), "a break shorter than one picture is not shown to the game");
      drives(0, 0), out(0), later();
@@ -896,7 +896,7 @@
      out(0);
      check(on(0), "player 1 used the keyboard last: a controller that goes to sleep does not empty the port");
      in(0), drives(0, 0);
-@@ -768,6 +769,68 @@
+@@ -767,6 +768,68 @@
      return g_failed ? 1 : 0;
  }
  
@@ -965,7 +965,7 @@
  void test_start_hint() {
      const auto shown = [](int pictures, bool wanted, int menu_at, int other_until) {
          start_hint::Hint hint;
-@@ -1031,11 +1094,11 @@
+@@ -1030,11 +1093,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
  
@@ -980,7 +980,7 @@
  
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -1052,15 +1115,15 @@
+@@ -1051,15 +1114,15 @@
  
          keys_page(0);
          press({kRight, kGuide});
@@ -1000,7 +1000,7 @@
  
          // two controllers of the same model
          unplug(0);
-@@ -1222,6 +1285,7 @@
+@@ -1221,6 +1284,7 @@
          test_unknown_pads(profile.empty() || profile == "classic");
      }
      test_ports();
