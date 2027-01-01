@@ -499,6 +499,7 @@ struct Shared {
     std::thread *thread = nullptr;  // never joined or destroyed: a running thread's destructor at exit would end the program
     std::thread::id owner;          // the thread that starts and places the jobs (the window thread)
     int stream_spin_us = 0;  // PS2_TILE_STREAM_SPIN: microseconds the helper looks for an open batch's next shapes before it sleeps (wait_for_shapes). On the God of War ship 0 drew as fast as 50 or 200 (6.05 against 6.0 ms) and spent 2.6 instead of 4.5 ms of the helper's processor a frame
+    std::atomic<std::uint32_t> waiting{0};  // the window thread sleeps until its job is done (next_finished)
     int spin_us = 0;  // PS2_TILE_SPIN: microseconds the idle helper spins before it sleeps. 0, 50 and 300 drew at the same speed on the Ryzen PC (2026-11-11); 300 cost 1.3 ms of processor a frame
     bool cores = false;
 };
@@ -640,7 +641,8 @@ void helper_main(Shared *s) {
         if (job->claim.compare_exchange_strong(expect, kTaken, std::memory_order_acq_rel)) {
             run_job(s, job);
             s->tail.store(at + 1, std::memory_order_release);
-            job->done.store(1, std::memory_order_release);
+            job->done.store(1);  // sequentially consistent, like next_finished's store and check: one of the two sees the other
+            if (s->waiting.load()) futex_wake(job->done);
         } else {
             s->tail.store(at + 1, std::memory_order_release);
         }
@@ -869,7 +871,10 @@ Job *next_finished(bool wait) {
                     s.bell.fetch_add(1);
                     futex_wake(s.bell);
                 }
-                std::this_thread::yield();
+                // Asleep the core is free for the helper. Giving way in a loop kept it busy, and Windows gives way only to threads of the same core.
+                s.waiting.store(1);
+                if (!job->done.load()) futex_wait(job->done, 0);
+                s.waiting.store(0);
             }
         }
         if (log_on()) {

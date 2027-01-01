@@ -10,7 +10,7 @@
 namespace ps2::crash {
 
 // The threads of the program, named where each one starts. The names are what the crash lines and a debugger show.
-enum class Thread : std::uint8_t { Main, Game, VectorUnit, Gpu, Sound, LiveEe, LiveVu, Log, Watchdog, Tiles, Count };
+enum class Thread : std::uint8_t { Main, Game, VectorUnit, Gpu, Sound, LiveEe, LiveVu, Log, Watchdog, Tiles, Submit, Count };
 
 // Names the calling thread (kept for the crash report, and given to the system for debuggers and profilers) and, when the crash report
 // is installed, gives it what a crash needs on its own thread (a second stack for a stack overflow).

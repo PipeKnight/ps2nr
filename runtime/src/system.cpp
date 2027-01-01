@@ -1859,6 +1859,7 @@ constexpr ThreadInfo kThreads[] = {
     {"log copy", "ps2 log", "tee"},
     {"watchdog", "ps2 watchdog", "watchdog"},
     {"drawing helper (tiles)", "ps2 tiles", "tiles"},
+    {"drawing helper (submit)", "ps2 submit", "submit"},
 };
 static_assert(sizeof kThreads / sizeof kThreads[0] == static_cast<std::size_t>(Thread::Count));
 
