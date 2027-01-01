@@ -290,7 +290,7 @@ test = "tests/game_folder.ps1"
 with = "a package that builds `scripts/GameFolder.cs` into its start program"
 
 [[feature]]
-id = "setup.disc"
+id = "setup.image"
 name = "A wrong disc image is named before the setup begins, on Windows"
 found = ["scripts/DiscImage.cs", "class DiscImage"]
 test = "tests/disc_image.ps1"
