@@ -504,12 +504,13 @@
      SDL_Quit();
 --- a/host/window.cpp
 +++ b/host/window.cpp
-@@ -84,13 +84,14 @@
+@@ -84,14 +84,15 @@
  #include <thread>
  #include <vector>
  
 +#include "ps2/driving.hpp"
  #include "keymap.hpp"
+ #include "full_screen.hpp"
 +#include "pad_guess.hpp"
 +#include "pad_ports.hpp"
  #include "auto_scale.hpp"
@@ -521,7 +522,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -224,6 +225,7 @@
+@@ -225,6 +226,7 @@
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
  bool g_block_input[4] = {};
@@ -529,7 +530,7 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
-@@ -279,6 +281,8 @@
+@@ -280,6 +282,8 @@
  #endif
  
  bool attach_gpu() {
@@ -538,7 +539,7 @@
      if (std::getenv("PS2_SDL_RENDERER")) return false;
      SDL_SysWMinfo info;
      SDL_VERSION(&info.version);
-@@ -857,6 +861,13 @@
+@@ -858,6 +862,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -552,7 +553,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1096,6 +1107,12 @@
+@@ -1097,6 +1108,12 @@
      for (const auto &b : kButtons)
          if (any(b.action)) pressed |= b.mask;
      if (any(keymap::Rage)) pressed |= kL3 | kR3;
@@ -565,7 +566,7 @@
      // two opposite keys together cancel each other
      const int ldx = (any(keymap::LeftRight) ? 1 : 0) - (any(keymap::LeftLeft) ? 1 : 0);
      const int ldy = (any(keymap::LeftDown) ? 1 : 0) - (any(keymap::LeftUp) ? 1 : 0);
-@@ -1148,6 +1165,54 @@
+@@ -1149,6 +1166,54 @@
      }
  }
  
@@ -620,7 +621,7 @@
  void poll_port(int port) {
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
-@@ -1172,6 +1237,7 @@
+@@ -1173,6 +1238,7 @@
      const auto pushed = [](std::uint8_t v) { return v < 0x50 || v > 0xB0; };
      const auto active = [&] { return pressed || pushed(lx) || pushed(ly) || pushed(rx) || pushed(ry); };
      const bool keyboard_active = active();
@@ -628,7 +629,7 @@
      if (!use_pad) {
          shifted[port] = 0;
          select_since[port] = select_tap_until[port] = 0;
-@@ -1227,22 +1293,28 @@
+@@ -1228,22 +1294,28 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -664,7 +665,7 @@
          pressed = 0;
          lx = ly = rx = ry = 0x80;
          l2 = r2 = 0xFF;
-@@ -1250,6 +1322,8 @@
+@@ -1251,6 +1323,8 @@
          rumble(port);  // while the game waits its rumble is not sent again, so it stops after 200 ms
      }
      if (port == 0) wheel_force::poll(g_window, g_menu.is_open() || g_block_input[port], pressed, lx, r2, l2);

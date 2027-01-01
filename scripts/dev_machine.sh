@@ -23,7 +23,7 @@ packages=(
   clang lld libc++-dev libc++abi-dev cmake ninja-build pkg-config ccache
   libsdl2-dev libx11-dev
   python3 python3-numpy nodejs                         # the tests; nodejs runs the browser half of test_vu_codegen.py
-  mesa-vulkan-drivers vulkan-tools xvfb libshaderc1    # pictures and windows without a card or a screen
+  mesa-vulkan-drivers vulkan-tools xvfb openbox libshaderc1    # pictures and windows without a card or a screen
 )
 [ "$windows" = 0 ] || packages+=(wine wine64)
 [ "$measure" = 0 ] || packages+=(linux-tools-generic hyperfine)

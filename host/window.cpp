@@ -85,6 +85,7 @@
 #include <vector>
 
 #include "keymap.hpp"
+#include "full_screen.hpp"
 #include "auto_scale.hpp"
 #include "mic.hpp"
 #include "quickmenu.hpp"
@@ -1324,8 +1325,7 @@ void cycle_look(int step = 1) {
 // --- the quick menu ---
 
 void toggle_fullscreen() {
-    const bool full = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
-    SDL_SetWindowFullscreen(g_window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+    fullscreen::set(g_window, !fullscreen::is_on(g_window));
 }
 
 void window_pixels(int &w, int &h) {
@@ -1415,7 +1415,7 @@ display_settings::Shown display_shown() {
     s.rate_state = g_sixty_locked ? display_settings::State::locked : display_settings::State::live;
     s.lag_state = g_lag_locked ? display_settings::State::locked : display_settings::State::live;
     SDL_GetWindowSize(g_window, &s.window.w, &s.window.h);
-    s.window_state = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) ? display_settings::State::unavailable : g_size_locked ? display_settings::State::locked : display_settings::State::live;
+    s.window_state = fullscreen::is_on(g_window) ? display_settings::State::unavailable : g_size_locked ? display_settings::State::locked : display_settings::State::live;
     return s;
 }
 
@@ -1471,7 +1471,7 @@ void menu_paint(bool show_again = true) {
         v.bilinear = g_keys.bilinear;
         v.widescreen = ps2::widescreen_wanted();
         v.widescreen_built = ps2::g_options.widescreen_built;
-        v.fullscreen = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
+        v.fullscreen = fullscreen::is_on(g_window);
         if (g_menu.on_keys_page()) {
             v.input_mode = static_cast<int>(g_keys.input_mode);
             v.input_mode_name = keymap::input_mode_name(g_keys.input_mode);
@@ -3297,7 +3297,8 @@ bool open_window(bool fullscreen) {
     if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
     g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
     g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
-    Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0u);
+    const bool guard = fullscreen && ::fullscreen::needs_guard();  // X11 without a window manager: see full_screen.hpp
+    Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (fullscreen && !guard ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0u);
 #ifdef __APPLE__
     if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
 #endif
@@ -3321,6 +3322,7 @@ bool open_window(bool fullscreen) {
     }
     g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
     if (g_window) {
+        if (guard) ::fullscreen::set(g_window, true);
         int actual_w = 0, actual_h = 0;
         SDL_GetWindowSize(g_window, &actual_w, &actual_h);
         std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,

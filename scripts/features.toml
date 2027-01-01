@@ -78,7 +78,7 @@ genre = "racing"
 id = "display.fullscreen"
 name = "Window and full screen"
 found = ["host/quickmenu.cpp", "Command::fullscreen"]
-untested = "needs a screen"
+test = "tests/full_screen.py"
 
 [[feature]]
 id = "display.resolution"

@@ -101,7 +101,7 @@ jobs:
           - { name: linux-pictures, os: ubuntu-24.04, groups: --group card, lavapipe: '1' }   # Vulkan drawn by the processor
           - { name: windows-tests, os: windows-2022, groups: --group push, simd: sse4.1 }   # processors before AVX2; the sanitizers take SSE2
           - { name: windows-made-up-game, os: windows-2022, groups: --group port }
-          - { name: linux-window, os: ubuntu-24.04, groups: --group host }   # menus, keys, virtual controllers, a stand-in for the sound device
+          - { name: linux-window, os: ubuntu-24.04, groups: --group host, xserver: '1' }   # menus, keys, virtual controllers, a stand-in for the sound device
           - { name: windows-window, os: windows-2022, groups: --group host }
           - { name: macos-arm64, os: macos-15, groups: --group push --group port }   # Macs are scarce: one job
     runs-on: ${{ matrix.os }}
@@ -122,7 +122,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libsdl2-dev ccache ${{ matrix.lavapipe && 'mesa-vulkan-drivers' || '' }}
+          sudo apt-get install -y ninja-build libsdl2-dev ccache ${{ matrix.lavapipe && 'mesa-vulkan-drivers' || '' }} ${{ matrix.xserver && 'xvfb openbox' || '' }}
           clang++ --version | head -n 1
 
       - name: Install tools (macOS)

@@ -359,10 +359,10 @@
      SDL_Quit();
 --- a/host/window.cpp
 +++ b/host/window.cpp
-@@ -85,12 +85,12 @@
- #include <vector>
+@@ -86,12 +86,12 @@
  
  #include "keymap.hpp"
+ #include "full_screen.hpp"
 +#include "pad_guess.hpp"
 +#include "pad_ports.hpp"
  #include "auto_scale.hpp"
@@ -374,7 +374,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -224,6 +224,7 @@
+@@ -225,6 +225,7 @@
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
  bool g_block_input[4] = {};
@@ -382,7 +382,7 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
-@@ -857,6 +858,13 @@
+@@ -858,6 +859,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -396,7 +396,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1148,6 +1156,30 @@
+@@ -1149,6 +1157,30 @@
      }
  }
  
@@ -427,7 +427,7 @@
  void poll_port(int port) {
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
-@@ -1227,11 +1259,11 @@
+@@ -1228,11 +1260,11 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -441,7 +441,7 @@
          }
          const bool pad_steers = lx == 0x80;  // no key steers
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
-@@ -1239,10 +1271,17 @@
+@@ -1240,10 +1272,17 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;

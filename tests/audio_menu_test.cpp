@@ -414,8 +414,8 @@ void mouse(const std::string &where, bool press) {
     push(e);
 }
 
-int window(int count, char **commands) {
-    if (!open_window(false)) return 1;
+int window(int count, char **commands, bool full) {
+    if (!open_window(full)) return 1;
     poll_input();
     for (int i = 0; i < count; ++i) {
         const std::string c = commands[i], what = c.substr(c.find(':') + 1);
@@ -439,6 +439,10 @@ int window(int count, char **commands) {
             mouse(c, true);
         } else if (c.starts_with("drag:")) {
             mouse(c, false);
+        } else if (c == "size") {
+            int w = 0, h = 0;
+            SDL_GetWindowSize(SDL_GetWindowFromID(1), &w, &h);
+            std::fprintf(stderr, "size %dx%d\n", w, h);
         } else if (c == "up") {
             e.type = SDL_MOUSEBUTTONUP;
             push(e);
@@ -483,7 +487,7 @@ int window(int count, char **commands) {
 
 int main(int argc, char **argv) {
     const std::string mode = argc > 1 ? argv[1] : "";
-    if (mode == "window") return window(argc - 2, argv + 2);
+    if (mode == "window" || mode == "fullscreen") return window(argc - 2, argv + 2, mode == "fullscreen");
     if (mode == "pictures" && argc > 2) {
         pictures(argv[2]);
         return 0;

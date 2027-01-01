@@ -535,10 +535,10 @@
  #include "ps2/system.hpp"
  #include "ps2/vu_live.hpp"
  
-@@ -85,12 +86,12 @@
- #include <vector>
+@@ -86,12 +87,12 @@
  
  #include "keymap.hpp"
+ #include "full_screen.hpp"
 +#include "pad_guess.hpp"
 +#include "pad_ports.hpp"
  #include "auto_scale.hpp"
@@ -550,7 +550,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -224,6 +225,7 @@
+@@ -225,6 +226,7 @@
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
  bool g_block_input[4] = {};
@@ -558,7 +558,7 @@
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
  int g_scale_now = 1, g_scale_next = 1;
-@@ -857,6 +859,13 @@
+@@ -858,6 +860,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -572,7 +572,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1240,9 +1249,10 @@
+@@ -1241,9 +1250,10 @@
      }
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
      if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
@@ -597,7 +597,7 @@
 +    static bool was = false;
 +    const bool wide = !ps2::wide::enabled() && ps2::wide::game_wide.load(std::memory_order_relaxed);
 +    if (wide == was || !g_window || !g_own_width) return;
-+    if ((SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))) return;  // look again afterwards
++    if (fullscreen::is_on(g_window) || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))) return;  // look again afterwards
 +    was = wide;
 +    int w = 0, h = 0, x = 0, y = 0;
 +    SDL_GetWindowSize(g_window, &w, &h);
@@ -714,7 +714,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3308,6 +3369,10 @@
+@@ -3309,6 +3370,10 @@
      // Window dimensions and the guest's aspect ratio are independent.
      int width = ps2::g_options.widescreen ? 1280 : 960, height = 720;
      const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
@@ -725,15 +725,15 @@
      if (!requested.empty()) {
          int w = 0, h = 0;
          char tail = 0;
-@@ -3323,6 +3388,7 @@
-     if (g_window) {
+@@ -3325,6 +3390,7 @@
+         if (guard) ::fullscreen::set(g_window, true);
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
 +        ps2::wide::resize(actual_w, actual_h);
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
                       fullscreen ? "desktop fullscreen" : "windowed");
      }
-@@ -3538,8 +3604,8 @@
+@@ -3540,8 +3606,8 @@
      // (while_window_answers). The live resolution switch, the same kind of work, gets the same through while_busy (system.hpp). wgpu's
      // device, queue and pipelines may be made on any thread; the surface is made and set up below (attach_gpu), on this thread as before.
      // Only on Windows: the other systems keep their path as it was.
@@ -744,7 +744,7 @@
  #else
      ps2::init_graphics();
  #endif
-@@ -3572,6 +3638,9 @@
+@@ -3574,6 +3640,9 @@
          // Windows marks the window "not responding" and ends the program when it is clicked (ee_live.cpp, while_pumping).
          ps2::g_options.keep_alive = [] { poll(); };
          const int result = emulate();
@@ -754,7 +754,7 @@
          ps2::gs::close_backend();  // before its window and the libraries under it go, as in the branch with threads below
          finish_audio();
  #ifdef __APPLE__
-@@ -3649,6 +3718,9 @@
+@@ -3651,6 +3720,9 @@
          if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
      }
      emulation.join();

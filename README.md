@@ -176,6 +176,7 @@ also logs these waits and adapts its driving keys and startup hint to
 ps2nr's controller mappings and notifications. Wangan Midnight uses the same borderless X11 fallback and window geometry
 test as WRC Rally Evolved, matching PipeKnight's MIT
 [fullscreen patch](https://github.com/PipeKnight/wangan-midnight/blob/60b8bfeabba92331b7d6ba0f4b6f3e523c9ee713/patches/fullscreen-guard.patch).
+The fallback and its test are part of the engine now, so every game has them.
 [Initial D's launcher](https://github.com/PipeKnight/initial-d-special-stage/blob/5f1fe0ee00640c57deba2ae617a0f25c9f2bf42e/tools/desktop.py)
 uses the WRC dispatch fallback for programs with incomplete entry lists.
 On hosts using synchronous EE compilation, a repeated miss can switch that

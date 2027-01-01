@@ -76,7 +76,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | Steering wheel page in F1 and on F6: every wheel, pedal and button is asked for in the picture (racing games) | Working | `ps2wheelpagetest` |
 | Accelerator and brake on the triggers, face buttons stay free (racing games) | Working | `ps2padtest` |
 | Trigger travel matched to the game (racing games) | Needs a game adapter: the pressure at which its pedals begin and end |  |
-| Window and full screen | Working | no test: needs a screen |
+| Window and full screen | Working | `tests/full_screen.py` |
 | Higher internal resolution | Working: with a graphics card | `tests/scale_cover.py` |
 | Picture look: crisp, soft or sharp | Working: with a graphics card | `ps2blitlookstest` |
 | Deinterlacing and texture filter | Working | `ps2videofiltertest` |
