@@ -51,7 +51,7 @@ def one(crash, thread, words=""):
         code, said, logs = start(home, crash)
         text = logs[0].read_text(encoding="utf-8", errors="replace") if logs else ""
         lines = [line for line in text.splitlines() if line.startswith("[crash]")]
-        check(code != NORMAL and len(logs) == 1, f"{crash}: the program ends with an error and leaves one log", f"exit code {code}, {len(logs)} logs\n{said[-800:]}")
+        check(code not in (NORMAL, 3) and len(logs) == 1, f"{crash}: the program ends with an error and leaves one log", f"(3 says that the game is already running) exit code {code}, {len(logs)} logs\n{said[-800:]}")
         check(any(line.startswith("[crash] the program ") for line in lines), "  it says that the program crashed", text[-1500:])
         check(any(line.startswith("[crash] thread: " + thread) for line in lines), "  and in which thread", "\n".join(lines) or text[-800:])
         check(any(line.startswith("[crash] game: ") for line in lines), "  and how far the game was", "\n".join(lines))

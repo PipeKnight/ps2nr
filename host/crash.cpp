@@ -853,6 +853,8 @@ bool enter() {
 }
 
 LONG WINAPI on_exception(EXCEPTION_POINTERS *info) {
+    // Thrown by libc++ and caught nowhere: the throw goes on and ends in std::terminate, and on_terminate can say what the exception was.
+    if (info->ExceptionRecord->ExceptionCode == 0x20474343 && !(info->ExceptionRecord->ExceptionFlags & EXCEPTION_NONCONTINUABLE)) return EXCEPTION_CONTINUE_EXECUTION;
     if (!enter()) return EXCEPTION_CONTINUE_SEARCH;
     begin(nullptr);
     describe(info->ExceptionRecord);
@@ -871,7 +873,7 @@ LONG WINAPI on_exception(EXCEPTION_POINTERS *info) {
         s.skip = 2;  // RtlCaptureContext's caller (this function) and the handler that called it
         run("the program stopped: ");
     }
-    std::_Exit(3);
+    std::_Exit(134);  // as after abort() on Linux. The C library's own 3 means that the game is already running (host/main.cpp).
 }
 
 void on_abort(int) { report_text("abort() was called (a failed check, an exception nobody caught, or an allocation that failed)"); }
