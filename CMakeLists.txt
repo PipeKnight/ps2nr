@@ -853,6 +853,10 @@ if(NOT EMSCRIPTEN)
     if(WIN32)
         target_link_libraries(ps2vulivetest PRIVATE synchronization)
     endif()
+    # the vector programs of two made-up editions, prepared before they start, no game needed: ninja ps2vupreparetest, run it with an empty folder
+    add_executable(ps2vupreparetest EXCLUDE_FROM_ALL tests/vu_prepare.cpp)
+    target_include_directories(ps2vupreparetest PRIVATE runtime/src)
+    target_link_libraries(ps2vupreparetest PRIVATE ps2runtime)
     # texture data that waits for PATH3, against a plain model, no game needed: ninja ps2path3heldtest
     add_executable(ps2path3heldtest EXCLUDE_FROM_ALL tests/path3_held.cpp)
     target_include_directories(ps2path3heldtest PRIVATE runtime/include runtime/src)

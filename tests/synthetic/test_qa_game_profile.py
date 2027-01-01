@@ -9,16 +9,17 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import export_backend
-from game_profile import ProfileError, load, parse
+from game_profile import ProfileError, load, parse, unprepared
 
 SMALL = 'schema = 1\ngame = "example-game"\ntitle = "Example Game"\n'
 DISC = '[[disc]]\nserial = "SLES-00000"\n'
+READY = DISC + 'vectors = "boot"\n'
 
 
 class Schema(unittest.TestCase):
     def test_an_almost_empty_profile_is_enough(self):
         got = parse(SMALL + DISC, "example-game")
-        self.assertEqual(got["discs"], [{"serial": "SLES-00000", "boot": "SLES_000.00", "also": [], "tested": []}])
+        self.assertEqual(got["discs"], [{"serial": "SLES-00000", "boot": "SLES_000.00", "also": [], "vectors": "", "tested": []}])
         self.assertEqual((got["genre"], got["achievement_id"], got["achievement_names"]), ("", 0, ["examplegame"]))
         self.assertEqual(parse(SMALL, "example-game")["discs"], [])
 
@@ -47,6 +48,8 @@ class Schema(unittest.TestCase):
             "MAIN.ELF is already disc 1": SMALL + DISC + 'also = ["MAIN.ELF", "MAIN.ELF"]\n',
             "each once": SMALL + DISC + 'tested = ["1.00", "1.00"]\n',
             "lists versions such as": SMALL + DISC + "tested = [1.0]\n",
+            "unknown vectors 'disc'": SMALL + DISC + 'vectors = "disc"\n',
+            "vectors has to be of type str": SMALL + DISC + "vectors = true\n",
             "unknown field 'region'": SMALL + DISC + 'region = "PAL"\n',
             "SLES-00000 is already disc 1": SMALL + DISC + DISC,
             "SLES_000.00 is already disc 1": SMALL + DISC + '[[disc]]\nserial = "SLUS-00001"\nboot = "SLES_000.00"\n',
@@ -56,6 +59,12 @@ class Schema(unittest.TestCase):
         for reason, text in cases.items():
             with self.subTest(reason), self.assertRaisesRegex(ProfileError, reason):
                 parse(text, "example-game")
+
+
+    def test_editions_without_prepared_programs_are_named(self):
+        two = SMALL + READY + DISC.replace("SLES-00000", "SLUS-00001")
+        self.assertEqual(unprepared(parse(two, "example-game")), ["SLUS-00001"])
+        self.assertEqual(unprepared(parse(two + 'vectors = "drive"\n', "example-game")), [])
 
 
 class Games(unittest.TestCase):
@@ -90,13 +99,19 @@ class Export(unittest.TestCase):
         return path
 
     def test_a_game_that_is_not_in_ps2nr(self):
-        path = self.write(SMALL + "[achievements]\nid = 77\n" + DISC)
+        path = self.write(SMALL + "[achievements]\nid = 77\n" + READY)
         digest = export_backend.export("example-game", self.rev, self.out / "a.zip", profile=path)
         self.assertEqual(digest, export_backend.export("example-game", self.rev, self.out / "b.zip", profile=path))
         with zipfile.ZipFile(self.out / "a.zip") as sdk:
             files = {name.split("/", 1)[1]: sdk.read(name) for name in sdk.namelist()}
         self.assertIn(b"(id) == 77", files["host/ra_game.hpp"])
         self.assertFalse([name for name in files if name.startswith("profiles/")])
+
+    def test_an_edition_without_prepared_programs_stops_the_export(self):
+        with self.assertRaisesRegex(ValueError, "vector programs of SLUS-00001 "):
+            export_backend.export("example-game", self.rev, self.out / "a.zip",
+                                  profile=self.write(SMALL + READY + DISC.replace("SLES-00000", "SLUS-00001")))
+        self.assertFalse((self.out / "a.zip").exists())
 
     def test_a_faulty_or_foreign_profile_stops_the_export(self):
         with self.assertRaisesRegex(ValueError, "unknown field"):

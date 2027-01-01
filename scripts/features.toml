@@ -180,7 +180,9 @@ with = "the compiler that setup installs"
 [[feature]]
 id = "speed.prepared"
 name = "All vector programs prepared before the first start, for every edition"
-missing = "each port has its own way"
+found = ["runtime/src/vu_micro.cpp", "find::modules(boot)"]
+test = "ps2vupreparetest"
+with = "a boot program that holds them unpacked; otherwise the setup needs its own way"
 
 [[feature]]
 id = "sound.settings"

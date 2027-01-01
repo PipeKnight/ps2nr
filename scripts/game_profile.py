@@ -18,6 +18,12 @@ stays in profiles/GAME.diff. An almost empty profile is enough:
     serial = "SLES-00000"
     boot = "SLES_000.00"             # optional: the boot program's name where it does not follow from the serial
     also = ["LOADER.00"]             # optional: further programs that start the same edition, such as the language menu of a repacked disc
+    vectors = "boot"                 # how a setup finds this edition's vector programs, so that none is compiled while the player drives:
+                                     #   boot    in the boot program (PS2_VU_PREPARE=boot). Try this first; the log says how many it holds.
+                                     #   drive   the setup plays this edition unseen and keeps what ran; nothing is known about other scenes
+                                     #   own     the game's setup has a finder of its own and hands over a folder (PS2_VU_PREPARE=FOLDER)
+                                     #   none    the game sends no programs to the vector units
+                                     # A game that is not in ps2nr yet gets no SDK without it. PS2_VU_STRICT=1 proves it with the disc.
     tested = ["1.00"]                # optional: versions that were really played. Without it the edition is recognised, nothing more.
 """
 from pathlib import Path
@@ -29,7 +35,8 @@ ROOT = Path(__file__).resolve().parents[1]
 GENRES = {"racing"}
 FIELDS = {"schema": int, "game": str, "title": str, "genre": str, "achievements": dict, "disc": list}
 ACHIEVEMENTS = {"id": int, "names": list}
-DISC = {"serial": str, "boot": str, "also": list, "tested": list}
+DISC = {"serial": str, "boot": str, "also": list, "vectors": str, "tested": list}
+VECTORS = ("boot", "drive", "own", "none")
 
 
 class ProfileError(ValueError):
@@ -95,6 +102,9 @@ def parse(text, name):
         for name in boot, *also:
             if not isinstance(name, str) or not re.fullmatch(r"[A-Z0-9_.]{1,31}", name):
                 raise ProfileError(f"{here}: {name!r} is no name of a program on a disc")
+        vectors = disc.get("vectors", "")
+        if "vectors" in disc and vectors not in VECTORS:
+            raise ProfileError(f"{here}: unknown vectors {vectors!r} (known: {', '.join(VECTORS)})")
         tested = disc.get("tested", [])
         if not all(isinstance(v, str) and re.fullmatch(r"[0-9]\.[0-9]{2}", v) for v in tested) or len(set(tested)) != len(tested):
             raise ProfileError(f"{here}: tested lists versions such as \"1.00\", each once")
@@ -102,8 +112,13 @@ def parse(text, name):
             if what in seen:
                 raise ProfileError(f"{here}: {what} is already disc {seen[what]}")
             seen[what] = at
-        discs.append({"serial": serial, "boot": boot, "also": also, "tested": tested})
+        discs.append({"serial": serial, "boot": boot, "also": also, "vectors": vectors, "tested": tested})
     return {"game": game, "title": raw["title"], "genre": genre, "achievement_id": mine.get("id", 0), "achievement_names": names, "discs": discs}
+
+
+def unprepared(profile):
+    """The editions whose vector programs nobody has said how to find. Their players would see the picture stutter while they are compiled."""
+    return [disc["serial"] for disc in profile["discs"] if not disc["vectors"]]
 
 
 def load(path):
@@ -122,7 +137,9 @@ def main(paths):
             print(error, file=sys.stderr)
             continue
         played = sum(bool(d["tested"]) for d in profile["discs"])
-        print(f"{profile['game']}: {profile['title']}: {len(profile['discs'])} on the list, {played} played")
+        open_ones = unprepared(profile)
+        print(f"{profile['game']}: {profile['title']}: {len(profile['discs'])} on the list, {played} played"
+              + (f", vector programs: not said for {', '.join(open_ones)}" if open_ones else ""))
     print(f"{len(paths)} profiles, {failed} with errors")
     return 1 if failed or not paths else 0
 

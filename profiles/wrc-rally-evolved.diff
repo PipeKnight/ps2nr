@@ -2337,7 +2337,7 @@
      add_executable(ps2floatfuzz EXCLUDE_FROM_ALL tests/float_fuzz.cpp)
      target_include_directories(ps2floatfuzz PRIVATE runtime/include)
      find_package(Threads REQUIRED)
-@@ -1351,6 +1356,8 @@
+@@ -1355,6 +1360,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -3595,7 +3595,7 @@
  }
 --- a/runtime/src/vu_micro.cpp
 +++ b/runtime/src/vu_micro.cpp
-@@ -2268,8 +2268,6 @@
+@@ -2355,8 +2355,6 @@
      UpperOut out;
      static std::uint64_t total = 0, calls = 0;
      static const bool count = std::getenv("PS2_VU_COUNT") != nullptr;

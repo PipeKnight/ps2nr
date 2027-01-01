@@ -11,6 +11,7 @@
 #include "ps2/system.hpp"
 #include "ps2/vu.hpp"
 #include "ps2/vu_cut.hpp"
+#include "ps2/vu_find.hpp"
 #include "ps2/vu_live.hpp"
 #include "ps2/vu_ops.hpp"
 
@@ -26,6 +27,8 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <mutex>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -939,6 +942,19 @@ void run_fast(int n, std::uint32_t address, const vuops::FlagPipe *initial_pipe 
 
 std::unordered_map<std::uint64_t, ProgramFn> g_programs;
 std::unordered_map<std::uint64_t, ProgramFn> g_vu0_programs;
+// Every vector program the game started, and those among them that were not compiled yet. A game's setup has to prepare them for each edition of
+// its disc, or the player sees the picture stutter while they are compiled. The two units may run on threads of their own.
+std::mutex g_started_mutex;
+std::unordered_set<std::uint64_t> g_started[2], g_unprepared[2];
+bool strict() {
+    static const bool on = ps2::os::env("PS2_VU_STRICT") == "1";
+    return on;
+}
+void started(int unit, std::uint64_t key, bool compiled) {
+    if (compiled && !strict()) return;  // only the test counts those
+    const std::lock_guard lock(g_started_mutex);
+    if (g_started[unit].insert(key).second && !compiled) g_unprepared[unit].insert(key);
+}
 void run_reference(int n, std::uint32_t address);
 struct KickInfo {
     static constexpr std::uint8_t kExitMask = 3u, kExitNear = 1u, kExitFar = 2u;
@@ -1034,6 +1050,7 @@ ProgramFn lookup_vu0(std::uint32_t address) {
     }
     const auto it = g_vu0_programs.find(e.key);
     e.function = it == g_vu0_programs.end() || g_vu0_rejected.count(e.key) ? nullptr : it->second;
+    if (!snapshot::speculating()) started(0, e.key, it != g_vu0_programs.end());  // before unknown_vu0, which may hand the program to the compiler
     if (!e.function && !snapshot::speculating()) live::unknown_vu0(e.key, address, g_vu0_code);
     static const std::string record = ps2::os::env("PS2_VU0_RECORD");
     // Each program is looked for on disk once per run: a window run records by default, and a game that uploads its VU0 code often
@@ -1204,6 +1221,75 @@ void register_programs(const Program *programs, std::uint32_t count) {
     if (interpret_vu1 || interpret_vu0)
         std::fprintf(stderr, "[vu] %s%s%s\n", interpret_vu1 ? "PS2_VU_INTERPRET is set: VU1 programs run in the interpreter" : "", interpret_vu1 && interpret_vu0 ? "; " : "",
                      interpret_vu0 ? "PS2_VU0_INTERPRET is set: VU0 programs run in the interpreter" : "");
+}
+
+// PS2_VU_PREPARE: vector programs to compile although nothing has started them yet, for a setup. "boot" finds them in the boot program
+// (ps2/vu_find.hpp), so each edition of a disc brings its own. Anything else is a folder of files as PS2_VU_RECORD writes them, for a setup that
+// knows its programs another way: the 16 KB of code memory, with the entry in the name (NAME_ENTRY.bin, four hex digits).
+unsigned prepare_programs(const std::string &from, std::span<const std::uint8_t> boot, const std::string &name) {
+    static const bool say = !ps2::os::env("PS2_VU_PREPARE_SAY").empty();
+    unsigned known = 0, asked = 0;
+    const auto prepare = [&](const std::uint8_t *code, std::uint32_t entry, const std::string &label) {
+        const std::uint64_t key = program_key_moved(code, reachable(code, 16383u, entry), entry, 16383u);
+        if (!g_programs.count(key) && live::unknown(key, entry, code)) ++asked;
+        else ++known;
+        if (say) std::fprintf(stderr, "[vu] prepare %s: key %016llX\n", label.c_str(), static_cast<unsigned long long>(key));
+    };
+    const auto prepare0 = [&](const std::uint8_t *code, std::uint32_t entry, const std::string &label) {  // for unit 0, as lookup_vu0
+        const std::uint64_t key = program_key(code, reachable(code, 4095u, entry), entry);
+        if (!g_vu0_programs.count(key) && live::unknown_vu0(key, entry, code)) ++asked;
+        else ++known;
+        if (say) std::fprintf(stderr, "[vu] prepare %s for unit 0: key %016llX\n", label.c_str(), static_cast<unsigned long long>(key));
+    };
+    if (from == "boot") {
+        unsigned number = 0;
+        for (const find::Module &m : find::modules(boot)) {
+            std::vector<std::uint8_t> memory(find::kMemory);
+            std::copy(m.code.begin(), m.code.end(), memory.begin() + m.start);
+            for (const std::uint32_t entry : find::starts(m)) {
+                char label[32];
+                std::snprintf(label, sizeof label, "%u_%04X", number++, entry);
+                prepare(memory.data(), entry, label);
+                if (find::fits_unit0(m)) prepare0(memory.data(), entry, label);
+            }
+        }
+        if (!number) std::fprintf(stderr, "[vu] WARNING: %s holds no vector programs in the known form. The setup has to find them another way, or they are compiled while the game runs\n", name.c_str());
+    } else {
+        std::error_code error;
+        for (std::filesystem::directory_iterator it(ps2::os::path(from), error), end; !error && it != end; it.increment(error)) {
+            const std::string file = ps2::os::utf8(it->path().filename());
+            if (file.size() < 9 || file.substr(file.size() - 4) != ".bin" || file[file.size() - 9] != '_') continue;
+            const std::uint32_t entry = static_cast<std::uint32_t>(std::strtoul(file.substr(file.size() - 8, 4).c_str(), nullptr, 16)) & 16376u;
+            std::vector<char> code(find::kMemory);
+            if (!std::ifstream(it->path(), std::ios::binary).read(code.data(), static_cast<std::streamsize>(code.size()))) continue;
+            prepare(reinterpret_cast<const std::uint8_t *>(code.data()), entry, file);
+        }
+    }
+    std::fprintf(stderr, "[vu] %u vector programs to prepare from %s, %u known already\n", asked, from == "boot" ? name.c_str() : from.c_str(), known);
+    return asked + known;
+}
+
+std::size_t unprepared(int unit) {
+    const std::lock_guard lock(g_started_mutex);
+    return g_unprepared[unit & 1].size();
+}
+
+int report_unprepared(int result) {
+    if (!strict() && !live::active()) return result;
+    std::size_t late, all;
+    {
+        const std::lock_guard lock(g_started_mutex);
+        late = g_unprepared[0].size() + g_unprepared[1].size();
+        all = g_started[0].size() + g_started[1].size();
+    }
+    if (!strict()) {
+        if (late) std::fprintf(stderr, "[vu] %zu vector programs were not compiled yet when the game first started them\n", late);
+        return result;
+    }
+    // With these switches every program runs in the interpreter, and the count would say nothing.
+    const bool interpreted = std::getenv("PS2_VU_INTERPRET") || std::getenv("PS2_VU0_INTERPRET");
+    std::fprintf(stderr, "[vu] strict: %zu of the %zu vector programs the game started were not prepared%s\n", late, all, interpreted ? " (no answer: the interpreter is switched on)" : "");
+    return result ? result : late || interpreted ? 6 : 0;
 }
 
 // Programs the background thread compiled and loaded (vu_live.cpp) join the table of built-in ones. A program the build knew keeps
@@ -2153,6 +2239,7 @@ ProgramFn lookup(std::uint32_t address) {
     c.early = g_early_reads[idx];
     if (e.candidates.size() < 8) e.candidates.push_back(std::move(c));
     else e.candidates[e.next++ % 8] = std::move(c);
+    started(1, key, e.function != nullptr);
     if (!e.function) live::unknown(key, address & 16383u, g_vu1_code);
     static const std::string record = ps2::os::env("PS2_VU_RECORD");
     if (!e.function && (!record.empty() || g_options.on_vu_program)) {

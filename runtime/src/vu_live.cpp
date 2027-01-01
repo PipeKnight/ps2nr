@@ -12,7 +12,7 @@ std::atomic<bool> g_ready_vu0{false};
 void start(const std::string &) {}
 bool active() { return false; }
 bool unknown(std::uint64_t, std::uint32_t, const std::uint8_t *) { return false; }
-void unknown_vu0(std::uint64_t, std::uint32_t, const std::uint8_t *) {}
+bool unknown_vu0(std::uint64_t, std::uint32_t, const std::uint8_t *) { return false; }
 void note_call(std::uint64_t, int) {}
 std::vector<Program> take() { return {}; }
 std::vector<Program> take_vu0() { return {}; }
@@ -432,10 +432,10 @@ bool unknown(std::uint64_t key, std::uint32_t entry, const std::uint8_t *code) {
     return true;
 }
 
-void unknown_vu0(std::uint64_t key, std::uint32_t entry, const std::uint8_t *code) {
-    if (!g || !g->worker) return;
+bool unknown_vu0(std::uint64_t key, std::uint32_t entry, const std::uint8_t *code) {
+    if (!g || !g->worker) return false;
     std::lock_guard lock(g->mutex);
-    if (!g->seen.insert(unit_key(0, key)).second) return;
+    if (!g->seen.insert(unit_key(0, key)).second) return false;
     Pending p;
     p.key = key;
     p.entry = entry;
@@ -443,6 +443,7 @@ void unknown_vu0(std::uint64_t key, std::uint32_t entry, const std::uint8_t *cod
     p.code.assign(code, code + kVu0CodeSize);
     g->pending.push_back(std::move(p));
     g->wake.notify_one();
+    return true;
 }
 
 std::vector<Program> take() {

@@ -12,7 +12,7 @@ import tempfile
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # also when imported as scripts.export_backend (.github/check_sdks.py)
-from game_profile import load, parse  # noqa: E402
+from game_profile import load, parse, unprepared  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,9 +68,14 @@ def export(game, revision, archive, expected=None, new_game=False, profile=None)
         known = load(profile)
         if known["game"] != game:
             raise ValueError(f"{profile} is for {known['game']}, not for {game}")
+        if unprepared(known):
+            raise ValueError(f"{game}: say with vectors = ... how the setup finds the vector programs of {', '.join(unprepared(known))} "
+                             "(scripts/game_profile.py). Otherwise they are compiled while the player drives")
     elif described in names:
         described_by = subprocess.check_output(["git", "-C", ROOT, "show", f"{revision}:{described}"])
         known = parse(described_by.decode("utf-8"), game)
+        if unprepared(known):  # the games from before this field: said, not refused
+            print(f"warning: {game}: nobody has said how the vector programs of {', '.join(unprepared(known))} are prepared", file=sys.stderr)
     else:
         known = None
     found = overlay in names

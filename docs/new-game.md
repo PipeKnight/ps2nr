@@ -16,6 +16,7 @@ title = "Example Game"
 [[disc]]
 serial = "SLES-00000"
 boot = "SLES_000.00"
+vectors = "boot"
 ```
 
 From that alone, all of the following has to hold.
@@ -36,6 +37,21 @@ Two numbers go into every report: how many features work without an adapter, and
 **Status.** Step 1 works: `python scripts/export_backend.py GAME FULL_COMMIT OUTPUT.zip --profile GAME.toml` exports the engine from such a file, and `scripts/game_profile.py` checks it. Steps 3 and 4 have begun: every export carries its capability report, each line says which test proves it, and a line without a test says why. The runner does not yet look at the computer it runs on, so "with a graphics card" is a condition and no finding. Step 2 works for the disc itself: `ps2run --check-disc IMAGE` answers in one line, with the exit code 0 or 1 for a setup, and a start from the image writes the same sentence into the log. It names the disc and refuses nothing by itself. It compares the names, the version and the length, and does not read the whole image, so a damaged file inside is not found. That an untried edition gets no hooks by address still rests on the code of each game. Step 7 works for the first adapter, the wide camera: `ps2widecameratest` shows memory without a known camera to every game and checks that nothing is written and the picture stays 4:3. Steps 5 and 6 are not automated yet. They follow in the rest of Milestone 1 and with the shared settings and setup (Milestone 3). Step 8 has not been run.
 
 **Trial games.** WRC (2001) and WRC II Extreme are new ports that still use the older engine. They are the natural cases for step 8: one starts from an ordinary boot program, the other unpacks its program into memory. I use them for trial exports only. Neither game is switched to ps2nr, and the released games stay where they are. Because both are racing games of one series, a game of another kind has to follow before I call the goal reached.
+
+## Vector programs, for every edition
+
+A vector program that nobody prepared is compiled while the player drives, and the picture stutters. It is easy to miss: one of my older ports prepared the European disc only, and players with the American one had about 55 programs compiled on the road. So every `[[disc]]` says how its programs are found, and a new game gets no SDK while one edition says nothing. The games that are already in ps2nr get a warning.
+
+| `vectors` | What the setup does |
+|---|---|
+| `"boot"` | Starts the runner with `PS2_VU_PREPARE=boot`. It finds the programs in the player's own boot program, without any address. Try this first: the log says how many it found, and warns when there are none. |
+| `"drive"` | Plays this edition unseen and keeps what ran. Scenes it does not reach stay unprepared. |
+| `"own"` | Finds them its own way, for example in memory after the game has unpacked its code, and hands over a folder with `PS2_VU_PREPARE=FOLDER`. |
+| `"none"` | Nothing: the game sends no programs to the vector units. |
+
+I compared the finder with my ports' own one on 23 boot programs, and both gave the same answer. Eighteen hold their code unpacked. WRC 3, WRC 4, WRC Rally Evolved and both editions of Tourist Trophy do not, so `"boot"` finds nothing there.
+
+The entry is only a statement. The proof is a drive with the real disc and the finished library folder: `PS2_VU_STRICT=1` counts every vector program the game started before it was compiled, and a run that left one over ends with code 6. Every edition needs its own.
 
 ## What counts as an adapter
 
@@ -77,7 +93,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | Resolution falls once when the graphics card is too slow | Working | no test: not written yet |
 | Resolution comes back when the card has time again | Unavailable: the engine lowers it once and leaves it there |  |
 | New vector programs are compiled while the game runs and kept | Working: with the compiler that setup installs | `ps2vulivetest` |
-| All vector programs prepared before the first start, for every edition | Unavailable: each port has its own way |  |
+| All vector programs prepared before the first start, for every edition | Working: with a boot program that holds them unpacked; otherwise the setup needs its own way | `ps2vupreparetest` |
 | Volume, mute, mute in the background, device, slow-motion sound | Working | `tests/audio_menu.py` |
 | Mix headroom in F1: loud moments keep their shape | Working | `ps2spu2mixsaturatetest` |
 | Starts on a computer without a sound driver | Working | `ps2startsdltest` |

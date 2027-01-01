@@ -11,7 +11,7 @@
      add_executable(ps2savetest EXCLUDE_FROM_ALL tests/save_files.cpp)
      target_include_directories(ps2savetest PRIVATE runtime/src)
      target_link_libraries(ps2savetest PRIVATE ps2runtime)
-@@ -1222,8 +1226,6 @@
+@@ -1226,8 +1230,6 @@
      if(WIN32)
          target_link_libraries(ps2vifdefertest PRIVATE synchronization)
      endif()
@@ -20,7 +20,7 @@
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1240,7 +1242,12 @@
+@@ -1244,7 +1246,12 @@
      # a unit that crashed the compiler is built with lower optimisation (scripts/build_units.sh); no list, no change
      include("${CMAKE_SOURCE_DIR}/cmake/lowopt.cmake")
      ps2_lowopt_apply(ps2game)
@@ -34,7 +34,7 @@
      target_link_libraries(ps2game PUBLIC ps2runtime)
      target_compile_options(ps2game PRIVATE -Wno-unused-label -Wno-unused-variable)
  
-@@ -1351,6 +1358,8 @@
+@@ -1355,6 +1362,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -43,7 +43,7 @@
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
          target_compile_definitions(ps2padtest PRIVATE TT_PAD_TEST)
          target_include_directories(ps2padtest PRIVATE runtime/src)
-@@ -1394,6 +1403,45 @@
+@@ -1398,6 +1407,45 @@
      endif()
  endif()
  
@@ -699,7 +699,7 @@
  #include "crash.hpp"
  #include "ps2/crash.hpp"
  #include "ps2/disc.hpp"
-@@ -124,7 +126,8 @@
+@@ -126,7 +128,8 @@
                   "              [--disc image.iso] [--memcard card.ps2] [--pal | --ntsc] [--trace-syscalls] [--trace-io] [--trace-threads]\n"
                   "              [--trace-iop] [--trace-iop-hle] [--frames-dir dir] [--frame-every n] [--frame-at n]...\n"
                   "              [--press frame:button[+button][:frames]]... [--window] [--fullscreen]\n"
@@ -709,7 +709,7 @@
                   "              [--record file] [--no-record] [--replay file [--replay-continue]] [--rtc seconds] [--game-dir dir]\n");
      return 2;
  }
-@@ -897,6 +900,13 @@
+@@ -899,6 +902,13 @@
      std::string load_path, given_game_dir;
      bool no_record = false, patches_given = false;
      ps2::g_options.disc_program = from_disc;
@@ -723,7 +723,7 @@
      for (int i = 0; i < argc; ++i) {
          const std::string a = argv[i];
          ps2::g_options.command_line += (i ? " " : "") + (a.find_first_of(" \t") == std::string::npos ? a : "\"" + a + "\"");
-@@ -919,7 +929,24 @@
+@@ -921,7 +931,24 @@
          }
          else if (a == "--misses" && i + 1 < argc) ps2::g_options.misses_path = argv[++i];
          else if (a == "--trace-syscalls") ps2::g_options.trace_syscalls = true;
@@ -749,7 +749,7 @@
          else if (a == "--language" && i + 1 < argc) {
              // the language the console is set to, which multi-language discs (Urban Reign PAL: en fr de es it) show their text in
              ps2::g_options.language = language_number(argv[++i]);
-@@ -976,6 +1003,7 @@
+@@ -978,6 +1005,7 @@
          else return usage();
      }
      // A 16:9 picture that comes with a patch list but with no words of its own to switch is built into the game (Options::widescreen_built).
@@ -757,7 +757,7 @@
      ps2::g_options.widescreen_built = ps2::g_options.widescreen && patches_given && ps2::g_options.wide_patches.empty();
      if (ps2::g_options.widescreen_built) std::fprintf(stderr, "[wide] the 16:9 picture comes with this game's patches: the widescreen switch is off\n");
  #ifdef PS2_WINDOW
-@@ -1140,6 +1168,13 @@
+@@ -1151,6 +1179,13 @@
          // Segments are in EE RAM and live analysis owns its ELF bytes; release the host boot buffer.
          std::vector<std::uint8_t>().swap(disc_elf);
          ps2::boot(entry, args);
@@ -771,25 +771,16 @@
          if (load_path == "newest") {  // the newest quick save (F5) of this game
              load_path = ps2::quick_newest_state();
              if (load_path.empty()) std::fprintf(stderr, "[state] there is no quick save yet: starting from the beginning\n");
-@@ -1160,12 +1195,18 @@
-         if (profile) start_profile(profile_from ? std::strtoull(profile_from, nullptr, 10) : 0);
+@@ -1174,6 +1209,9 @@
          const int result = ps2::run();
+ #ifdef PS2_PROFILE
          if (profile) write_profile(profile);
++#endif
 +#ifdef AM_US
 +        ally_game::checkpoint();
-+#endif
-         ps2::flush_memory_card();
-         if (ps2::replay_active()) return ps2::replay_status();
-         return result;
- #else
-         // run() ends however the game ends: the window was closed, --frames was reached, the program quit or stopped (halt)
-         const int result = ps2::run();
-+#ifdef AM_US
-+        ally_game::checkpoint();
-+#endif
+ #endif
          ps2::flush_memory_card();  // a save in the last 50 frames is not written by the usual timer yet
-         if (ps2::replay_active()) return ps2::replay_status();  // 0 same to the end, 3 another way, 4 the game ended early, 5 wrong start
-         return result;
+         if (ps2::replay_active()) return ps2::vu::report_unprepared(ps2::replay_status());  // 0 same to the end, 3 another way, 4 the game ended early, 5 wrong start
 --- a/host/pad_test.cpp
 +++ b/host/pad_test.cpp
 @@ -13,6 +13,7 @@
@@ -4633,7 +4624,7 @@
 +}
 --- a/runtime/src/vu_micro.cpp
 +++ b/runtime/src/vu_micro.cpp
-@@ -2268,8 +2268,6 @@
+@@ -2355,8 +2355,6 @@
      UpperOut out;
      static std::uint64_t total = 0, calls = 0;
      static const bool count = std::getenv("PS2_VU_COUNT") != nullptr;
@@ -4642,7 +4633,7 @@
      static const bool record_jumps = !ps2::os::env("PS2_VU_RECORD").empty() || static_cast<bool>(g_options.on_vu_program) ||
                                       (live::active() && ps2::os::env("PS2_VU_LIVE_DRAIN") == "1");
      if (count && ++calls % 20000 == 0) std::fprintf(stderr, "[vu1] %llu calls, %llu instructions\n", (unsigned long long)calls, (unsigned long long)total);
-@@ -2595,7 +2593,14 @@
+@@ -2682,7 +2680,14 @@
  
  void state(ps2::state::Stream &s) {
      s.tag("vu");

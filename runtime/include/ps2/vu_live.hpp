@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -31,7 +32,7 @@ bool drain();
 bool unknown(std::uint64_t key, std::uint32_t entry, const std::uint8_t *code);
 
 // Same for VU0 (4 KiB micro memory, called on the emulation thread).
-void unknown_vu0(std::uint64_t key, std::uint32_t entry, const std::uint8_t *code);
+bool unknown_vu0(std::uint64_t key, std::uint32_t entry, const std::uint8_t *code);
 
 // An interpreted call of a program the build does not know, by key: the busiest programs are built first.
 void note_call(std::uint64_t key, int unit = 1);
@@ -48,3 +49,13 @@ std::vector<Program> take();
 std::vector<Program> take_vu0();
 
 }  // namespace ps2::vu::live
+
+// vu_micro.cpp: vector programs that are compiled before anything starts them, and those that were not.
+namespace ps2::vu {
+// PS2_VU_PREPARE: "boot" looks for them in the boot program, anything else is a folder of recorded ones. Returns how many places it found.
+unsigned prepare_programs(const std::string &from, std::span<const std::uint8_t> boot, const std::string &name);
+// How many programs of this unit (0 or 1) the game started before they were compiled.
+std::size_t unprepared(int unit);
+// Says so at the end of a run. PS2_VU_STRICT=1, for tests: a run that was fine otherwise (0) then ends with 6.
+int report_unprepared(int result);
+}

@@ -470,7 +470,7 @@ void note_call(std::uint64_t, int) {}
 std::vector<Program> take() { g_ready = false; return g_new; }
 std::vector<Program> take_vu0() { return {}; }
 bool unknown(std::uint64_t, std::uint32_t, const std::uint8_t *) { return false; }
-void unknown_vu0(std::uint64_t, std::uint32_t, const std::uint8_t *) {}
+bool unknown_vu0(std::uint64_t, std::uint32_t, const std::uint8_t *) { return false; }
 }
 }
 

@@ -67,7 +67,7 @@
  
  if(NOT EMSCRIPTEN)
      # Rewritten EE instructions after FlushCache/iFlushCache, no game needed.
-@@ -1266,6 +1289,9 @@
+@@ -1270,6 +1293,9 @@
  
      add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
      target_link_libraries(ps2run PRIVATE ps2game ps2runtime)
@@ -77,7 +77,7 @@
      if(PS2_GS_PCSX2)
          ps2_link_pcsx2_gs(ps2run)
          target_compile_definitions(ps2run PRIVATE PS2_GS_PCSX2)  # host/main.cpp offers it to the runtime; PS2_GS=pcsx2 takes it
-@@ -1351,6 +1377,8 @@
+@@ -1355,6 +1381,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -155,7 +155,7 @@
 +#endif
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -788,6 +788,21 @@
+@@ -790,6 +790,21 @@
          argv = utf8_argv.data();
      }
  #endif
@@ -3956,7 +3956,7 @@
      std::uint32_t v;
 --- a/runtime/src/vu_micro.cpp
 +++ b/runtime/src/vu_micro.cpp
-@@ -71,6 +71,24 @@
+@@ -74,6 +74,24 @@
  std::uint32_t g_top = 0, g_itop = 0;
  Entry g_vu1_entry;
  
@@ -3981,7 +3981,7 @@
  struct QDelay {
      std::uint32_t generation = 0, start = 0, value = 0;
  };
-@@ -816,7 +834,11 @@
+@@ -819,7 +837,11 @@
          case 0x41: if (ft) for (int i = 0; i < 4; ++i) if (dest & (8u >> i)) r.vf[ft].w[i] = (r.r & 0x7FFFFFu) | fp::kOne; break;
          case 0x42: r.r = r.vf[fs].w[fsf] & 0x7FFFFFu; break;
          case 0x43: r.r = (r.r ^ r.vf[fs].w[fsf]) & 0x7FFFFFu; break;
@@ -3994,7 +3994,7 @@
          // g_top and g_itop are VU1's, set by the VIF1 on the thread that runs VU1; VU0 (run from the EE thread) has no TOP and its own
          // ITOP in the VIF0. Sharing them lost VU1 its TOP whenever the VIF0 started a program, and gave VU0 whatever VU1 had latched.
          case 0x68: store_vi(r, it, u.code == g_vu1_code ? g_top : 0u); break;
-@@ -1839,6 +1861,7 @@
+@@ -1925,6 +1947,7 @@
      g_chaining = true;
      if (live::ready() && !snapshot::speculating()) install_live();
      const std::uint32_t start_pc = pc & 16383u;
@@ -4002,7 +4002,7 @@
      g_vu1_entry.cycle = kStartCycle;
      g_vu1_entry.packet.clear();
      g_vu1_entry.q_wait = 0;
-@@ -1981,13 +2004,18 @@
+@@ -2067,13 +2090,18 @@
      static std::uint64_t compiled = 0, interpreted = 0;
      static std::unordered_map<std::uint32_t, std::uint64_t> misses;
      if (unit == 1 && !interpret_only) {
@@ -4023,7 +4023,7 @@
              static std::uint64_t sampled = 0;
              static const bool check_vs_interpreter = std::getenv("PS2_VU_CHECK") != nullptr;
              static bool checking = false;
-@@ -2268,8 +2296,6 @@
+@@ -2355,8 +2383,6 @@
      UpperOut out;
      static std::uint64_t total = 0, calls = 0;
      static const bool count = std::getenv("PS2_VU_COUNT") != nullptr;
@@ -4032,7 +4032,7 @@
      static const bool record_jumps = !ps2::os::env("PS2_VU_RECORD").empty() || static_cast<bool>(g_options.on_vu_program) ||
                                       (live::active() && ps2::os::env("PS2_VU_LIVE_DRAIN") == "1");
      if (count && ++calls % 20000 == 0) std::fprintf(stderr, "[vu1] %llu calls, %llu instructions\n", (unsigned long long)calls, (unsigned long long)total);
-@@ -2339,6 +2365,10 @@
+@@ -2426,6 +2452,10 @@
          } else {
              bool branch = false;
              std::uint32_t target = npc;
@@ -4043,7 +4043,7 @@
              lower(u, lo, current, target, branch);
              if (branch) npc = target;
              if (branch && record_jumps && n == 1 && ((lo >> 25) == 0x24u || (lo >> 25) == 0x25u)) lookup(target);
-@@ -2434,6 +2464,7 @@
+@@ -2521,6 +2551,7 @@
  }
  
  void run_reference(int n, std::uint32_t address) {
@@ -4051,7 +4051,7 @@
      Unit u = unit_of(n);
      Vu0Regs &r = *u.regs;
      if (g_scan[n]) scan_flags(n, u.code, u.code_mask + 1);
-@@ -2487,6 +2518,10 @@
+@@ -2574,6 +2605,10 @@
              r.i = lo;
          } else {
              std::uint32_t target = npc;
@@ -4062,7 +4062,7 @@
              lower(u, lo, current, target, branch);
              if (branch) npc = target;
              if (branch && n == 0 && pc == ((current + 8u) & u.code_mask) && !ending) {
-@@ -2595,7 +2630,7 @@
+@@ -2682,7 +2717,7 @@
  
  void state(ps2::state::Stream &s) {
      s.tag("vu");

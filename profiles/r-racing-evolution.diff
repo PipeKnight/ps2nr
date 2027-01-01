@@ -616,7 +616,7 @@
  // line it is about is ignored, the rest still counts.
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -787,6 +787,10 @@
+@@ -789,6 +789,10 @@
          argc = wide_argc;
          argv = utf8_argv.data();
      }
@@ -3501,7 +3501,7 @@
  }
 --- a/runtime/src/vu_micro.cpp
 +++ b/runtime/src/vu_micro.cpp
-@@ -2268,8 +2268,6 @@
+@@ -2355,8 +2355,6 @@
      UpperOut out;
      static std::uint64_t total = 0, calls = 0;
      static const bool count = std::getenv("PS2_VU_COUNT") != nullptr;

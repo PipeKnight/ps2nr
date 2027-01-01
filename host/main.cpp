@@ -37,6 +37,8 @@
 #include <ctime>
 #include <cwchar>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <stdexcept>
 #include <string_view>
@@ -1108,6 +1110,15 @@ int main(int argc, char **argv) {
     }
     register_generated_code();
     register_generated_vu();
+    // A setup compiles the vector programs before the game needs them. After the line above, so that none the build already holds is compiled again.
+    if (const std::string from = ps2::os::env("PS2_VU_PREPARE"); !from.empty()) {
+        std::vector<std::uint8_t> file;
+        if (!from_disc && from == "boot") {
+            std::ifstream in(ps2::os::path(program), std::ios::binary);
+            file.assign(std::istreambuf_iterator<char>(in), {});
+        }
+        ps2::vu::prepare_programs(from, from_disc ? disc_elf : file, program);
+    }
     // Live EE translation runs new x86-64 blocks while a worker compiles the library.
     // On in a window, off in headless runs unless PS2_EE_LIVE asks (a headless run is how
     // port.sh explores, and it wants the stop): PS2_EE_LIVE=1 (or a folder for the compiled libraries), PS2_EE_LIVE=0 switches it off.
@@ -1158,18 +1169,15 @@ int main(int argc, char **argv) {
         const char *profile = std::getenv("PS2_PROFILE");
         const char *profile_from = std::getenv("PS2_PROFILE_FROM");
         if (profile) start_profile(profile_from ? std::strtoull(profile_from, nullptr, 10) : 0);
-        const int result = ps2::run();
-        if (profile) write_profile(profile);
-        ps2::flush_memory_card();
-        if (ps2::replay_active()) return ps2::replay_status();
-        return result;
-#else
+#endif
         // run() ends however the game ends: the window was closed, --frames was reached, the program quit or stopped (halt)
         const int result = ps2::run();
-        ps2::flush_memory_card();  // a save in the last 50 frames is not written by the usual timer yet
-        if (ps2::replay_active()) return ps2::replay_status();  // 0 same to the end, 3 another way, 4 the game ended early, 5 wrong start
-        return result;
+#ifdef PS2_PROFILE
+        if (profile) write_profile(profile);
 #endif
+        ps2::flush_memory_card();  // a save in the last 50 frames is not written by the usual timer yet
+        if (ps2::replay_active()) return ps2::vu::report_unprepared(ps2::replay_status());  // 0 same to the end, 3 another way, 4 the game ended early, 5 wrong start
+        return ps2::vu::report_unprepared(result);  // 6: PS2_VU_STRICT=1 and a vector program nobody had prepared
     };
 #ifdef PS2_WINDOW
     if (window) {

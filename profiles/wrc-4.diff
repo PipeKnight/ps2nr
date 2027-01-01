@@ -3173,7 +3173,7 @@
  std::mutex g_pad_lock;
 --- a/runtime/src/vu_micro.cpp
 +++ b/runtime/src/vu_micro.cpp
-@@ -424,9 +424,9 @@
+@@ -427,9 +427,9 @@
          o.value.w[2] = fout(norm(mul_cut(fin(s.w[0]), fin(t.w[1]))));
          return;
      case kOpmsub:
@@ -3186,7 +3186,7 @@
          return;
      default: break;
      }
-@@ -438,11 +438,11 @@
+@@ -441,11 +441,11 @@
      case kI: for (int i = 0; i < 4; ++i) b[i] = r.i; break;
      }
      switch (d.kind) {
