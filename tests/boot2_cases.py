@@ -68,11 +68,11 @@ def main():
             with open(iso, 'wb') as f:
                 f.write(mkiso.build(elf, [], cnf))
             shutil.rmtree(os.path.join(ROOT, 'games', game), ignore_errors=True)
-            run = subprocess.run([shutil.which('bash') or 'bash', os.path.join(ROOT, 'scripts', 'port.sh'), game, iso, '--native-only'],
+            run = subprocess.run([shutil.which('bash') or 'bash', '-x', os.path.join(ROOT, 'scripts', 'port.sh'), game, iso, '--native-only'],
                                  capture_output=True, text=True, env=env)
             boots = [l for l in run.stdout.splitlines() if l.startswith('boots ')]
-            check((run.returncode == 0 and bool(boots)) == good, '%s: port.sh %s (%s)' % (
-                label, 'stopped' if good else 'went on', (run.stderr.strip().splitlines() or ['no message'])[-1][:100]))
+            check((run.returncode == 0 and bool(boots)) == good, '%s: port.sh %s, exit code %d, its last steps:\n%s' % (
+                label, 'stopped' if good else 'went on', run.returncode, '\n'.join(line[:200] for line in run.stderr.strip().splitlines()[-6:])))
             if good and boots:
                 check(os.path.isfile(os.path.join(ROOT, 'games', game, 'disc', 'TEST.ELF')), label + ': program not extracted')
             try:
