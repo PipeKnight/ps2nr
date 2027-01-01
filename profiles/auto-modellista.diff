@@ -11,7 +11,7 @@
      add_executable(ps2savetest EXCLUDE_FROM_ALL tests/save_files.cpp)
      target_include_directories(ps2savetest PRIVATE runtime/src)
      target_link_libraries(ps2savetest PRIVATE ps2runtime)
-@@ -1226,8 +1230,6 @@
+@@ -1233,8 +1237,6 @@
      if(WIN32)
          target_link_libraries(ps2vifdefertest PRIVATE synchronization)
      endif()
@@ -20,7 +20,7 @@
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1244,7 +1246,12 @@
+@@ -1251,7 +1253,12 @@
      # a unit that crashed the compiler is built with lower optimisation (scripts/build_units.sh); no list, no change
      include("${CMAKE_SOURCE_DIR}/cmake/lowopt.cmake")
      ps2_lowopt_apply(ps2game)
@@ -34,7 +34,7 @@
      target_link_libraries(ps2game PUBLIC ps2runtime)
      target_compile_options(ps2game PRIVATE -Wno-unused-label -Wno-unused-variable)
  
-@@ -1355,6 +1362,8 @@
+@@ -1362,6 +1369,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -43,7 +43,7 @@
          add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/mic.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
          target_compile_definitions(ps2padtest PRIVATE TT_PAD_TEST)
          target_include_directories(ps2padtest PRIVATE runtime/src)
-@@ -1398,6 +1407,45 @@
+@@ -1405,6 +1414,45 @@
      endif()
  endif()
  
@@ -757,7 +757,7 @@
      ps2::g_options.widescreen_built = ps2::g_options.widescreen && patches_given && ps2::g_options.wide_patches.empty();
      if (ps2::g_options.widescreen_built) std::fprintf(stderr, "[wide] the 16:9 picture comes with this game's patches: the widescreen switch is off\n");
  #ifdef PS2_WINDOW
-@@ -1151,6 +1179,13 @@
+@@ -1154,6 +1182,13 @@
          // Segments are in EE RAM and live analysis owns its ELF bytes; release the host boot buffer.
          std::vector<std::uint8_t>().swap(disc_elf);
          ps2::boot(entry, args);
@@ -771,7 +771,7 @@
          if (load_path == "newest") {  // the newest quick save (F5) of this game
              load_path = ps2::quick_newest_state();
              if (load_path.empty()) std::fprintf(stderr, "[state] there is no quick save yet: starting from the beginning\n");
-@@ -1174,6 +1209,9 @@
+@@ -1177,6 +1212,9 @@
          const int result = ps2::run();
  #ifdef PS2_PROFILE
          if (profile) write_profile(profile);
@@ -2428,7 +2428,7 @@
      // game and its data words are in the patches file, so the runner has no 4:3 values for them and a 4:3 stretch would squeeze the
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -199,6 +199,14 @@
+@@ -244,6 +244,14 @@
      // boundary is not a gap in the image. Say so once, and say it when a read comes back short (the rest is filled with
      // zeros, which would otherwise go unnoticed). PS2_TRACE_DISC=1 prints every read in layer 1 and past the 4 GiB line.
      static const bool trace = !os::env("PS2_TRACE_DISC").empty();

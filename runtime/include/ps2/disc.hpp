@@ -24,7 +24,8 @@ bool open(const std::string &path);
 bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe = {});
 bool is_open();
 bool read(std::uint32_t sector, std::uint32_t count, void *out);
-bool ready(std::uint32_t sector, std::uint32_t count);
+void announce(std::uint32_t sector, std::uint32_t count);  // the game will want these sectors soon
+bool ready(std::uint32_t sector, std::uint32_t count);     // it wants them now; false: ask again a little later (only the browser build)
 // Sectors read since the start: the picture pace reads it once a refresh to see that the game is loading. Not part of a
 // save state.
 std::uint64_t sectors_read();

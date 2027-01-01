@@ -137,6 +137,11 @@ int read(int fd, std::uint8_t *out, std::uint32_t size) {
         std::vector<std::uint8_t> buffer(static_cast<std::size_t>(last - first) * disc::kSector);
         disc::read(f.sector + first, last - first, buffer.data());
         std::memcpy(out, buffer.data() + (start - static_cast<std::uint64_t>(first) * disc::kSector), n);
+        // A file is read from its start to its end, piece by piece: the next one is fetched beside the game. Small reads are not worth it.
+        if (n >= disc::kSector && end < f.size) {
+            const std::uint64_t next = end / disc::kSector, next_end = (std::min<std::uint64_t>(end + n, f.size) + disc::kSector - 1) / disc::kSector;
+            disc::announce(f.sector + static_cast<std::uint32_t>(next), static_cast<std::uint32_t>(next_end - next));
+        }
     }
     f.position += n;
     return static_cast<int>(n);

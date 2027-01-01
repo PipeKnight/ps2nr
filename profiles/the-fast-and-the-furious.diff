@@ -19,7 +19,7 @@
          add_executable(ps2scaletransitiontest EXCLUDE_FROM_ALL tests/scale_transition.cpp)
          target_include_directories(ps2scaletransitiontest PRIVATE runtime/src)
          target_link_libraries(ps2scaletransitiontest PRIVATE ps2runtime)
-@@ -1228,6 +1231,12 @@
+@@ -1235,6 +1238,12 @@
      endif()
      # when uploads have become too slow for the usual way, no game data and no card: ninja ps2uploadtest
      add_executable(ps2uploadtest EXCLUDE_FROM_ALL tests/slow_uploads.cpp)

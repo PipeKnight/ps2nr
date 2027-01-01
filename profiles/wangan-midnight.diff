@@ -10,7 +10,7 @@
      add_executable(ps2displaylinestest EXCLUDE_FROM_ALL tests/display_lines.cpp)
      target_include_directories(ps2displaylinestest PRIVATE runtime/src)
      target_link_libraries(ps2displaylinestest PRIVATE ps2runtime)
-@@ -1355,6 +1358,8 @@
+@@ -1362,6 +1365,8 @@
              set_target_properties(ps2run PROPERTIES WIN32_EXECUTABLE ON)
          endif()
          # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
@@ -1170,7 +1170,7 @@
      // #13 sceCdDiskReady(mode) (ps2sdk cdvdman.c, AFL-2.0): mode 1 (and any mode but 0 and 8) does not wait and answers SCECdNotReady (6)
      // while the drive is busy with an N-command (sceCdRead, sceCdSeek, sceCdStandby, sceCdStop, sceCdPause) and SCECdComplete (2) when it is idle; mode 0 waits until the
      // command is done and answers 2; mode 8 hands out the drive's raw status byte, here kept as before (2). A SingStar module polls
-@@ -511,6 +512,12 @@
+@@ -512,6 +513,12 @@
      });
  }
  

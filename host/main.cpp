@@ -994,6 +994,9 @@ int main(int argc, char **argv) {
         ps2::g_options.frame_capture_frames.end());
 
     std::string program_location = program;
+    // Somebody plays: the disc image is read beside the game (runtime/src/disc_beside.hpp), so a disk that is slow for a moment does not stop the picture.
+    // The game sees the same as without it, so a recording repeats. PS2_DISC_BESIDE=0 or 1 decides.
+    if (window && ps2::os::env("PS2_DISC_BESIDE").empty() && ps2::g_options.replay_path.empty()) ps2::os::set_env("PS2_DISC_BESIDE", "1");
     if (from_disc) {
         if (ps2::g_options.disc_path.empty()) return usage();
         if (!ps2::disc::open(ps2::g_options.disc_path)) {

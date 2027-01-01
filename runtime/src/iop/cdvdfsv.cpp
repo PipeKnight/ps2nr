@@ -164,7 +164,7 @@ void install_cdvdfsv() {
         case 0x01:
             if (ret_size >= 4) set_ee32(ret, 0);
             count = ee_sectors(dst, count);
-            disc::ready(sector, count);
+            disc::announce(sector, count);
             schedule(now() + delay(count) + cd_ee_seek_cycles(sector, count), Job{kJobFsvRead, sector, count, dst});
             return false;
         case 0x04: set_ee32(ret, 1); return true;
@@ -182,7 +182,7 @@ void install_cdvdfsv() {
                 const std::uint32_t pos = g_stream_pos;
                 g_stream_pos += count;
                 set_ee32(ret, count);
-                disc::ready(pos, count);
+                disc::announce(pos, count);
                 schedule(now() + delay(count), Job{kJobFsvRead, pos, count, dst});
                 return false;
             }
@@ -199,7 +199,7 @@ void install_cdvdfsv() {
         case 0x0D:
             if (ret_size >= 4) set_ee32(ret, 0);
             count = iop_sectors(dst, count);
-            disc::ready(sector, count);
+            disc::announce(sector, count);
             schedule(now() + delay(count) + cd_ee_seek_cycles(sector, count), Job{kJobFsvIopRead, sector, count, dst});
             return false;
         case 0x0E: set_ee32(ret, 2); return true;

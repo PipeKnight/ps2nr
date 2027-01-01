@@ -2,17 +2,24 @@
 #include "ps2/disc_bundle.hpp"
 #include "ps2/hitch.hpp"
 #include "ps2/os.hpp"
+#ifndef __EMSCRIPTEN__
+#include "disc_beside.hpp"
+#endif
 #include "disc_folder.hpp"
 #include "load_stats.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <set>
 #include <string_view>
+#include <thread>
 
 namespace ps2::disc {
 
@@ -21,6 +28,25 @@ namespace {
 std::FILE *g_file = nullptr;
 Reader g_reader;
 Probe g_probe;
+#ifndef __EMSCRIPTEN__
+std::unique_ptr<Beside> g_beside;  // PS2_DISC_BESIDE=1; after g_reader, so that it ends first
+#endif
+
+std::size_t from_image(std::uint64_t offset, void *out, std::size_t bytes) {
+#ifndef __EMSCRIPTEN__
+    if (g_beside) {
+        const auto started = std::chrono::steady_clock::now();
+        const std::size_t got = g_beside->read(offset, out, bytes);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+        static std::atomic<int> lines{0};
+        if (ms > 250 && lines++ < 20)  // so that a slow disk can be told from a slow computer
+            std::fprintf(stderr, "[disc] the game waited %.1f s for the disk: %zu sectors at sector %llu\n", ms / 1000, bytes / kSector, static_cast<unsigned long long>(offset / kSector));
+        return got;
+    }
+#endif
+    return g_reader(offset, out, bytes);
+}
+
 std::uint64_t g_size = 0;
 std::uint32_t g_layer1 = 0;
 std::map<std::string, Entry> g_index;
@@ -149,6 +175,9 @@ bool open(const std::string &path) {
 }
 
 bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe) {
+#ifndef __EMSCRIPTEN__
+    g_beside.reset();  // it uses the old reader and has to end before the old image is closed
+#endif
     g_reader = std::move(reader);
     g_probe = std::move(probe);
     g_size = size;
@@ -174,6 +203,22 @@ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe prob
                  static_cast<unsigned long long>(g_size / kSector), g_layer1);
     g_indexed = true;
     if (!os::env("PS2_DISC_CHECK").empty()) self_check();
+#ifndef __EMSCRIPTEN__
+    // PS2_TEST_SLOW_DISC=<ms>,<every>: for tests, every n-th read of the image takes that much longer, beside the game or not
+    const std::string slow = os::env("PS2_TEST_SLOW_DISC");
+    if (const auto comma = slow.find(','); comma != std::string::npos)
+        g_reader = [read = std::move(g_reader), pause = std::atoi(slow.c_str()), every = std::max(1, std::atoi(slow.c_str() + comma + 1)), n = 0](std::uint64_t offset, void *out, std::size_t bytes) mutable {
+            if (++n % every == 0) std::this_thread::sleep_for(std::chrono::milliseconds(pause));
+            return read(offset, out, bytes);
+        };
+    if (!g_probe && os::env("PS2_DISC_BESIDE") == "1") {
+        g_beside = std::make_unique<Beside>(g_reader, g_size);
+        // The thread may still fetch ahead when the program ends. It has to stop before anything that the image's reader uses is gone, and the order in
+        // which the data of several files is destroyed is open: another one on Windows than elsewhere.
+        [[maybe_unused]] static const int registered = std::atexit([] { g_beside.reset(); });
+        std::fprintf(stderr, "[disc] the image is read beside the game (PS2_DISC_BESIDE=0 turns it off)\n");
+    }
+#endif
     return true;
 }
 
@@ -189,7 +234,7 @@ bool read(std::uint32_t sector, std::uint32_t count, void *out) {
     const std::size_t want = static_cast<std::size_t>(count) * kSector;
     if (cost::on()) cost::g_disc_bytes += want;
     const auto started = hitch::on() ? hitch::Clock::now() : hitch::Clock::time_point{};
-    const std::size_t got = g_reader(static_cast<std::uint64_t>(sector) * kSector, out, want);
+    const std::size_t got = from_image(static_cast<std::uint64_t>(sector) * kSector, out, want);
     if (hitch::on()) {  // PS2_HITCH_LOG=<ms>: a disc read that held the game up (one third of the limit, since a frame has other work too)
         const double ms = hitch::ms_since(started);
         if (ms > hitch::threshold_ms() / 3) std::fprintf(stderr, "[hitch] disc read of %u sectors at sector %u (%.1f MB) took %.1f ms\n", count, sector, want / 1048576.0, ms);
@@ -234,8 +279,22 @@ void self_check() {
 
 }
 
+void announce(std::uint32_t sector, std::uint32_t count) {
+    const std::uint64_t offset = static_cast<std::uint64_t>(sector) * kSector;
+    const std::size_t bytes = static_cast<std::size_t>(count) * kSector;
+#ifndef __EMSCRIPTEN__
+    if (g_beside) return g_beside->announce(offset, bytes);
+#endif
+    if (g_probe) g_probe(offset, bytes);
+}
+
 bool ready(std::uint32_t sector, std::uint32_t count) {
-    return !g_probe || g_probe(static_cast<std::uint64_t>(sector) * kSector, static_cast<std::size_t>(count) * kSector);
+    const std::uint64_t offset = static_cast<std::uint64_t>(sector) * kSector;
+    const std::size_t bytes = static_cast<std::size_t>(count) * kSector;
+#ifndef __EMSCRIPTEN__
+    if (g_beside) return true;  // read() waits for what is not there yet: a game that hears "not yet" can hang in a film
+#endif
+    return !g_probe || g_probe(offset, bytes);
 }
 
 namespace {
@@ -280,7 +339,7 @@ bool read_boot_file(const std::string &path, std::size_t limit, std::vector<std:
     }
     out.resize(entry->size);
     // Boot is host I/O. Guest read() pads short sector reads with zeroes; here every file byte must be present.
-    if (g_reader(offset, out.data(), out.size()) != out.size()) {
+    if (from_image(offset, out.data(), out.size()) != out.size()) {
         out.clear();
         why = path + ": short read from the disc image";
         return false;

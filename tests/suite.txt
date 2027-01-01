@@ -114,6 +114,7 @@ push  ps2cdvdseektest off
 push  ps2cdvdeeseektest
 push  ps2cdvdeeseektest off
 push  ps2cdvdreadytest
+push  ps2discbesidetest
 push  ps2cdvdcommandstest
 push  ps2cdvdstreamstattest
 push  ps2disclayerstest

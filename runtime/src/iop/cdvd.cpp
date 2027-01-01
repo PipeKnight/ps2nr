@@ -202,7 +202,7 @@ bool start_read(std::uint32_t lsn, std::uint32_t sectors, std::uint32_t buffer, 
     g_cd.read_lsn = lsn;
     g_cd.read_thread = trace_thread();
     g_cd.read_next = lsn + sectors;
-    disc::ready(lsn, sectors);
+    disc::announce(lsn, sectors);
     schedule(g_cd.read_start + read_cycles(sectors), Job{kJobCdRead, lsn, sectors, buffer});
     return true;
 }
@@ -289,7 +289,7 @@ void install_cdvd() {
             g_cd.command = kFuncSeek;
             g_cd.read_thread = trace_thread();
             g_cd.read_next = lsn;
-            disc::ready(lsn, 1);
+            disc::announce(lsn, 1);
             schedule(now() + std::max<std::uint64_t>(usec_to_cycles(400), far), Job{kJobCdRead, lsn, 0, 0, kSeekJob});
             c.r[2] = 1;
         }
@@ -462,19 +462,20 @@ void install_cdvd() {
         disc::read(g_st.position, sectors, data.data());
         for (std::size_t i = 0; i < data.size(); ++i) write8(dst + static_cast<std::uint32_t>(i), data[i]);
         g_st.position += sectors;
+        disc::announce(g_st.position, sectors);  // the next read wants as much again
         c.r[2] = sectors;
     });
     def("cdvdman", 58, "sceCdStSeek", [](Cpu &c) {
         if (trace_cd()) std::fprintf(stderr, "[cd] StSeek %u (was at %u)\n", arg(c, 0), g_st.position);
         g_st.position = arg(c, 0);
-        disc::ready(g_st.position, g_st.buffer_sectors ? g_st.buffer_sectors : 16u);
+        disc::announce(g_st.position, g_st.buffer_sectors ? g_st.buffer_sectors : 16u);
         c.r[2] = 1;
     });
     def("cdvdman", 59, "sceCdStStart", [](Cpu &c) {
         if (trace_cd()) std::fprintf(stderr, "[cd] StStart %u (was at %u)\n", arg(c, 0), g_st.position);
         g_st.position = arg(c, 0);
         g_st.active = true;
-        disc::ready(g_st.position, g_st.buffer_sectors ? g_st.buffer_sectors : 16u);
+        disc::announce(g_st.position, g_st.buffer_sectors ? g_st.buffer_sectors : 16u);
         c.r[2] = 1;
     });
     def("cdvdman", 60, "sceCdStStat", [](Cpu &c) {
@@ -492,7 +493,7 @@ void install_cdvd() {
     def("cdvdman", 77, "sceCdStSeekF", [](Cpu &c) {
         if (trace_cd()) std::fprintf(stderr, "[cd] StSeekF %u (was at %u)\n", arg(c, 0), g_st.position);
         g_st.position = arg(c, 0);
-        disc::ready(g_st.position, g_st.buffer_sectors ? g_st.buffer_sectors : 16u);
+        disc::announce(g_st.position, g_st.buffer_sectors ? g_st.buffer_sectors : 16u);
         c.r[2] = 1;
     });
     def("cdvdman", 78, "sceCdPOffCallback", [](Cpu &c) { c.r[2] = 0; });

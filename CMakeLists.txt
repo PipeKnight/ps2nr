@@ -984,6 +984,13 @@ if(NOT EMSCRIPTEN)
     if(WIN32)
         target_link_libraries(ps2cdvdseektest PRIVATE synchronization)
     endif()
+    # the disc image read beside the game, which must not notice it (PS2_DISC_BESIDE, no game needed): ninja ps2discbesidetest
+    add_executable(ps2discbesidetest EXCLUDE_FROM_ALL tests/disc_beside.cpp)
+    target_include_directories(ps2discbesidetest PRIVATE runtime/src)
+    target_link_libraries(ps2discbesidetest PRIVATE ps2runtime)
+    if(WIN32)
+        target_link_libraries(ps2discbesidetest PRIVATE synchronization)
+    endif()
     # cdvdman's sceCdSeek (#7) ends with sceCdCallback(4) and sceCdDiskReady (#13) says not ready while a command runs (issues 276 and 277, no game needed): ninja ps2cdvdreadytest
     add_executable(ps2cdvdreadytest EXCLUDE_FROM_ALL tests/cdvd_ready.cpp)
     target_include_directories(ps2cdvdreadytest PRIVATE runtime/src)
