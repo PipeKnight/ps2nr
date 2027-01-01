@@ -230,7 +230,7 @@ test = "tests/second_start.py"
 id = "help.log"
 name = "Log and crash report"
 found = ["host/main.cpp", "crash::test_parse"]
-untested = "only the folding of repeated lines has a test"
+test = "tests/crash_report.py"
 
 [[feature]]
 id = "help.bundle"

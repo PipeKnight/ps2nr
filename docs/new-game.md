@@ -111,7 +111,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | Memory cards with staged writes and backups | Working | `tests/card_writer.py` |
 | Quick saves | Working | `tests/quick_load_pads.py` |
 | A second start is refused while the game runs | Working | `tests/second_start.py` |
-| Log and crash report | Working | no test: only the folding of repeated lines has a test |
+| Log and crash report | Working | `tests/crash_report.py` |
 | One file for a report, without private data, made on request | Unavailable: the engine cannot make one yet |  |
 | The F1 menu can be used with a controller | Working | `tests/menu_with_pad.py` |
 | High contrast, languages, less flashing | Unavailable: the engine has none of them yet |  |
