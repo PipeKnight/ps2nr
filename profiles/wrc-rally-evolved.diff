@@ -317,8 +317,8 @@
 +    graphics_wait(work, nullptr);
  }
  
- bool open_window(bool fullscreen) {
-@@ -3287,8 +3384,6 @@
+ // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
+@@ -3294,8 +3391,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -327,7 +327,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3315,6 +3410,10 @@
+@@ -3322,6 +3417,10 @@
      // Window dimensions and the guest's aspect ratio are independent.
      int width = ps2::g_options.widescreen ? 1280 : 960, height = 720;
      const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
@@ -338,7 +338,7 @@
      if (!requested.empty()) {
          int w = 0, h = 0;
          char tail = 0;
-@@ -3331,6 +3430,7 @@
+@@ -3338,6 +3437,7 @@
          if (guard) ::fullscreen::set(g_window, true);
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
@@ -346,7 +346,7 @@
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
                       fullscreen ? "desktop fullscreen" : "windowed");
      }
-@@ -3546,8 +3646,8 @@
+@@ -3553,8 +3653,8 @@
      // (while_window_answers). The live resolution switch, the same kind of work, gets the same through while_busy (system.hpp). wgpu's
      // device, queue and pipelines may be made on any thread; the surface is made and set up below (attach_gpu), on this thread as before.
      // Only on Windows: the other systems keep their path as it was.
@@ -357,7 +357,7 @@
  #else
      ps2::init_graphics();
  #endif
-@@ -3580,6 +3680,9 @@
+@@ -3587,6 +3687,9 @@
          // Windows marks the window "not responding" and ends the program when it is clicked (ee_live.cpp, while_pumping).
          ps2::g_options.keep_alive = [] { poll(); };
          const int result = emulate();
@@ -367,7 +367,7 @@
          ps2::gs::close_backend();  // before its window and the libraries under it go, as in the branch with threads below
          finish_audio();
  #ifdef __APPLE__
-@@ -3657,6 +3760,9 @@
+@@ -3664,6 +3767,9 @@
          if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
      }
      emulation.join();
@@ -2613,8 +2613,8 @@
 +#include <functional>
 +
  bool open_window(bool fullscreen);
+ void tell_player(const char *title, const char *text);  // a message box, before there is a window
  int run_window(const std::function<int()> &emulate);
- // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- /dev/null
 +++ b/tests/game_format.cpp
 @@ -0,0 +1,89 @@

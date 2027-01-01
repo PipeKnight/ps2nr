@@ -655,7 +655,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -3238,6 +3316,7 @@
+@@ -3245,6 +3323,7 @@
      g_keys_path = ps2::os::env("PS2_KEYS");
      if (g_keys_path.empty()) g_keys_path = ps2::quick_folder("keys.ini");  // next to the memory card, like the quick saves
      if (wheel::enabled()) {
@@ -1002,7 +1002,7 @@
  
 --- a/runtime/src/iop/sio2.cpp
 +++ b/runtime/src/iop/sio2.cpp
-@@ -1160,7 +1160,16 @@
+@@ -1177,7 +1177,16 @@
      s.pod(g_stat);
      s.deque(g_in);
      s.deque(g_out);

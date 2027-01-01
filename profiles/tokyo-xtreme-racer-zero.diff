@@ -122,7 +122,7 @@
  }
  
  double audio_seconds() { return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency()); }
-@@ -3331,6 +3376,7 @@
+@@ -3338,6 +3383,7 @@
          if (guard) ::fullscreen::set(g_window, true);
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
@@ -603,8 +603,8 @@
 +#include <functional>
 +
  bool open_window(bool fullscreen);
+ void tell_player(const char *title, const char *text);  // a message box, before there is a window
  int run_window(const std::function<int()> &emulate);
- // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
 @@ -25,7 +25,7 @@

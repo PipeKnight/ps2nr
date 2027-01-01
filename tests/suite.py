@@ -97,7 +97,7 @@ def missing():
     targets = set(re.findall(r'add_executable\((ps2\w*)', cmake)) - {'ps2run', 'ps2web'}
     scripts = {f'tests/{p.name}' for p in (ROOT / 'tests').iterdir() if p.suffix in ('.py', '.ps1')} - {'tests/suite.py'}
     here = {name for name in listed if name.endswith(('.py', '.ps1')) and not (ROOT / name).is_file()}
-    return sorted((targets | scripts) - listed), sorted(here | {n for n in listed if n.startswith('ps2')} - targets - profile)
+    return sorted((targets | scripts) - listed), sorted(here | {n for n in listed if n.startswith('ps2')} - targets - profile - {'ps2run'})
 
 
 def powershell():

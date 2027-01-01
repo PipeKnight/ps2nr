@@ -549,8 +549,8 @@
 +    if (told) menu_paint(false);  // the menu, another note or nothing
  }
  
- bool open_window(bool fullscreen) {
-@@ -3287,8 +3391,6 @@
+ // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
+@@ -3294,8 +3398,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -559,7 +559,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3315,6 +3417,10 @@
+@@ -3322,6 +3424,10 @@
      // Window dimensions and the guest's aspect ratio are independent.
      int width = ps2::g_options.widescreen ? 1280 : 960, height = 720;
      const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
@@ -570,7 +570,7 @@
      if (!requested.empty()) {
          int w = 0, h = 0;
          char tail = 0;
-@@ -3399,6 +3505,11 @@
+@@ -3406,6 +3512,11 @@
      if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
      ps2::set_quick_audio([](ps2::QuickAudio event) {
          if (event == ps2::QuickAudio::hold) {
@@ -582,7 +582,7 @@
              g_pipe->hold_menu_audio(true);
              return;
          }
-@@ -3540,18 +3651,13 @@
+@@ -3547,18 +3658,13 @@
  }
  
  int run_window(const std::function<int()> &emulate) {
@@ -605,7 +605,7 @@
      g_other_renderer = ps2::gs::backend_on();
      g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
      g_auto_scale.enabled = g_auto_scale.enabled && !g_other_renderer && g_scale_now == 2;
-@@ -3613,6 +3719,7 @@
+@@ -3620,6 +3726,7 @@
              waits().emulation_frame();
          }
      };
@@ -615,7 +615,7 @@
          ps2::start_vu_thread();
 --- a/host/window.hpp
 +++ b/host/window.hpp
-@@ -14,7 +14,7 @@
+@@ -15,7 +15,7 @@
  int run_window(const std::function<int()> &emulate);
  // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
  // run_window that can take long (loading what earlier runs compiled). See window.cpp.
@@ -1126,7 +1126,7 @@
  
 --- a/runtime/src/iop/sio2.cpp
 +++ b/runtime/src/iop/sio2.cpp
-@@ -1160,7 +1160,16 @@
+@@ -1177,7 +1177,16 @@
      s.pod(g_stat);
      s.deque(g_in);
      s.deque(g_out);
@@ -1213,7 +1213,7 @@
  #include "ps2/hide_home.hpp"
  #include "ps2/os.hpp"
  #include "ps2/ppm.hpp"
-@@ -761,6 +762,7 @@
+@@ -762,6 +763,7 @@
  #endif
  
  int main(int argc, char **argv) {

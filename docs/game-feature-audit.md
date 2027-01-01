@@ -82,7 +82,7 @@ Each of these was found in several released games, which is why the setup belong
 | Fault | Fix and test |
 |---|---|
 | The Windows program passes on a closed input; Python stops with error 50 or 6 | An empty input for every child, in Python and in the EXE. The test starts the real functions with an unusable input. Kaido Battle 2 (4139e38, 1a6b027). |
-| A second start opens a game without a memory card, or waits silently for up to 30 minutes | Refuse with a message and exit code 3. The setup lock says whether a setup or a game holds it. TOCA (8f30352), Enthusia (ce7df8e). A later engine option should retry for the card and then end, which closes the remaining gap. |
+| A second start opens a game without a memory card, or waits silently for up to 30 minutes | Refuse with a message and exit code 3. The setup lock says whether a setup or a game holds it. TOCA (8f30352), Enthusia (ce7df8e). The engine does the same for its window now, with `tests/second_start.py`. |
 | Closing the program leaves compilers and the game running | A Windows job object and a watcher for the whole process tree. An editor opened from F1 has to survive a normal end. WRC (2001), `tools/together.py` (92a5148) and its test. |
 | Closing while a library is unpacked blocks every later start | Unpack aside, check, then move. Repair an already damaged folder. Drift 2, `complete-downloads`. ps2nr's `scripts/fetch_lib.sh` and `fetch_wgpu.sh` need the same check. |
 | An EXE saved by a browser refuses to load itself | Read the bytes instead of loading the marked file. Rally Evolved (4436a1b). Test the finished EXE with the mark set. |

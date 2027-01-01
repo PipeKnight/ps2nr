@@ -163,7 +163,7 @@
  #include "ps2/crash.hpp"
  #include "ps2/disc.hpp"
  #include "ps2/disc_bundle.hpp"
-@@ -715,6 +716,7 @@
+@@ -716,6 +717,7 @@
      const std::string pictures = ps2::g_options.frames_dir;
      ps2::g_options.frames_dir.clear();  // the emulation thread must not read the picture back itself
      ps2::g_options.sync_pictures = true;
@@ -171,7 +171,7 @@
      ps2::start_render_thread();
      if (!std::getenv("PS2_NO_VU_THREAD")) {
          ps2::start_vu_thread();
-@@ -739,6 +741,7 @@
+@@ -740,6 +742,7 @@
      while (!done.load())
          if (ps2::render_pending(false, pictures.empty() ? none : save, nullptr, 8.0) == ps2::Rendered::idle) ps2::wait_render_work(4);
      emulation.join();
@@ -555,8 +555,8 @@
 +    graphics_wait(work, nullptr);
  }
  
- bool open_window(bool fullscreen) {
-@@ -3287,8 +3315,6 @@
+ // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
+@@ -3294,8 +3322,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -565,7 +565,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3546,8 +3572,8 @@
+@@ -3553,8 +3579,8 @@
      // (while_window_answers). The live resolution switch, the same kind of work, gets the same through while_busy (system.hpp). wgpu's
      // device, queue and pipelines may be made on any thread; the surface is made and set up below (attach_gpu), on this thread as before.
      // Only on Windows: the other systems keep their path as it was.
@@ -576,7 +576,7 @@
  #else
      ps2::init_graphics();
  #endif
-@@ -3580,6 +3606,9 @@
+@@ -3587,6 +3613,9 @@
          // Windows marks the window "not responding" and ends the program when it is clicked (ee_live.cpp, while_pumping).
          ps2::g_options.keep_alive = [] { poll(); };
          const int result = emulate();
@@ -586,7 +586,7 @@
          ps2::gs::close_backend();  // before its window and the libraries under it go, as in the branch with threads below
          finish_audio();
  #ifdef __APPLE__
-@@ -3593,6 +3622,8 @@
+@@ -3600,6 +3629,8 @@
          ps2::post_present();
          const auto t1 = WaitLog::Clock::now();
          pace();
@@ -595,7 +595,7 @@
          hold_for_menu();
          if (ps2::hitch::on()) {  // PS2_HITCH_LOG=<ms>: a frame of the emulation thread that took long, and what it waited for (docs/hitches.md)
              static auto last = WaitLog::Clock::now();
-@@ -3613,6 +3644,7 @@
+@@ -3620,6 +3651,7 @@
              waits().emulation_frame();
          }
      };
@@ -603,7 +603,7 @@
      ps2::start_render_thread();
      if (!std::getenv("PS2_NO_VU_THREAD")) {
          ps2::start_vu_thread();
-@@ -3657,6 +3689,10 @@
+@@ -3664,6 +3696,10 @@
          if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
      }
      emulation.join();
@@ -1693,7 +1693,7 @@
              std::vector<std::uint8_t> fresh(static_cast<std::size_t>(h.arg0) * 16);
 --- a/runtime/src/iop/sio2.cpp
 +++ b/runtime/src/iop/sio2.cpp
-@@ -1160,7 +1160,16 @@
+@@ -1177,7 +1177,16 @@
      s.pod(g_stat);
      s.deque(g_in);
      s.deque(g_out);

@@ -690,7 +690,7 @@
  #include "crash.hpp"
  #include "ps2/crash.hpp"
  #include "ps2/disc.hpp"
-@@ -126,7 +128,8 @@
+@@ -127,7 +129,8 @@
                   "              [--disc image.iso] [--memcard card.ps2] [--pal | --ntsc] [--trace-syscalls] [--trace-io] [--trace-threads]\n"
                   "              [--trace-iop] [--trace-iop-hle] [--frames-dir dir] [--frame-every n] [--frame-at n]...\n"
                   "              [--press frame:button[+button][:frames]]... [--window] [--fullscreen]\n"
@@ -700,7 +700,7 @@
                   "              [--record file] [--no-record] [--replay file [--replay-continue]] [--rtc seconds] [--game-dir dir]\n");
      return 2;
  }
-@@ -899,6 +902,13 @@
+@@ -900,6 +903,13 @@
      std::string load_path, given_game_dir;
      bool no_record = false, patches_given = false;
      ps2::g_options.disc_program = from_disc;
@@ -714,7 +714,7 @@
      for (int i = 0; i < argc; ++i) {
          const std::string a = argv[i];
          ps2::g_options.command_line += (i ? " " : "") + (a.find_first_of(" \t") == std::string::npos ? a : "\"" + a + "\"");
-@@ -921,7 +931,24 @@
+@@ -922,7 +932,24 @@
          }
          else if (a == "--misses" && i + 1 < argc) ps2::g_options.misses_path = argv[++i];
          else if (a == "--trace-syscalls") ps2::g_options.trace_syscalls = true;
@@ -740,7 +740,7 @@
          else if (a == "--language" && i + 1 < argc) {
              // the language the console is set to, which multi-language discs (Urban Reign PAL: en fr de es it) show their text in
              ps2::g_options.language = language_number(argv[++i]);
-@@ -978,6 +1005,7 @@
+@@ -979,6 +1006,7 @@
          else return usage();
      }
      // A 16:9 picture that comes with a patch list but with no words of its own to switch is built into the game (Options::widescreen_built).
@@ -748,7 +748,7 @@
      ps2::g_options.widescreen_built = ps2::g_options.widescreen && patches_given && ps2::g_options.wide_patches.empty();
      if (ps2::g_options.widescreen_built) std::fprintf(stderr, "[wide] the 16:9 picture comes with this game's patches: the widescreen switch is off\n");
  #ifdef PS2_WINDOW
-@@ -1154,6 +1182,13 @@
+@@ -1162,6 +1190,13 @@
          // Segments are in EE RAM and live analysis owns its ELF bytes; release the host boot buffer.
          std::vector<std::uint8_t>().swap(disc_elf);
          ps2::boot(entry, args);
@@ -762,7 +762,7 @@
          if (load_path == "newest") {  // the newest quick save (F5) of this game
              load_path = ps2::quick_newest_state();
              if (load_path.empty()) std::fprintf(stderr, "[state] there is no quick save yet: starting from the beginning\n");
-@@ -1177,6 +1212,9 @@
+@@ -1185,6 +1220,9 @@
          const int result = ps2::run();
  #ifdef PS2_PROFILE
          if (profile) write_profile(profile);
@@ -2163,7 +2163,7 @@
      if (!mixed) {
          const auto size = ps2::render_extent::read();
          if (!size.empty() && size.front() == '0' + cur_scale) {
-@@ -3247,14 +3536,30 @@
+@@ -3254,14 +3543,30 @@
          if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges or 0 to 5, ignored\n", word.c_str());
      }
      g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
@@ -2201,7 +2201,7 @@
      // The inner resolution: PS2_SCALE when it is set, else the 'scale' line of keys.ini (the quick menu writes it), else 1. It is read
      // when the graphics start (run_window, after this), so setting it here is in time.
      g_scale_locked = !ps2::os::env("PS2_SCALE").empty();
-@@ -3272,12 +3577,7 @@
+@@ -3279,12 +3584,7 @@
              std::fprintf(stderr, "[video] %s asks for the pcsx2 renderer, which is not in this program: the classic one draws\n", g_keys_path.c_str());
          }
      }
@@ -2215,7 +2215,7 @@
      g_size_locked = !ps2::os::env("PS2_WINDOW_SIZE").empty();
      SDL_Rect screen{};
      if (SDL_GetDisplayUsableBounds(0, &screen) != 0) screen = {};
-@@ -3287,10 +3587,7 @@
+@@ -3294,10 +3594,7 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -2227,7 +2227,7 @@
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
      g_scale_next = g_scale_now;
      ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
-@@ -3303,17 +3600,20 @@
+@@ -3310,17 +3607,20 @@
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
@@ -2250,7 +2250,7 @@
      const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
      if (!requested.empty()) {
          int w = 0, h = 0;
-@@ -3329,6 +3629,8 @@
+@@ -3336,6 +3636,8 @@
      g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
      if (g_window) {
          if (guard) ::fullscreen::set(g_window, true);
@@ -2259,7 +2259,7 @@
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
-@@ -3555,6 +3857,7 @@
+@@ -3562,6 +3864,7 @@
      g_other_renderer = ps2::gs::backend_on();
      g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
      g_auto_scale.enabled = g_auto_scale.enabled && !g_other_renderer && g_scale_now == 2;
@@ -2267,7 +2267,7 @@
      std::fprintf(stderr, "[window] %s\n", !g_gpu_present ? "presenting through SDL" : ps2::gs::backend_on() ? "presented by PCSX2's renderer" : "presenting through WebGPU");
      if (g_other_renderer && ps2::gs::backend_automatic()) {  // said once, in the title bar, for as long as the start note
          g_notice_text = "No graphics chip for the classic renderer here: PCSX2's draws. F1 = menu";
-@@ -3585,6 +3888,10 @@
+@@ -3592,6 +3895,10 @@
  #ifdef __APPLE__
          destroy_metal_view();
  #endif
@@ -2278,7 +2278,7 @@
          return finish_window_run(result);
      }
      ps2::g_options.on_vblank = [] {
-@@ -3666,6 +3973,7 @@
+@@ -3673,6 +3980,7 @@
      wheel_force::stop();
      wheel::close();
      if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
@@ -3815,7 +3815,7 @@
          put(3, static_cast<std::uint8_t>(raw));
          put(4, static_cast<std::uint8_t>(raw >> 8));
          if (p.mode != kDigital) {
-@@ -1137,6 +1140,10 @@
+@@ -1154,6 +1157,10 @@
      if (pad >= 0 && pad < kHostPads && axis >= 0 && axis < 4) g_pads[pad].axes[axis] = value;
  }
  

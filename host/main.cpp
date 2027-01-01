@@ -10,6 +10,7 @@
 #include "ps2/iop_live.hpp"
 #include "ps2/vu_live.hpp"
 #include "switch_file.hpp"
+#include "../runtime/src/iop/sio2.hpp"
 #include "../runtime/src/live_build.hpp"
 #ifdef PS2_GS_PCSX2
 #include "../runtime/src/gs/backend.hpp"
@@ -1084,6 +1085,13 @@ int main(int argc, char **argv) {
     // The window says which game runs: PS2_WINDOW_TITLE when a launcher sets it, else the disc's serial.
     if (window && ps2::os::env("PS2_WINDOW_TITLE").empty())
         if (const std::string serial = disc_serial(program_location); !serial.empty()) ps2::os::set_env("PS2_WINDOW_TITLE", serial);
+    // One run at a time has the memory card. A second window would have none, and the player would notice when the game cannot save.
+    // So it is said now, with the exit code 3 for a launcher. PS2_SECOND_START=1 starts it all the same, without a card.
+    if (window && ps2::os::env("PS2_SECOND_START") != "1" && !ps2::iop::sio2::claim_card(std::chrono::seconds(5))) {
+        std::fprintf(stderr, "[mc] the game is already running with the memory card %s: this second start ends here\n", ps2::g_options.memcard_path.c_str());
+        tell_player("The game is already running", "Close the other window first.\n\nTwo windows would write their saves over each other's.");
+        return 3;
+    }
     if (window && !open_window(fullscreen)) return 1;
     if (window) ps2::crash::enter_thread(ps2::crash::Thread::Gpu);  // this thread shows the pictures from now on
 #endif

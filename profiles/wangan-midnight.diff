@@ -802,7 +802,7 @@
  std::uint32_t cd_tray_req(std::uint32_t mode);
 --- a/runtime/src/iop/sio2.cpp
 +++ b/runtime/src/iop/sio2.cpp
-@@ -1160,7 +1160,16 @@
+@@ -1177,7 +1177,16 @@
      s.pod(g_stat);
      s.deque(g_in);
      s.deque(g_out);

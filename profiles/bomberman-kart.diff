@@ -650,7 +650,7 @@
      static bool tex_wide = false;
      if (w != g_tex_w || h != g_tex_h || tex_wide != ps2::g_options.widescreen) {
          if (w != g_tex_w || h != g_tex_h) {
-@@ -3248,6 +3309,14 @@
+@@ -3255,6 +3316,14 @@
      }
      g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
      load_keys();
@@ -740,7 +740,7 @@
      else if (port == 2) memory_card(at, out_size);
      else if (device == 0x5FFFFu || device == 0x00030064u || port >= 2) no_device();
      else controller(port, at, out_size);
-@@ -1145,6 +1148,8 @@
+@@ -1162,6 +1165,8 @@
      if (pad >= 0 && pad < kHostPads) g_pads[pad].connected = g_plugged[pad] = connected;
  }
  
@@ -749,7 +749,7 @@
  std::uint16_t rumble(int pad) { return pad >= 0 && pad < kHostPads ? g_feel[pad].rumble.load(std::memory_order_relaxed) : 0; }
  
  }
-@@ -1160,7 +1165,22 @@
+@@ -1177,7 +1182,22 @@
      s.pod(g_stat);
      s.deque(g_in);
      s.deque(g_out);
@@ -773,7 +773,7 @@
          s.pod(g_pads);
          s.pod(g_mtap);
      } else {
-@@ -1179,6 +1199,7 @@
+@@ -1196,6 +1216,7 @@
          }
          g_predicted_pages.clear();
      } else if (s.loading()) {
@@ -783,14 +783,14 @@
              std::copy(std::begin(kLibpadMotors), std::end(kLibpadMotors), f.motors);
 --- a/runtime/src/iop/sio2.hpp
 +++ b/runtime/src/iop/sio2.hpp
-@@ -26,6 +26,7 @@
+@@ -27,6 +27,7 @@
  void set_axis(int pad, int axis, std::uint8_t value);
  void set_pressure(int pad, int button, std::uint8_t value);
  void set_connected(int pad, bool connected);
 +bool saved_pad(int pad);  // connection in the last state loaded from disk
  std::uint16_t rumble(int pad);
+ bool claim_card(std::chrono::milliseconds patience);  // false: another run has the memory card
  void flush_cards();
- void flush_cards_now(bool hurry);
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
 @@ -203,6 +203,49 @@

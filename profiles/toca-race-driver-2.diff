@@ -114,7 +114,7 @@
 +#endif
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -790,6 +790,18 @@
+@@ -791,6 +791,18 @@
          argv = utf8_argv.data();
      }
  #endif
@@ -346,7 +346,7 @@
  }
  
  double audio_seconds() { return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency()); }
-@@ -3331,6 +3394,7 @@
+@@ -3338,6 +3401,7 @@
          if (guard) ::fullscreen::set(g_window, true);
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
@@ -1223,7 +1223,7 @@
          g_stale_bytes = end - first;
 --- a/runtime/src/iop/sio2.cpp
 +++ b/runtime/src/iop/sio2.cpp
-@@ -1160,7 +1160,13 @@
+@@ -1177,7 +1177,13 @@
      s.pod(g_stat);
      s.deque(g_in);
      s.deque(g_out);
@@ -1703,8 +1703,8 @@
 +#include <functional>
 +
  bool open_window(bool fullscreen);
+ void tell_player(const char *title, const char *text);  // a message box, before there is a window
  int run_window(const std::function<int()> &emulate);
- // Runs `work` on a helper thread while this thread (the window's) takes the window's messages, for work between open_window and
 --- a/runtime/src/gs/gpu/gpu.hpp
 +++ b/runtime/src/gs/gpu/gpu.hpp
 @@ -56,7 +56,7 @@

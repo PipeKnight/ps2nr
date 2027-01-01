@@ -100,7 +100,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | Sound goes on with another device when one is unplugged | Working | no test: not written yet |
 | Memory cards with staged writes and backups | Working | `tests/card_writer.py` |
 | Quick saves | Working | `tests/quick_load_pads.py` |
-| A second start is refused while the game runs | Unavailable: the second run plays without a card |  |
+| A second start is refused while the game runs | Working | `tests/second_start.py` |
 | Log and crash report | Working | no test: only the folding of repeated lines has a test |
 | One file for a report, without private data, made on request | Unavailable: the engine cannot make one yet |  |
 | The F1 menu can be used with a controller | Working | no test: the page of keys has a test, the way through the menu has none |

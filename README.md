@@ -856,7 +856,8 @@ A quick save is the whole machine in one file: memory, registers, all the chips.
 which is written through a temporary file that is forced to the disk before it takes the old one's place, so it is always a whole
 card. Before the card file is replaced, a copy of it goes to `<card>.backups\` (once per run, then at most every 15 minutes; the
 newest 10 are kept). The card is checked when the game starts (the error-check bytes of every page): a damaged one is put aside as
-`<card>.damaged-<time>.ps2` and the newest good copy takes its place. Only one run at a time can use a card file.
+`<card>.damaged-<time>.ps2` and the newest good copy takes its place. Only one run at a time can use a card file. A second window waits five seconds for the first one to
+close, then says that the game is already running and ends with exit code 3. `PS2_SECOND_START=1` starts it all the same, without a card.
 
 Every window run records the pad and, every 15 frames, a fingerprint of the machine. Playing that recording again without a
 window shows whether the game goes exactly the same way, and where it first differs. That, and comparing the whole machine and

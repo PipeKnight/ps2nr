@@ -598,7 +598,7 @@
  // line it is about is ignored, the rest still counts.
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -789,6 +789,10 @@
+@@ -790,6 +790,10 @@
          argc = wide_argc;
          argv = utf8_argv.data();
      }
@@ -1876,7 +1876,7 @@
      ps2host::mic_stop();
      if (g_sound_played && g_pipe) {
          if (const SDL_AudioDeviceID id = g_audio.exchange(0)) SDL_CloseAudioDevice(id);  // the device thread stops here
-@@ -3241,11 +3496,7 @@
+@@ -3248,11 +3503,7 @@
          wheel::load(ps2::os::path(g_keys_path).parent_path() / "wheel.ini");
          wheel::scan();
      }
@@ -1889,7 +1889,7 @@
      g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
      load_keys();
      // Widescreen: the 'widescreen' line of keys.ini (the quick menu writes it) wins over --widescreen, so the player's last choice stays.
-@@ -3260,6 +3511,7 @@
+@@ -3267,6 +3518,7 @@
      g_scale_locked = !ps2::os::env("PS2_SCALE").empty();
      if (!g_scale_locked && g_keys.scale >= 1) {
          ps2::os::set_env("PS2_SCALE", std::to_string(g_keys.scale));
@@ -1897,7 +1897,7 @@
          std::fprintf(stderr, "[video] resolution %dx from %s (scale = %d)\n", g_keys.scale, g_keys_path.c_str(), g_keys.scale);
      }
      // Who draws, the same way: PS2_GS when it is set, else the 'renderer' line of keys.ini, else the painter.
-@@ -3331,6 +3583,7 @@
+@@ -3338,6 +3590,7 @@
          if (guard) ::fullscreen::set(g_window, true);
          int actual_w = 0, actual_h = 0;
          SDL_GetWindowSize(g_window, &actual_w, &actual_h);
@@ -1905,7 +1905,7 @@
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
                       fullscreen ? "desktop fullscreen" : "windowed");
      }
-@@ -3428,6 +3681,61 @@
+@@ -3435,6 +3688,61 @@
      return true;
  }
  
@@ -1967,7 +1967,7 @@
  #ifdef __linux__
  // A window run whose game stops (no new frame) used to stay silent: the owner closed the window, nothing answered, the compositor's
  // "not responding" window killed the process, and the log ended without a word about where the threads were. This watches the frame
-@@ -3659,13 +3967,13 @@
+@@ -3666,13 +3974,13 @@
      emulation.join();
      ps2::gs::close_backend();
      ps2::flush_memory_card();
@@ -1985,7 +1985,7 @@
      std::fflush(nullptr);
 --- a/host/window.hpp
 +++ b/host/window.hpp
-@@ -1,17 +1,18 @@
+@@ -1,18 +1,19 @@
  #pragma once
 -
 -#include <functional>
@@ -2002,6 +2002,7 @@
 +#include <string>
 +
  bool open_window(bool fullscreen);
+ void tell_player(const char *title, const char *text);  // a message box, before there is a window
  int run_window(const std::function<int()> &emulate);
 +// the quick menu in a small window before the game starts; writes the given keys.ini (0 play, 10 closed)
 +int settings_window(const std::string &keys_path);

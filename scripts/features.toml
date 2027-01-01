@@ -223,7 +223,8 @@ test = "tests/quick_load_pads.py"
 [[feature]]
 id = "saves.second-start"
 name = "A second start is refused while the game runs"
-missing = "the second run plays without a card"
+found = ["host/main.cpp", "claim_card"]
+test = "tests/second_start.py"
 
 [[feature]]
 id = "help.log"

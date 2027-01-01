@@ -3221,6 +3221,13 @@ void while_window_answers(const std::function<void()> &work) {
     helper.join();
 }
 
+// Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
+void tell_player(const char *title, const char *text) {
+    const std::string driver = ps2::os::env("SDL_VIDEODRIVER");
+    if (driver == "dummy" || driver == "offscreen" || ps2::os::env("PS2_MESSAGE_BOX") == "0") return;
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title, text, nullptr);
+}
+
 bool open_window(bool fullscreen) {
     const std::string script = ps2::os::env("PS2_PAD_SCRIPT"), pad_log = ps2::os::env("PS2_PAD_LOG"), no_beep = ps2::os::env("PS2_NO_BEEP");
     g_beep_on = no_beep.empty() || no_beep == "0";
