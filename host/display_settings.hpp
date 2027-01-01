@@ -70,6 +70,7 @@ inline int next_format(int now, int step, bool camera) {
 struct Values {
     int hz = 0;               // 50 or 60 pictures a second in a game that can do both, 0 no line
     int vsync = -1;           // 1 on, 0 off, -1 no line
+    int fullscreen = -1;      // the same
     bool less_lag = false, show_speed = false;
     Size window;              // 0x0: no line
 };
@@ -87,14 +88,15 @@ inline bool read(const std::string &name, const std::string &value, Values &v, s
         else problem = "hz is 50 or 60, ignored";
         return true;
     }
-    if (name != "vsync" && name != "lesslag" && name != "showspeed") return false;
+    if (name != "vsync" && name != "fullscreen" && name != "lesslag" && name != "showspeed") return false;
     if (name == "vsync" && value == "auto") {
         v.vsync = -1;
         return true;
     }
     const bool on = value == "on" || value == "1", off = value == "off" || value == "0";
-    if (!on && !off) problem = (name == "vsync" ? "vsync" : name == "lesslag" ? "less_lag" : "show_speed") + std::string(" is on or off, ignored");
+    if (!on && !off) problem = (name == "vsync" ? "vsync" : name == "fullscreen" ? "fullscreen" : name == "lesslag" ? "less_lag" : "show_speed") + std::string(" is on or off, ignored");
     else if (name == "vsync") v.vsync = on;
+    else if (name == "fullscreen") v.fullscreen = on;
     else if (name == "lesslag") v.less_lag = on;
     else v.show_speed = on;
     return true;

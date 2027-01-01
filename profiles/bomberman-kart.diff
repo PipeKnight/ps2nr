@@ -95,7 +95,7 @@
          if (name == "sharp2d") {
              const std::string v = squash(value);
              int found = -1;
-@@ -838,6 +871,10 @@
+@@ -841,6 +874,10 @@
          "# before), sharp (the default: each texel keeps its colour, its edges stay smooth) or sharpest. Used when the game starts;\n"
          "# the quick menu (F1) writes it here. PS2_SHARP_2D (0, 1, 2), when it is set, wins over this line.\n"
          "# sharp_2d = sharp\n"
@@ -106,7 +106,7 @@
          "\n# The picture pace, for a game that runs too fast because it moves on once per picture: 30 holds it to one new picture every\n"
          "# second TV refresh, as a real PS2 shows it (20: every third). 60 or off turns it off, also for a game the program paces by\n"
          "# itself. Used when the game starts. PS2_PACE, when it is set, wins over this line. When the log's last [pace] line says the game\n"
-@@ -869,6 +906,7 @@
+@@ -872,6 +909,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -114,7 +114,7 @@
      return t;
  }
  
-@@ -892,9 +930,9 @@
+@@ -895,9 +933,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -127,7 +127,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -964,6 +1002,26 @@
+@@ -967,6 +1005,26 @@
      return true;
  }
  
@@ -598,7 +598,7 @@
      // In the background the system sends nothing new, but the last stick and trigger would stay as they were: the game would go on with them.
      // (A test script goes on without the window in front.)
      const bool unfocused = g_background && g_script.empty();
-@@ -1357,6 +1396,9 @@
+@@ -1361,6 +1400,9 @@
          v.sharp_now = g_sharp_now;
          v.sharp_next = g_sharp_next;
          v.sharp_locked = g_sharp_locked;
@@ -608,7 +608,7 @@
          v.tex_pack_loaded = ps2::tex_pack_loaded();
          v.tex_pack_on = ps2::tex_pack_on();
          v.overscan = g_overscan;
-@@ -1815,6 +1857,17 @@
+@@ -1819,6 +1861,17 @@
          set_notice(std::string("Texture pack: ") + (ps2::tex_pack_on() ? "on" : "off") + " (this run)");
          std::fprintf(stderr, "[menu] texture pack switched %s for this run\n", ps2::tex_pack_on() ? "on" : "off");
          break;
@@ -626,7 +626,7 @@
      case Command::sharp_2d:
          if (g_sharp_locked) {
              set_notice("Text and menus are set by PS2_SHARP_2D; remove it to choose here");
-@@ -2278,7 +2331,9 @@
+@@ -2282,7 +2335,9 @@
  #endif
      static start_hint::Hint hint;
      static const bool hint_wanted = ps2::os::env("PS2_START_HINT") != "0";
@@ -637,7 +637,7 @@
          std::fprintf(stderr, "[window] the player is told: %s\n", start_hint::kText);
          g_note_text = start_hint::kText;
          g_note_until = SDL_GetTicks() + start_hint::kMilliseconds;
-@@ -2470,6 +2525,12 @@
+@@ -2474,6 +2529,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -650,7 +650,7 @@
      if (w != g_tex_w || h != g_tex_h) {
          if (g_texture) SDL_DestroyTexture(g_texture);
          g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
-@@ -3198,6 +3259,14 @@
+@@ -3202,6 +3263,14 @@
      }
      g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
      load_keys();

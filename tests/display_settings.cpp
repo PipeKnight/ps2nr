@@ -44,6 +44,10 @@ int main() {
     check(rate_line(rate) == "Pictures a second:  < 60 >" && std::string(rate_help(rate)) == "From the next start on.", "another rate waits for the next start");
     rate.rate_state = State::locked;
     check(rate_line(rate) == "Pictures a second: 50" && rate_line(rate).size() <= kPageChars && std::string(rate_help(Shown{})).size() <= kPageChars, "a rate from outside");
+    problem.clear();
+    check(v.fullscreen == -1 && read("fullscreen", "on", v, problem) && v.fullscreen == 1 && read("fullscreen", "0", v, problem) && v.fullscreen == 0 && problem.empty(), "full screen");
+    check(read("fullscreen", "maybe", v, problem) && v.fullscreen == 0 && problem == "fullscreen is on or off, ignored", "full screen with an unknown word");
+    problem.clear();
     Values autos = v;
     check(read("vsync", "auto", autos, problem) && read("windowsize", "auto", autos, problem) && autos.vsync == -1 && autos.window == Size{}, "auto is the same as no line");
     const Size own{960, 720}, screen{1920, 1040};

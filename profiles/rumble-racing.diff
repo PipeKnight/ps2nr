@@ -85,7 +85,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -869,6 +894,7 @@
+@@ -872,6 +897,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -93,7 +93,7 @@
      return t;
  }
  
-@@ -892,9 +918,9 @@
+@@ -895,9 +921,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -106,7 +106,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -964,6 +990,26 @@
+@@ -967,6 +993,26 @@
      return true;
  }
  
@@ -376,7 +376,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -2470,6 +2477,12 @@
+@@ -2474,6 +2481,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {

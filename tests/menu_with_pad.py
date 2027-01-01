@@ -103,6 +103,11 @@ check(locked[0] == ["16:9", "set at the start, not switched"] and not locked[1],
 check(kept[0] == ["16:9", "16:9", after] and kept[1] == {"picture_format": after}, "one from a start window is written, and the menu can change it", str(kept[:2]))
 check(older[0] == ["16:9", after] and older[1] == {"picture_format": after, "widescreen": "off"}, "the older line counts, and both lines follow the menu", str(older[:2]))
 check(wide[0][1:] == (["4:3"] if camera else ["16:9"]), "the wide camera from keys.ini", str(wide[:2]))
+# Full screen is kept as well: the key F11 and the row in F1 write it, and the next start reads it. A start as full screen does not write it.
+code, log, keys = run("key:F11")
+check(code == 0 and re.search("^fullscreen = on", keys, re.M), "full screen is written", keys[-300:])
+code, log, after_f11 = run("key:F11", "fullscreen = on\n")
+check(code == 0 and re.search(r"\[video\] requested .*desktop fullscreen", log) and after_f11.strip() == "fullscreen = off", "and read by the next start, which can go back", log[-600:] + after_f11)
 for name, got, size in (("4:3", plain, "960x720"), ("16:9", locked, "1280x720"), ("the older line", older, "1280x720"), ("wide", wide, "1280x720" if camera else "960x720")):
     check(f"[video] requested {size}" in got[2], f"the window opens in the shape of the picture: {name}", "\n".join(line for line in got[2].splitlines() if "[video]" in line))
 

@@ -1217,8 +1217,12 @@ void cycle_look(int step = 1) {
 
 // --- the quick menu ---
 
+void save_display(const char *key, const char *name, const std::string &value);
+
 void toggle_fullscreen() {
     fullscreen::set(g_window, !fullscreen::is_on(g_window));
+    g_keys.display.fullscreen = fullscreen::is_on(g_window);
+    save_display("fullscreen", "fullscreen", display_settings::word(g_keys.display.fullscreen == 1));
 }
 
 void window_pixels(int &w, int &h) {
@@ -3265,6 +3269,10 @@ bool open_window(bool fullscreen) {
     if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
     g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
     g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
+    if (!fullscreen && g_keys.display.fullscreen == 1) {
+        fullscreen = true;
+        std::fprintf(stderr, "[video] full screen from %s\n", g_keys_path.c_str());
+    }
     const bool guard = fullscreen && ::fullscreen::needs_guard();  // X11 without a window manager: see full_screen.hpp
     Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (fullscreen && !guard ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0u);
 #ifdef __APPLE__
