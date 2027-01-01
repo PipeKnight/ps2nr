@@ -7,10 +7,33 @@
 #include <cstdio>
 #include <initializer_list>
 
+#ifdef __GLIBC__
+#include <csignal>
+#include <execinfo.h>
+#include <unistd.h>
+#endif
+
 #if defined(__linux__) && defined(SDL_VIDEO_DRIVER_X11)
 namespace {
 
 int g_failed = 0;
+
+// A program that waits for the X server for ever says where (it happened once in CI, right after the window manager had started)
+#ifdef __GLIBC__
+void stuck(int) {
+    void *frames[40];
+    backtrace_symbols_fd(frames, backtrace(frames, 40), 2);
+    _exit(3);
+}
+void watch() {
+    void *first[1];
+    backtrace(first, 1);  // loads what it needs now, not in the handler
+    std::signal(SIGALRM, stuck);
+    alarm(40);
+}
+#else
+void watch() {}
+#endif
 
 void check(SDL_Window *window, const char *what, bool full) {
     for (const Uint32 end = SDL_GetTicks() + 600; SDL_GetTicks() < end; SDL_Delay(5))
@@ -37,6 +60,8 @@ void check(SDL_Window *window, const char *what, bool full) {
 }  // namespace
 
 int main(int argc, char **) {
+    watch();
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (SDL_Init(SDL_INIT_VIDEO) != 0 || !SDL_GetCurrentVideoDriver() || SDL_strcmp(SDL_GetCurrentVideoDriver(), "x11")) {
         std::printf("needs SDL's x11 driver\n");
         return 2;
