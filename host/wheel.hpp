@@ -140,13 +140,14 @@ inline bool ready = false, armed = false;
 // The steering counts from the middle of its axis to the end, as the device tells it: 0 is straight. Where the wheel happened to stand when it was asked for does not
 // matter. A pedal is different: its released place is at one end, and not at the same one for every device, so that place is measured.
 inline Binding steering(const std::string &id, int index, int place) { return {id, index, 0, place < 0 ? -32768 : 32767, 'a'}; }
-// Files from before may have the place of the wheel at that time as its middle
+// Files from before may have the place of the wheel at that time as its middle. Who set a short way to full lock keeps that way: they have driven with it.
 inline void straighten(Profile &p) {
     Binding &l = p.map[kLeft], &r = p.map[kRight];
     if (!l.set() || !l.same(r) || l.kind != 'a' || l.same_way(r) || (!l.idle && !r.idle)) return;
+    if (std::abs(l.end - l.idle) < 4096 || std::abs(r.end - r.idle) < 4096) return;  // nothing to steer with: asked for again
     for (Binding *b : {&l, &r}) {
-        const int way = b->end < b->idle ? -1 : 1;
-        if (b->end * way < 16384) b->end = way < 0 ? -32768 : 32767;
+        const int way = b->end < b->idle ? -1 : 1, travel = (b->end - b->idle) * way;
+        if (b->end * way < 16384) b->end = travel < 16384 ? travel * way : way < 0 ? -32768 : 32767;
         b->idle = 0;
     }
 }

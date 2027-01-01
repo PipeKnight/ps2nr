@@ -135,7 +135,7 @@
      ps2::disc::SelfBundleInfo bundle_info;
 --- a/host/wheel.hpp
 +++ b/host/wheel.hpp
-@@ -607,7 +607,7 @@
+@@ -608,7 +608,7 @@
      return {bit(kBrake), bit(kGas)};
  }
  
@@ -144,7 +144,7 @@
      if (!ready || asking() || !connected()) { armed = false; return; }
      auto axis = [](int i) {
          const double low = active.dead / 100.0, high = i < 2 ? active.range / 100.0 : 1.0;
-@@ -621,6 +621,12 @@
+@@ -622,6 +622,12 @@
      if (steering != 0) lx = static_cast<std::uint8_t>(128 + std::lround(steering * (steering > 0 ? 127 : 128)));
      for (std::size_t i = kButtons; i < active.map.size(); ++i)
          if (const int button = button_now(actions()[i], driving); button && travel(active.map[i]) > 0.5) pressed |= static_cast<std::uint16_t>(1u << (button - 1));
@@ -1535,7 +1535,7 @@
  
  #include <algorithm>
  #include <cmath>
-@@ -537,12 +538,12 @@
+@@ -569,12 +570,12 @@
      unplug(0), plug(0), pump();
      check(on(0), "a break shorter than one picture is not shown to the game");
      drives(0, 0), out(0), later();
@@ -1553,7 +1553,7 @@
      out(0);
      check(on(0), "player 1 used the keyboard last: a controller that goes to sleep does not empty the port");
      in(0), drives(0, 0);
-@@ -770,6 +771,68 @@
+@@ -802,6 +803,68 @@
      return g_failed ? 1 : 0;
  }
  
@@ -1622,7 +1622,7 @@
  void test_start_hint() {
      const auto shown = [](int pictures, bool wanted, int menu_at, int other_until) {
          start_hint::Hint hint;
-@@ -1062,11 +1125,11 @@
+@@ -1094,11 +1157,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
  
@@ -1637,7 +1637,7 @@
  
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -1083,15 +1146,15 @@
+@@ -1115,15 +1178,15 @@
  
          keys_page(0);
          press({kRight, kGuide});
@@ -1657,7 +1657,7 @@
  
          // two controllers of the same model
          unplug(0);
-@@ -1253,6 +1316,7 @@
+@@ -1285,6 +1348,7 @@
          test_unknown_pads(profile.empty() || profile == "classic");
      }
      test_ports();

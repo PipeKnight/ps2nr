@@ -428,11 +428,43 @@ int test_wheel() {
     a = poll_state(0);
     check(!buttons(a) && !a[15] && !a[16], "released pedals");
 
-    // steering asked for once more, with the wheel resting a little to the side
+    // steering asked for once more, with the wheel resting a little to the side: the middle of the axis is straight all the same
     move(w, 0, 900), wheel::ask(wheel::kRight, false, now), wait(1200), move(w, 0, -32768), wait(1200), move(w, 0, 0), wait(400);
-    check(!wheel::asking() && wheel::ready && wheel::active.map[wheel::kRight].idle != wheel::active.map[wheel::kLeft].idle && released_reads(), "a released version also reads a line that was asked for alone");
+    check(!wheel::asking() && wheel::ready && !wheel::active.map[wheel::kRight].idle && !wheel::active.map[wheel::kLeft].idle, "a line that was asked for alone counts from the middle");
+    check(released_reads(), "a released version also reads a line that was asked for alone");
+    const auto asked = wheel::active.map;
     wheel::load(file);
-    check(wheel::ready && wheel::active.map[wheel::kRight].idle != wheel::active.map[wheel::kLeft].idle, "this version reads its own part");
+    {
+        bool same = wheel::ready;
+        for (std::size_t i = 0; i < asked.size(); ++i) same = same && wheel::active.map[i].same(asked[i]) && wheel::active.map[i].idle == asked[i].idle && wheel::active.map[i].end == asked[i].end;
+        check(same, "this version reads its own part");
+    }
+
+    // what players have from the released versions: the wheel stood a little to the side, and full lock is at the end of the axis or after a third of it
+    for (const bool sooner : {false, true}) {
+        std::string kept;
+        {
+            std::ifstream in(file);
+            kept.assign(std::istreambuf_iterator<char>(in), {});
+        }
+        {
+            std::ofstream old(file);
+            old << "wheel-v1 3 100\n";
+            for (int i = 0; i < 4; ++i)
+                old << asked[i].id << ' ' << asked[i].index << ' ' << (i < wheel::kGas ? 900 : asked[i].idle) << ' '
+                    << (i >= wheel::kGas || !sooner ? asked[i].end : i == wheel::kLeft ? 12000 : -10000) << '\n';
+            for (int i = 0; i < 5; ++i) old << "- -1 0 0\n";
+        }
+        released_wheel::load(file);
+        move(w, 0, 0), wheel::load(file), pump(), poll_state(0);
+        const int left = sooner ? 11100 : 32767, right = sooner ? -10900 : -32768;
+        const auto at = [&](int raw) { return move(w, 0, raw), static_cast<int>(poll_state(0)[7]); };
+        const int straight = at(0), full_left = at(left), full_right = at(right), half_left = at(left / 2), half_right = at(right / 2);
+        check(released_wheel::ready && wheel::ready && straight == 128 && full_left == 0 && full_right == 255 && half_left > 0 && half_left < 128 && half_right > 128 && half_right < 255,
+              "a released version's file, full lock %s: %d %d %d %d %d", sooner ? "after a third" : "at the end", full_left, half_left, straight, half_right, full_right);
+        move(w, 0, 0);
+        std::ofstream(file) << kept;
+    }
 
     // a file of the version before
     wheel::load(file);

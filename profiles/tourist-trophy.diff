@@ -86,7 +86,7 @@
  #include <filesystem>
  #include <fstream>
  #include <cstring>
-@@ -479,6 +481,83 @@
+@@ -511,6 +513,83 @@
      return g_failed ? 1 : 0;
  }
  
@@ -170,7 +170,7 @@
  SDL_Joystick *plug_unknown(int axes, int buttons, int hats, std::initializer_list<int> triggers, SDL_JoystickType type);
  void unplug_unknown(SDL_Joystick *j);
  
-@@ -770,21 +849,6 @@
+@@ -802,21 +881,6 @@
      return g_failed ? 1 : 0;
  }
  
@@ -192,7 +192,7 @@
  int main() {
      std::setvbuf(stdout, nullptr, _IONBF, 0);
      SDL_SetMainReady();
-@@ -808,6 +872,34 @@
+@@ -840,6 +904,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
  
@@ -227,7 +227,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -1254,6 +1346,27 @@
+@@ -1286,6 +1378,27 @@
      }
      test_ports();
      test_start_hint();

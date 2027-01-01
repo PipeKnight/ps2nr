@@ -256,6 +256,8 @@ int main() {
         check(got == "0 -32768 0 32767 -32768 32000 -30000", "one that ends before the middle: " + got);
         got = read(32767, 300, -30000);
         check(got == "0 32767 0 -30000 -32768 32000 -30000", "an axis the other way round keeps its directions and its ends: " + got);
+        got = read(12000, 900, -10000);
+        check(got == "0 11100 0 -10900 -32768 32000 -30000", "a short way to full lock stays as short: " + got);
         got = read(-25000, 0, 25000);
         check(got == "0 -25000 0 25000 -32768 32000 -30000", "one with the right middle stays as it is: " + got);
     }

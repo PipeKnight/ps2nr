@@ -127,7 +127,7 @@
  
  #include <algorithm>
  #include <cmath>
-@@ -479,6 +479,67 @@
+@@ -511,6 +511,67 @@
      return g_failed ? 1 : 0;
  }
  
@@ -195,7 +195,7 @@
  SDL_Joystick *plug_unknown(int axes, int buttons, int hats, std::initializer_list<int> triggers, SDL_JoystickType type);
  void unplug_unknown(SDL_Joystick *j);
  
-@@ -537,12 +598,12 @@
+@@ -569,12 +630,12 @@
      unplug(0), plug(0), pump();
      check(on(0), "a break shorter than one picture is not shown to the game");
      drives(0, 0), out(0), later();
@@ -213,7 +213,7 @@
      out(0);
      check(on(0), "player 1 used the keyboard last: a controller that goes to sleep does not empty the port");
      in(0), drives(0, 0);
-@@ -770,6 +831,70 @@
+@@ -802,6 +863,70 @@
      return g_failed ? 1 : 0;
  }
  
@@ -284,7 +284,7 @@
  void test_start_hint() {
      const auto shown = [](int pictures, bool wanted, int menu_at, int other_until) {
          start_hint::Hint hint;
-@@ -800,6 +925,11 @@
+@@ -832,6 +957,11 @@
      ps2::iop::sio2::reset();
      if (wheel::enabled()) return test_wheel();
      pump();
@@ -296,7 +296,7 @@
  
      std::printf("port 1 with no controller (the keyboard drives it)\n");
      {
-@@ -808,6 +938,34 @@
+@@ -840,6 +970,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
  
@@ -331,7 +331,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -1253,6 +1411,7 @@
+@@ -1285,6 +1443,7 @@
          test_unknown_pads(profile.empty() || profile == "classic");
      }
      test_ports();

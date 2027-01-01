@@ -811,7 +811,7 @@
  // The page "Steering wheel" (wheel.hpp) with a virtual wheel of 2 axes, 14 buttons and a hat, and pedals with 3 axes. PS2_WHEEL_ACTIONS names the lines.
  int test_wheel() {
      auto file = std::filesystem::temp_directory_path() / ("ps2padtest-" + std::to_string(SDL_GetPerformanceCounter()) + ".ini");  // not the player's
-@@ -770,21 +787,6 @@
+@@ -802,21 +819,6 @@
      return g_failed ? 1 : 0;
  }
  
@@ -833,7 +833,7 @@
  int main() {
      std::setvbuf(stdout, nullptr, _IONBF, 0);
      SDL_SetMainReady();
-@@ -877,12 +879,41 @@
+@@ -909,12 +911,41 @@
      // until it is closed, and pressing Guide again closes it
      check(buttons(poll_state(0)) == 0, "Guide/Xbox/PS button: no PS2 button (it has none; it opens the quick menu)");
      button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);
@@ -879,7 +879,7 @@
      const char *profile = SDL_getenv("PS2_PAD_PROFILE");
      const bool racing = profile && std::string(profile) == "racing-triggers";
      std::printf("triggers with pressure (%s layout)\n", racing ? "racing" : "classic");
-@@ -971,9 +1002,10 @@
+@@ -1003,9 +1034,10 @@
          pump();
          check(g_virtual[0].rumbles > 0 && g_virtual[0].high == 0xFFFF && std::abs(g_virtual[0].low - static_cast<int>(std::sqrt(0xC0 / 255.0) * 65535.0)) < 64,
                "game asks for small motor on, large motor 0xC0: the controller gets low %u high %u", g_virtual[0].low, g_virtual[0].high);
@@ -891,7 +891,7 @@
          poll_state(0, 1, 0xFF);
          pump();
          unplug(0);
-@@ -1063,10 +1095,16 @@
+@@ -1095,10 +1127,16 @@
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
  
          key(SDL_SCANCODE_SPACE, true);
@@ -910,7 +910,7 @@
  
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -1083,15 +1121,15 @@
+@@ -1115,15 +1153,15 @@
  
          keys_page(0);
          press({kRight, kGuide});
