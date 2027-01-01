@@ -651,6 +651,9 @@ You need git, clang, CMake, Ninja, Python 3, the SDL2 development files and a Vu
 `bash scripts/setup.sh --native-only` and `bash scripts/port.sh mygame "My Game.iso" --native-only`, and run the line it
 prints. Checked on CachyOS with an NVIDIA graphics card.
 
+To work on the engine itself on Ubuntu 24.04, `bash scripts/dev_machine.sh` names everything the tools and tests need, and
+`--install` installs it. It needs no graphics card.
+
 **macOS:** [n0madic](https://github.com/n0madic) is the macOS maintainer: builds and tests it on an Apple Silicon Mac and looks after Mac issues and pull requests. GitHub also builds every change on macOS.
 
 ## Playing

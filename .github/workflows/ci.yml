@@ -361,6 +361,27 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  fresh-machine:
+    # scripts/dev_machine.sh on an Ubuntu that has nothing yet, so a new machine can be set up with it at any time.
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - name: It names what is missing and changes nothing
+        run: |
+          if bash scripts/dev_machine.sh; then exit 1; fi
+          if command -v clang++; then exit 1; fi
+      - name: It installs the tools and builds the recompilers
+        run: bash scripts/dev_machine.sh --install
+      - name: Nothing is missing any more, and the packages for Windows and for measuring exist
+        run: |
+          bash scripts/dev_machine.sh
+          apt-get install -y --no-install-recommends --dry-run wine wine64 linux-tools-generic hyperfine > /dev/null
+
   web:
     # The browser build (scripts/build_web.sh): compile the runtime with the pinned Emscripten SDK so it can't stop
     # compiling unnoticed again. No game, no tests: building ps2runtime is the check.
