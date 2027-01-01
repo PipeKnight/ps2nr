@@ -73,6 +73,8 @@ Most players start the program with a double-click. [scripts/StartWindow.cs](../
 
 [scripts/GameFolder.cs](../scripts/GameFolder.cs) belongs to it. At the first start it asks where the game's files go, and everything lies in that one folder: memory card, keys, quick saves, logs, the build tools and the compiled game. It finds the folder again after an update and after the program was moved. It can also move the files, to another drive too. They are copied and compared first, and only then the old folder goes. A game gives it the name of the folder, the space it needs and the name of its memory card, so that it never takes the folder of another game.
 
+[scripts/DiscImage.cs](../scripts/DiscImage.cs) looks into the chosen image for the window. It knows plain and raw images, reads `SYSTEM.CNF` by the rules of the engine's own setup, and says which disc it is when it is the wrong one. A game gives it the names of the boot programs it accepts, one for each edition.
+
 ## What counts as an adapter
 
 A feature needs an adapter only when the engine cannot know the answer: which camera is active, which words of memory hold a time step, which button is the brake, whether the car is in a race. Anything a developer would otherwise copy from another port belongs in the engine. The core stays free of racing code. The wide camera shows the form: [ps2/wide.hpp](../runtime/include/ps2/wide.hpp) holds everything that is the same in all games, and the game's own [ps2/wide_game.hpp](../runtime/include/ps2/wide_game.hpp) says where the camera is and which shapes are flat. The empty adapter costs nothing. Racing features sit in an optional layer and report **needs a game adapter** or stay out of the report of a game without that genre.
@@ -131,6 +133,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | A slow computer gets as long as it needs for the setup | Working: with a setup that waits with `scripts/patience.py` | `tests/setup_patience.py` |
 | Start window on Windows: the disc image, and the settings of F1 | Working: with a package that builds `scripts/StartWindow.cs` into its start program | `tests/start_window.ps1` |
 | One folder for everything on Windows, which the player chooses and can move | Working: with a package that builds `scripts/GameFolder.cs` into its start program | `tests/game_folder.ps1` |
+| A wrong disc image is named before the setup begins, on Windows | Working: with a package that builds `scripts/DiscImage.cs` into its start program | `tests/disc_image.ps1` |
 | Setup with disc check, progress, repair and updates | Unavailable: each port has its own copy |  |
 <!-- end -->
 

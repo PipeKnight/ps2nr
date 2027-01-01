@@ -2,7 +2,8 @@
 // is (C# 5, the compiler that every Windows has) and hands it its names. The form comes from my start windows of WRC: Rally Evolved, WRC II Extreme,
 // Kaido Battle 2 and Rumble Racing (MIT, PipeKnight).
 //
-//     var window = new StartWindow(Title, "Your disc image (Europe, SLES-53191), .iso or .bin", note, WhatIsWrong, own settings...) {Kinds = "*.iso;*.bin"};
+//     var window = new StartWindow(Title, "Your disc image (Europe, SLES-53191), .iso or .bin", note,
+//         image => DiscImage.Wrong(image, "Kaido Racer, Europe, SLES-53191", "SLES_531.91"), own settings...) {Kinds = "*.iso;*.bin"};
 //     window.Add(list);                       // what scripts/start_settings.py printed for this game
 //     window.Load("start.txt", keys);         // keys: the keys.ini beside the memory card, which need not be there yet
 //     if (!window.Show(ref image)) return;    // closed

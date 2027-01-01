@@ -404,7 +404,7 @@ The start window for Windows (`scripts/StartWindow.cs`) comes from my ports of W
 [WRC II Extreme](https://github.com/PipeKnight/wrc-2-extreme), [Kaido Battle 2](https://github.com/PipeKnight/kaido-battle-2) and
 [Rumble Racing](https://github.com/PipeKnight/rumble-racing) (MIT, PipeKnight). New here: it reads and writes the same `keys.ini` as F1,
 and the list of its settings is made from the engine's source. The choice of the folder (`scripts/GameFolder.cs`) comes from
-WRC II Extreme and Kaido Battle 2 too.
+WRC II Extreme and Kaido Battle 2 too, and the quick look into the disc image (`scripts/DiscImage.cs`) from the start programs of twelve of my ports.
 The choice of 50 or 60 pictures a second comes from the
 [Bomberman Kart rate choice patch](https://github.com/PipeKnight/bomberman-kart/blob/main/patches/rate-choice.patch)
 (MIT, PipeKnight). A European game can have it when its clocks can follow another pace. Its port gives the program
