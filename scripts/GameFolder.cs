@@ -291,11 +291,26 @@ public class GameFolder {
         return new FileInfo(a).Length == new FileInfo(b).Length && Convert.ToBase64String(Sum(a)) == Convert.ToBase64String(Sum(b));
     }
 
-    // Nothing may move while the game could still save. The setup's program holds the first byte of setup.lock during a setup and while the game runs.
+    // Whether a setup or the game runs: its program holds the first byte of this file
+    public static bool Held(string from) {
+        string file = Path.Combine(from, @"cache\setup\setup.lock");
+        if (!File.Exists(file)) return false;
+        using (var stream = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) {
+            try {
+                stream.Lock(0, 1);
+                stream.Unlock(0, 1);
+                return false;
+            } catch (IOException) {
+                return true;
+            }
+        }
+    }
+
+    // Nothing may move while the game could still save.
     // The game can outlive it, for example when only the start program is closed; but Windows opens no running program for writing.
     public static void CheckNotRunning(string from) {
         const string running = "The game or its setup is still running. Please close it first.";
-        string cache = Path.Combine(from, "cache"), file = Path.Combine(cache, @"setup\setup.lock");
+        string cache = Path.Combine(from, "cache");
         if (!Directory.Exists(cache)) return;
         foreach (string program in Directory.EnumerateFiles(cache, "*.exe", SearchOption.AllDirectories)) {
             try {
@@ -304,15 +319,7 @@ public class GameFolder {
                 throw new IOException(running);
             } catch (UnauthorizedAccessException) {}  // marked as read-only
         }
-        if (!File.Exists(file)) return;
-        using (var stream = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) {
-            try {
-                stream.Lock(0, 1);
-                stream.Unlock(0, 1);
-            } catch (IOException) {
-                throw new IOException(running);
-            }
-        }
+        if (Held(from)) throw new IOException(running);
     }
 
     // Moves the files. Until the new folder is complete and remembered, the old one stays as it is and an error takes the new one away again.

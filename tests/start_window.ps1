@@ -94,6 +94,8 @@ public static class StartWindowTest {
              "the next start shows both", Chosen(form, "scale")));
         image = good;
         Check(!Show(New(folder), ref image, form => Get<Button>(form, "quit").PerformClick()) && image == good, "Quit starts nothing and changes nothing");
+        string known = wrong;
+        Show(New(folder), ref known, form => Check(Get<Label>(form, "state").Text == "This is another game.", "an image from before that does not fit: the window says why", Get<Label>(form, "state").Text));
         window.Always = false;
         window.Save(Path.Combine(folder, "start.txt"), keys);
         Check(!New(folder).Always, "the window can be switched off");

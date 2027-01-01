@@ -237,6 +237,7 @@ push  tests/start_settings.py
 push  @windows tests/start_window.ps1
 push  @windows tests/game_folder.ps1
 push  @windows tests/disc_image.ps1
+push  @windows @seconds=600 tests/start_program.ps1
 # Run-ahead needs runtime/src/snapshot_pages.cpp, which has no way yet to follow changed pages on a Mac (docs/qa-plan.md).
 push  @linux @x86 @seconds=600 tests/run_ahead.py {bin}/ps2snapshottest
 push  CXX={cxx} tests/gs_zero_line.py --runtime {runtime}

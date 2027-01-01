@@ -75,6 +75,8 @@ Most players start the program with a double-click. [scripts/StartWindow.cs](../
 
 [scripts/DiscImage.cs](../scripts/DiscImage.cs) looks into the chosen image for the window. It knows plain and raw images, reads `SYSTEM.CNF` by the rules of the engine's own setup, and says which disc it is when it is the wrong one. A game gives it the names of the boot programs it accepts, one for each edition.
 
+[scripts/StartProgram.cs](../scripts/StartProgram.cs) puts the three together, so a game writes only its names, its disc and its own settings. It fetches the build tools, starts the game's setup, refuses a second start, shows why a setup failed, and leaves nothing running when it is closed. [start-program.md](start-program.md) has the options, exit codes and messages.
+
 ## What counts as an adapter
 
 A feature needs an adapter only when the engine cannot know the answer: which camera is active, which words of memory hold a time step, which button is the brake, whether the car is in a race. Anything a developer would otherwise copy from another port belongs in the engine. The core stays free of racing code. The wide camera shows the form: [ps2/wide.hpp](../runtime/include/ps2/wide.hpp) holds everything that is the same in all games, and the game's own [ps2/wide_game.hpp](../runtime/include/ps2/wide_game.hpp) says where the camera is and which shapes are flat. The empty adapter costs nothing. Racing features sit in an optional layer and report **needs a game adapter** or stay out of the report of a game without that genre.
@@ -134,6 +136,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | Start window on Windows: the disc image, and the settings of F1 | Working: with a package that builds `scripts/StartWindow.cs` into its start program | `tests/start_window.ps1` |
 | One folder for everything on Windows, which the player chooses and can move | Working: with a package that builds `scripts/GameFolder.cs` into its start program | `tests/game_folder.ps1` |
 | A wrong disc image is named before the setup begins, on Windows | Working: with a package that builds `scripts/DiscImage.cs` into its start program | `tests/disc_image.ps1` |
+| Start program on Windows: a second start, a failed setup and its end are handled | Working: with a package that builds `scripts/StartProgram.cs` into its EXE | `tests/start_program.ps1` |
 | Setup with disc check, progress, repair and updates | Unavailable: each port has its own copy |  |
 <!-- end -->
 

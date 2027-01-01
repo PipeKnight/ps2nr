@@ -297,6 +297,13 @@ test = "tests/disc_image.ps1"
 with = "a package that builds `scripts/DiscImage.cs` into its start program"
 
 [[feature]]
+id = "setup.program"
+name = "Start program on Windows: a second start, a failed setup and its end are handled"
+found = ["scripts/StartProgram.cs", "class StartProgram"]
+test = "tests/start_program.ps1"
+with = "a package that builds `scripts/StartProgram.cs` into its EXE"
+
+[[feature]]
 id = "setup.kit"
 name = "Setup with disc check, progress, repair and updates"
 missing = "each port has its own copy"

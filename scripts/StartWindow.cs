@@ -236,7 +236,8 @@ public class StartWindow {
             var text = new Label {Left = 14, Top = 12, Width = 532, Height = 18, UseMnemonic = false, Text = disc};
             var path = new TextBox {Left = 14, Top = 32, Width = 440, Name = "image", Text = image, AccessibleName = disc};
             var browse = new Button {Left = 462, Top = 30, Width = 84, Height = 25, Name = "browse", Text = "Browse..."};
-            var state = new Label {Left = 14, Top = 60, Width = 532, Height = 34, Name = "state", UseMnemonic = false, AutoEllipsis = true, ForeColor = Color.Firebrick};
+            var state = new Label {Left = 14, Top = 60, Width = 532, Height = 34, Name = "state", UseMnemonic = false, AutoEllipsis = true, ForeColor = Color.Firebrick,
+                Text = String.IsNullOrEmpty(image) ? "" : Problem(image) ?? ""};  // why an image that was good is asked for again
             form.Controls.AddRange(new Control[] {text, path, browse, state});
             int top = 98;
             var boxes = new List<ComboBox>();
