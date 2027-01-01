@@ -277,8 +277,10 @@ with = "a setup that waits with `scripts/patience.py`"
 
 [[feature]]
 id = "setup.start-window"
-name = "Start window on Windows: disc image, folder and settings"
-missing = "each port has its own copy"
+name = "Start window on Windows: the disc image, and the settings of F1"
+found = ["scripts/StartWindow.cs", "class StartWindow"]
+test = "tests/start_window.ps1"
+with = "a package that builds `scripts/StartWindow.cs` into its start program"
 
 [[feature]]
 id = "setup.kit"

@@ -30,7 +30,7 @@
  std::string with_sharp_2d(const std::string &file_text, int sharp) { return with_line(file_text, "sharp2d", std::string("sharp_2d = ") + sharp_2d_word(sharp)); }
  
  std::string with_picture_format(const std::string &file_text, int format) {
-@@ -447,7 +449,8 @@
+@@ -458,7 +460,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
  
@@ -40,7 +40,7 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -455,8 +458,8 @@
+@@ -466,8 +469,8 @@
      set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
      set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
      set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
@@ -51,7 +51,7 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
-@@ -494,6 +497,29 @@
+@@ -505,6 +508,29 @@
      return c;
  }
  
@@ -81,7 +81,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -594,6 +620,13 @@
+@@ -605,6 +631,13 @@
              else bad("renderer is classic or pcsx2, ignored");
              continue;
          }
@@ -95,7 +95,7 @@
          if (name == "sharp2d") {
              const std::string v = squash(value);
              int found = -1;
-@@ -841,6 +874,10 @@
+@@ -852,6 +885,10 @@
          "# before), sharp (the default: each texel keeps its colour, its edges stay smooth) or sharpest. Used when the game starts;\n"
          "# the quick menu (F1) writes it here. PS2_SHARP_2D (0, 1, 2), when it is set, wins over this line.\n"
          "# sharp_2d = sharp\n"
@@ -106,7 +106,7 @@
          "\n# The picture pace, for a game that runs too fast because it moves on once per picture: 30 holds it to one new picture every\n"
          "# second TV refresh, as a real PS2 shows it (20: every third). 60 or off turns it off, also for a game the program paces by\n"
          "# itself. Used when the game starts. PS2_PACE, when it is set, wins over this line. When the log's last [pace] line says the game\n"
-@@ -872,6 +909,7 @@
+@@ -883,6 +920,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -114,7 +114,7 @@
      return t;
  }
  
-@@ -895,9 +933,9 @@
+@@ -906,9 +944,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -127,7 +127,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -967,6 +1005,26 @@
+@@ -978,6 +1016,26 @@
      return true;
  }
  
@@ -536,7 +536,7 @@
 +        std::fprintf(stderr, "[keys] the old default keys were unchanged: replaced by the driving layout\n");
 +    }
      if (have) keymap::parse(text, config, problems);
-     // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
+     // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
 @@ -1039,6 +1048,30 @@
      }
@@ -961,7 +961,7 @@
      int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
      std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
      int picture_format = -1;   // the quick menu's picture format (display_settings::Format), -1 when the file has no line for it
-@@ -94,6 +95,7 @@
+@@ -96,6 +97,7 @@
  const char *renderer_word(int renderer);  // "classic", "pcsx2"
  // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)
  std::string with_sharp_2d(const std::string &file_text, int sharp);
@@ -969,7 +969,7 @@
  const char *sharp_2d_word(int sharp);  // "soft", "sharp", "sharpest"
  // the same for the 'picture_format' line (4:3 / 16:9 / wide; the quick menu writes it the moment it switches). An older 'widescreen' line follows.
  std::string with_picture_format(const std::string &file_text, int format);
-@@ -152,6 +154,10 @@
+@@ -154,6 +156,10 @@
  // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
  void restore_default_inputs(Config &config, std::vector<int> &changed);
  Config defaults();

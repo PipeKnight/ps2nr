@@ -398,7 +398,11 @@ The picture format in F1 comes from
 [WRC II Extreme](https://github.com/PipeKnight/wrc-2-extreme) (MIT, PipeKnight): 4:3, 16:9 or, in a game with a camera adapter
 (`runtime/include/ps2/wide_game.hpp`), the wide camera, which shows more and stretches nothing. It is `picture_format = 4:3`, `16:9` or
 `wide` in `keys.ini`. An older `widescreen` line still counts. `PS2_PICTURE_FORMAT` with the same words counts for one run and locks the
-line in F1. A start window also sets `PS2_PICTURE_FORMAT_KEEP=1`, and then it is the player's choice from now on.
+line in F1. With `PS2_PICTURE_FORMAT_KEEP=1` it is the player's choice from now on.
+The start window for Windows (`scripts/StartWindow.cs`) comes from my ports of WRC: Rally Evolved,
+[WRC II Extreme](https://github.com/PipeKnight/wrc-2-extreme), [Kaido Battle 2](https://github.com/PipeKnight/kaido-battle-2) and
+[Rumble Racing](https://github.com/PipeKnight/rumble-racing) (MIT, PipeKnight). New here: it reads and writes the same `keys.ini` as F1,
+and the list of its settings is made from the engine's source.
 The choice of 50 or 60 pictures a second comes from the
 [Bomberman Kart rate choice patch](https://github.com/PipeKnight/bomberman-kart/blob/main/patches/rate-choice.patch)
 (MIT, PipeKnight). A European game can have it when its clocks can follow another pace. Its port gives the program

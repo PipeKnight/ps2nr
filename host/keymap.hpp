@@ -88,8 +88,10 @@ std::string with_look(const std::string &file_text, int look);
 // the same for the 'scale' line (the quick menu's resolution, used when the game starts the next time)
 std::string with_scale(const std::string &file_text, int scale);
 // the same for the 'renderer' line (the quick menu's renderer)
-// How a keys.ini starts that the Windows app wrote before the game's first start: it holds nothing but the renderer (app/app.ps1 has the same words).
+// How a keys.ini starts that the Windows app or the start window wrote before the game's first start: it holds nothing but the player's first
+// choices (app/app.ps1 and scripts/StartWindow.cs have the same words). full_file makes the whole file with these choices out of it.
 inline constexpr const char *kAppMark = "# written by the app before the first start";
+std::string full_file(const std::string &first);
 std::string with_renderer(const std::string &file_text, int renderer);
 const char *renderer_word(int renderer);  // "classic", "pcsx2"
 // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)

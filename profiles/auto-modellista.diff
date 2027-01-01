@@ -575,7 +575,7 @@
  std::string with_mute(const std::string &file_text, bool on) { return with_line(file_text, "mute", std::string("mute = ") + (on ? "on" : "off")); }
  std::string with_mute_background(const std::string &file_text, bool on) {
      return with_line(file_text, "muteinbackground", std::string("mute_in_background = ") + (on ? "on" : "off"));
-@@ -444,6 +447,7 @@
+@@ -455,6 +458,7 @@
  }
  
  bool is_reserved(int input) {
@@ -583,7 +583,7 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
  
-@@ -451,18 +455,18 @@
+@@ -462,18 +466,18 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
@@ -608,7 +608,7 @@
      set(Start, {SDL_SCANCODE_ESCAPE});
      set(Select, {SDL_SCANCODE_TAB, SDL_SCANCODE_BACKSPACE});
      set(Roll, {SDL_SCANCODE_LCTRL, kMouseX1});
-@@ -594,6 +598,14 @@
+@@ -605,6 +609,14 @@
              else bad("renderer is classic or pcsx2, ignored");
              continue;
          }
@@ -623,7 +623,7 @@
          if (name == "sharp2d") {
              const std::string v = squash(value);
              int found = -1;
-@@ -641,11 +653,6 @@
+@@ -652,11 +664,6 @@
              else config.volume = static_cast<int>(v);
              continue;
          }
@@ -635,7 +635,7 @@
          if (name == "mute" || name == "muteinbackground") {
              const std::string v = squash(value);
              bool &on = name == "mute" ? config.mute : config.mute_background;
-@@ -741,7 +748,7 @@
+@@ -752,7 +759,7 @@
              if (!lookup(token, input)) {
                  bad("'" + token + "' is not a key or mouse button, that one is ignored");
              } else if (is_reserved(input)) {
@@ -644,7 +644,7 @@
              } else if (std::find(inputs.begin(), inputs.end(), input) == inputs.end()) {
                  inputs.push_back(input);
              }
-@@ -776,8 +783,8 @@
+@@ -787,8 +794,8 @@
          "# Keys are written the English way: Space, Enter, Esc, Tab, Left Shift, Left Ctrl, Backspace, Up, Down, A, B, 1, 2, ...\n"
          "# and mean the place on the keyboard, whatever is printed there: on a German keyboard 'Z' is the key labelled Y.\n"
          "# Mouse: Left Mouse, Right Mouse, Middle Mouse, Mouse X1 and Mouse X2 (the two side buttons), Wheel Up, Wheel Down.\n"
@@ -655,7 +655,7 @@
          "# A line that cannot be read is ignored and written to the log (logs folder); the rest still works.\n"
          "\n";
      for (int a = 0; a < ActionCount; ++a) {
-@@ -809,21 +816,17 @@
+@@ -820,21 +827,17 @@
          "\n# The inner resolution: 1, 2, 3 or 4 times the console's (sharper, and more work for the graphics chip), up to 8 with the pcsx2\n"
          "# renderer. Used when the game starts; the quick menu (F1) writes it here. PS2_SCALE, when it is set, wins over this line.\n"
          "# scale = 1\n"
@@ -679,7 +679,7 @@
          "\n# The pictures a second in the corner of the picture: on or off. The quick menu (F1) writes it here.\n"
          "# show_speed = on\n"
          "\n# Pictures a second: 50 as on the disc, or 60, in a European game that can do both. The quick menu (F1) writes it here; it\n"
-@@ -859,8 +862,6 @@
+@@ -870,8 +873,6 @@
          "# name as the menu wrote it. sound_when_slow: stretched (no gaps when the game runs slow) or as_it_comes (with gaps);\n"
          "# PS2_AUDIO_STRETCH, when it is set, wins over that line.\n"
          "# volume = 100\n"
@@ -4923,8 +4923,8 @@
 +std::string with_headroom(const std::string &text, int db);
  std::string with_scale(const std::string &file_text, int scale);
  // the same for the 'renderer' line (the quick menu's renderer)
- // How a keys.ini starts that the Windows app wrote before the game's first start: it holds nothing but the renderer (app/app.ps1 has the same words).
-@@ -106,7 +107,6 @@
+ // How a keys.ini starts that the Windows app or the start window wrote before the game's first start: it holds nothing but the player's first
+@@ -108,7 +109,6 @@
  
  // the same for the lines of the quick menu's Sound page
  std::string with_volume(const std::string &file_text, int percent);

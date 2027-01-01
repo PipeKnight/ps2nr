@@ -148,7 +148,7 @@
 +        std::fprintf(stderr, "[keys] the old default keys were unchanged: replaced by the driving layout\n");
 +    }
      if (have) keymap::parse(text, config, problems);
-     // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
+     // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
 @@ -1351,6 +1358,9 @@
      if (g_menu.is_open()) {
@@ -2900,7 +2900,7 @@
  
  std::string squash(const std::string &text) {
      std::string out;
-@@ -443,11 +444,14 @@
+@@ -454,11 +455,14 @@
      }
  }
  
@@ -2916,7 +2916,7 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -494,6 +498,29 @@
+@@ -505,6 +509,29 @@
      return c;
  }
  
@@ -2946,7 +2946,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -573,6 +600,11 @@
+@@ -584,6 +611,11 @@
              else config.mouse_deadzone = v / 100.0;
              continue;
          }
@@ -2958,7 +2958,7 @@
          if (name == "look") {
              const std::string v = squash(value);
              int found = -1;
-@@ -872,6 +904,7 @@
+@@ -883,6 +915,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -2966,7 +2966,7 @@
      return t;
  }
  
-@@ -896,8 +929,8 @@
+@@ -907,8 +940,8 @@
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
          "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
@@ -2977,7 +2977,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -967,6 +1000,26 @@
+@@ -978,6 +1011,26 @@
      return true;
  }
  
@@ -3014,7 +3014,7 @@
      int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
      std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
      int picture_format = -1;   // the quick menu's picture format (display_settings::Format), -1 when the file has no line for it
-@@ -93,6 +94,7 @@
+@@ -95,6 +96,7 @@
  std::string with_renderer(const std::string &file_text, int renderer);
  const char *renderer_word(int renderer);  // "classic", "pcsx2"
  // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)
@@ -3022,7 +3022,7 @@
  std::string with_sharp_2d(const std::string &file_text, int sharp);
  const char *sharp_2d_word(int sharp);  // "soft", "sharp", "sharpest"
  // the same for the 'picture_format' line (4:3 / 16:9 / wide; the quick menu writes it the moment it switches). An older 'widescreen' line follows.
-@@ -152,6 +154,10 @@
+@@ -154,6 +156,10 @@
  // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
  void restore_default_inputs(Config &config, std::vector<int> &changed);
  Config defaults();

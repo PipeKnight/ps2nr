@@ -214,6 +214,17 @@ std::string with_sound_when_slow(const std::string &file_text, bool as_it_comes)
     return with_line(file_text, "soundwhenslow", std::string("sound_when_slow = ") + (as_it_comes ? "as_it_comes" : "stretched"));
 }
 
+std::string full_file(const std::string &first) {
+    std::string out = default_file_text();
+    for (std::size_t from = 0; from < first.size();) {
+        const std::size_t end = std::min(first.find('\n', from), first.size());
+        const std::string row = trim(first.substr(from, end - from));
+        if (!row.empty() && row[0] != '#' && row[0] != ';' && row[0] != '[' && row.find('=') != std::string::npos) out = with_line(out, squash(row.substr(0, row.find('='))), row);
+        from = end + 1;
+    }
+    return out;
+}
+
 std::string with_setting(const std::string &file_text, const std::string &key, const std::string &name, const std::string &value) {
     return with_line(file_text, key, name + " = " + value);
 }

@@ -288,7 +288,7 @@
 +        std::fprintf(stderr, "[keys] the old default keys were unchanged: replaced by the driving layout\n");
 +    }
      if (have) keymap::parse(text, config, problems);
-     // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
+     // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
 @@ -1130,20 +1147,28 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
@@ -3922,7 +3922,7 @@
  
  std::string squash(const std::string &text) {
      std::string out;
-@@ -447,7 +448,8 @@
+@@ -458,7 +459,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
  
@@ -3932,7 +3932,7 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -494,6 +496,28 @@
+@@ -505,6 +507,28 @@
      return c;
  }
  
@@ -3961,7 +3961,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -872,6 +896,7 @@
+@@ -883,6 +907,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -3969,7 +3969,7 @@
      return t;
  }
  
-@@ -895,9 +920,9 @@
+@@ -906,9 +931,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -3982,7 +3982,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -967,6 +992,26 @@
+@@ -978,6 +1003,26 @@
      return true;
  }
  
@@ -4011,7 +4011,7 @@
      const Config d = defaults();
 --- a/host/keymap.hpp
 +++ b/host/keymap.hpp
-@@ -152,6 +152,10 @@
+@@ -154,6 +154,10 @@
  // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
  void restore_default_inputs(Config &config, std::vector<int> &changed);
  Config defaults();

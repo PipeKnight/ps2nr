@@ -1,0 +1,49 @@
+# The settings that the start window (scripts/StartWindow.cs) offers, as far as a game has them. scripts/start_settings.py makes the window's
+# list from it. Window, F1 and keys.ini are one: every line here is one that F1 writes too.
+#
+# line     its name in keys.ini
+# found    file and text that are in the source exactly when the game reads that line
+# default  the value that counts while the file has no such line; or
+# unset    what the window shows then, where only the game knows
+# older    [an older line for the same, its word, the value that it means]: read, and kept in step
+# choices  value and words; the third one, if any, is another [file, text] that the choice needs
+
+[[setting]]
+line = "fullscreen"
+label = "Display"
+found = ["host/window.cpp", "g_keys.display.fullscreen == 1"]
+default = "off"
+choices = [["off", "Window"], ["on", "Full screen"]]
+
+[[setting]]
+line = "picture_format"
+label = "Picture format"
+found = ["host/window.cpp", "g_keys.picture_format"]
+default = "4:3"
+older = ["widescreen", "on", "16:9"]
+choices = [
+    ["4:3", "As the game shows it"],
+    ["16:9", "16:9: the whole picture fills a wide screen"],
+    ["wide", "Wide camera: shows more, nothing is stretched", ["runtime/include/ps2/wide_game.hpp", "adapter = true"]],
+]
+
+[[setting]]
+line = "scale"
+label = "Resolution"
+found = ["host/keymap.cpp", "name == \"scale\""]
+unset = "The game's own choice"
+choices = [["1", "1x, as on the PS2: the fastest"], ["2", "2x"], ["3", "3x"], ["4", "4x, for strong graphics cards"]]
+
+[[setting]]
+line = "vsync"
+label = "VSync"
+found = ["host/window.cpp", "g_keys.display.vsync"]
+unset = "Automatic"
+choices = [["on", "On: no tearing"], ["off", "Off: less delay, but the picture may tear"]]
+
+[[setting]]
+line = "less_lag"
+label = "Input lag"
+found = ["host/window.cpp", "g_keys.display.less_lag"]
+default = "off"
+choices = [["off", "Usual: the steadiest speed"], ["on", "Less, can cost speed on slow PCs"]]

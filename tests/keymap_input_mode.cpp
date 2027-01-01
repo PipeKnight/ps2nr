@@ -246,6 +246,16 @@ int main() {
             check(format(one, 0) == chosen && count_lines(one, "widescreen =") == 0, "without the older line none is added");
         }
     }
+    // A file from before the first start: its choices, and all the rest
+    {
+        const std::string first = std::string(keymap::kAppMark) + "\r\nrenderer = classic\r\nscale = 3\n\npicture_format = 16:9\n", full = keymap::full_file(first);
+        keymap::Config c = keymap::defaults();
+        std::vector<std::string> problems;
+        keymap::parse(full, c, problems);
+        check(problems.empty() && c.picture_format == display_settings::kStretched && full.find(keymap::kAppMark) == std::string::npos, "the choices of a start window are kept");
+        check(count_lines(full, "scale = 3") == 1 && count_lines(full, "renderer = classic") == 1 && full.starts_with(keymap::default_file_text()), "and the file is the full one");
+        check(keymap::full_file(keymap::kAppMark) == keymap::default_file_text(), "without a choice it is the usual one");
+    }
     // 12. sticks and triggers
     {
         keymap::Config c = keymap::defaults();

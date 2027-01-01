@@ -63,6 +63,15 @@ A limit for a whole step of the setup fails on a slow computer every time, and e
 
 The engine waits for its own compilers the same way (`tests/slow_compiler.py`).
 
+## The start window on Windows
+
+Most players start the program with a double-click. [scripts/StartWindow.cs](../scripts/StartWindow.cs) asks for the disc image then and offers the settings that the game has. A package builds this one file into its start program, with the C# compiler that every Windows has, and needs to say only its title, its disc, the accepted file types and what is wrong with an image. The head of the file shows the four calls.
+
+- The settings are lines of `keys.ini`, the ones that F1 shows and writes. So the window always shows what was chosen last, here or in F1. Only what the player changes is written, and every other line of the file stays as it is.
+- `python scripts/start_settings.py --out FILE` writes the list of settings for the game, from the source of its engine. A game without a camera adapter does not offer the wide camera. A new setting belongs in [scripts/start_settings.toml](../scripts/start_settings.toml) once, and every game has it.
+- A setting that only this game has, such as steering wheel or controller, is passed to its start program as an option.
+- Not in it yet: the choice of the folder.
+
 ## What counts as an adapter
 
 A feature needs an adapter only when the engine cannot know the answer: which camera is active, which words of memory hold a time step, which button is the brake, whether the car is in a race. Anything a developer would otherwise copy from another port belongs in the engine. The core stays free of racing code. The wide camera shows the form: [ps2/wide.hpp](../runtime/include/ps2/wide.hpp) holds everything that is the same in all games, and the game's own [ps2/wide_game.hpp](../runtime/include/ps2/wide_game.hpp) says where the camera is and which shapes are flat. The empty adapter costs nothing. Racing features sit in an optional layer and report **needs a game adapter** or stay out of the report of a game without that genre.
@@ -119,7 +128,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | RetroAchievements | Working: with an account and a build with achievements | no test: needs an account |
 | Says which disc is in the image, and whether it is another game or was cut short | Working | `tests/disc_check.py` |
 | A slow computer gets as long as it needs for the setup | Working: with a setup that waits with `scripts/patience.py` | `tests/setup_patience.py` |
-| Start window on Windows: disc image, folder and settings | Unavailable: each port has its own copy |  |
+| Start window on Windows: the disc image, and the settings of F1 | Working: with a package that builds `scripts/StartWindow.cs` into its start program | `tests/start_window.ps1` |
 | Setup with disc check, choice of folder, progress, repair and updates | Unavailable: each port has its own copy |  |
 <!-- end -->
 

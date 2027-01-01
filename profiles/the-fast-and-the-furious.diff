@@ -56,7 +56,7 @@
  
  std::string squash(const std::string &text) {
      std::string out;
-@@ -447,7 +448,8 @@
+@@ -458,7 +459,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
  
@@ -66,7 +66,7 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -455,8 +457,8 @@
+@@ -466,8 +468,8 @@
      set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
      set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
      set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
@@ -77,7 +77,7 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
-@@ -494,6 +496,29 @@
+@@ -505,6 +507,29 @@
      return c;
  }
  
@@ -107,7 +107,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -872,6 +897,7 @@
+@@ -883,6 +908,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -115,7 +115,7 @@
      return t;
  }
  
-@@ -895,9 +921,9 @@
+@@ -906,9 +932,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -128,7 +128,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -967,6 +993,26 @@
+@@ -978,6 +1004,26 @@
      return true;
  }
  
@@ -472,7 +472,7 @@
 +        std::fprintf(stderr, "[keys] the old default keys were unchanged: replaced by the driving layout\n");
 +    }
      if (have) keymap::parse(text, config, problems);
-     // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
+     // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
 @@ -2474,6 +2482,12 @@
  }
@@ -2385,7 +2385,7 @@
  }
 --- a/host/keymap.hpp
 +++ b/host/keymap.hpp
-@@ -152,6 +152,10 @@
+@@ -154,6 +154,10 @@
  // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
  void restore_default_inputs(Config &config, std::vector<int> &changed);
  Config defaults();

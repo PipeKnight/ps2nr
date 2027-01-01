@@ -29,7 +29,7 @@
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
-@@ -455,8 +455,8 @@
+@@ -466,8 +466,8 @@
      set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
      set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
      set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
@@ -40,7 +40,7 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
-@@ -517,6 +517,7 @@
+@@ -528,6 +528,7 @@
  
  void parse(const std::string &text, Config &config, std::vector<std::string> &problems) {
      bool own_pad_line[ActionCount] = {};  // set by a pad_ line: an old pad_buttons line leaves it alone, wherever it stands
@@ -48,7 +48,7 @@
      std::map<std::string, int> actions;
      for (int a = 0; a < ActionCount; ++a) actions[kInfo[a].name] = a;
      // a few spellings people will try
-@@ -578,6 +579,12 @@
+@@ -589,6 +590,12 @@
              int found = -1;
              for (int i = 0; i < kLookCount; ++i)
                  if (v == squash(look_word(i)) || v == std::to_string(i)) found = i;
@@ -61,7 +61,7 @@
              if (found < 0) bad("look is sharp edges, sharp, crisp, crisp edges, soft or soft edges, ignored");
              else config.look = found;
              continue;
-@@ -618,6 +625,8 @@
+@@ -629,6 +636,8 @@
          }
          if (name == "deinterlace") {
              const std::string v = squash(value);

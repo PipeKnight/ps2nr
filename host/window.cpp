@@ -875,10 +875,10 @@ void load_keys() {
     keymap::Config config = keymap::defaults();
     std::vector<std::string> problems;
     if (have) keymap::parse(text, config, problems);
-    // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
+    // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
     if (have && text.starts_with(keymap::kAppMark)) {
         if (std::FILE *out = ps2::os::open(g_keys_path, "w")) {
-            const std::string full = keymap::with_renderer(keymap::default_file_text(), config.renderer == 1);
+            const std::string full = keymap::full_file(text);
             std::fwrite(full.data(), 1, full.size(), out);
             std::fclose(out);
         }

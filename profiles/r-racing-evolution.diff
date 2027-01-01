@@ -176,7 +176,7 @@
  std::string with_mute(const std::string &file_text, bool on) { return with_line(file_text, "mute", std::string("mute = ") + (on ? "on" : "off")); }
  std::string with_mute_background(const std::string &file_text, bool on) {
      return with_line(file_text, "muteinbackground", std::string("mute_in_background = ") + (on ? "on" : "off"));
-@@ -393,46 +460,6 @@
+@@ -404,46 +471,6 @@
      return true;
  }
  
@@ -223,7 +223,7 @@
  void restore_default_pad_inputs(Config &config, std::vector<int> &changed) {
      changed.clear();
      const Config d = defaults();
-@@ -447,7 +474,8 @@
+@@ -458,7 +485,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
  
@@ -233,7 +233,7 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -494,6 +522,29 @@
+@@ -505,6 +533,29 @@
      return c;
  }
  
@@ -263,7 +263,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -516,7 +567,6 @@
+@@ -527,7 +578,6 @@
  }
  
  void parse(const std::string &text, Config &config, std::vector<std::string> &problems) {
@@ -271,7 +271,7 @@
      std::map<std::string, int> actions;
      for (int a = 0; a < ActionCount; ++a) actions[kInfo[a].name] = a;
      // a few spellings people will try
-@@ -573,19 +623,37 @@
+@@ -584,19 +634,37 @@
              else config.mouse_deadzone = v / 100.0;
              continue;
          }
@@ -322,7 +322,7 @@
              continue;
          }
          if (name == "renderer") {
-@@ -594,15 +662,6 @@
+@@ -605,15 +673,6 @@
              else bad("renderer is classic or pcsx2, ignored");
              continue;
          }
@@ -338,7 +338,7 @@
          if (name == "widescreen") {
              const std::string v = squash(value);
              if (v == "on" || v == "1" || v == "169") old_format = 1;
-@@ -641,11 +700,6 @@
+@@ -652,11 +711,6 @@
              else config.volume = static_cast<int>(v);
              continue;
          }
@@ -350,7 +350,7 @@
          if (name == "mute" || name == "muteinbackground") {
              const std::string v = squash(value);
              bool &on = name == "mute" ? config.mute : config.mute_background;
-@@ -680,10 +734,6 @@
+@@ -691,10 +745,6 @@
              config.controller_port1_name = value;
              continue;
          }
@@ -361,7 +361,7 @@
          if (name.size() > 3 && name.compare(0, 3, "pad") == 0) {
              std::string sub_under = name_with_underscore.compare(0, 4, "pad_") == 0 ? name_with_underscore.substr(4) : name.substr(3);
              std::string sub_squash = name.substr(3);
-@@ -693,7 +743,7 @@
+@@ -704,7 +754,7 @@
                  PadBind bind;
                  if (const std::string why = pad_row_refusal(pit->second); !why.empty()) bad(why + " Ignored.");
                  else if (parse_pad_bind(value, bind) && is_guide(bind)) bad("Guide opens the quick menu, ignored");
@@ -370,7 +370,7 @@
                  else bad("'" + value + "' is not a controller button or axis, ignored");
                  continue;
              }
-@@ -764,6 +814,21 @@
+@@ -775,6 +825,21 @@
  
  }  // namespace
  
@@ -392,7 +392,7 @@
  std::string default_file_text() {
      const Config c = defaults();
      std::string t =
-@@ -801,6 +866,9 @@
+@@ -812,6 +877,9 @@
          "#   soft          a smooth blend, like an old TV\n"
          "#   soft_edges    soft, and the jagged stairs along edges are smoothed\n"
          "look = " + std::string(look_word(kDefaultLook)) + "\n"
@@ -402,7 +402,7 @@
          "\n# Two more switches for the classic renderer's picture; the quick menu (F1) writes them here. deinterlace: auto (the two\n"
          "# halves of an interlaced picture are blended), off, or blend (also blends neighbouring lines, against combs in films).\n"
          "# bilinear, for the crisp and soft looks only: auto (as the look says), off (hard pixels), smooth or sharp.\n"
-@@ -821,9 +889,6 @@
+@@ -832,9 +900,6 @@
          "\n# The size of the window when the game does not fill the screen. The quick menu (F1) writes it here. PS2_WINDOW_SIZE, when it is\n"
          "# set, wins over this line.\n"
          "# window_size = 1280x960\n"
@@ -412,7 +412,7 @@
          "\n# The pictures a second in the corner of the picture: on or off. The quick menu (F1) writes it here.\n"
          "# show_speed = on\n"
          "\n# Pictures a second: 50 as on the disc, or 60, in a European game that can do both. The quick menu (F1) writes it here; it\n"
-@@ -859,8 +924,6 @@
+@@ -870,8 +935,6 @@
          "# name as the menu wrote it. sound_when_slow: stretched (no gaps when the game runs slow) or as_it_comes (with gaps);\n"
          "# PS2_AUDIO_STRETCH, when it is set, wins over that line.\n"
          "# volume = 100\n"
@@ -421,7 +421,7 @@
          "# mute = off\n"
          "# mute_in_background = off\n"
          "# sound_device = default\n"
-@@ -872,9 +935,31 @@
+@@ -883,9 +946,31 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -453,7 +453,7 @@
  std::vector<CardRow> card_rows(const Config &c) {
      const auto button = [&](int action) { return pad_bind_name(c.pad_inputs[action]); };
      std::vector<CardRow> rows = {
-@@ -895,9 +980,9 @@
+@@ -906,9 +991,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -466,7 +466,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -967,6 +1052,21 @@
+@@ -978,6 +1063,21 @@
      return true;
  }
  
@@ -518,7 +518,7 @@
      bool mute = false;
      bool mute_background = false;   // silent while the window is not in front
      std::string sound_device;       // the output device's name, "" for the system's default
-@@ -94,6 +96,21 @@
+@@ -96,6 +98,21 @@
  const char *renderer_word(int renderer);  // "classic", "pcsx2"
  // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)
  std::string with_sharp_2d(const std::string &file_text, int sharp);
@@ -540,7 +540,7 @@
  const char *sharp_2d_word(int sharp);  // "soft", "sharp", "sharpest"
  // the same for the 'picture_format' line (4:3 / 16:9 / wide; the quick menu writes it the moment it switches). An older 'widescreen' line follows.
  std::string with_picture_format(const std::string &file_text, int format);
-@@ -106,7 +123,6 @@
+@@ -108,7 +125,6 @@
  
  // the same for the lines of the quick menu's Sound page
  std::string with_volume(const std::string &file_text, int percent);
@@ -548,7 +548,7 @@
  std::string with_mute(const std::string &file_text, bool on);
  std::string with_mute_background(const std::string &file_text, bool on);
  std::string with_sound_device(const std::string &file_text, const std::string &name);  // "" is written as "default"
-@@ -128,13 +144,6 @@
+@@ -130,13 +146,6 @@
  std::string pad_row_refusal(int action);  // why this row takes no controller button (the stick directions, Roll); "" when it takes one
  bool assign_pad_input(Config &config, int action, PadBind bind, std::vector<int> &changed, std::string &message);
  void restore_default_pad_inputs(Config &config, std::vector<int> &changed);
@@ -562,7 +562,7 @@
  
  const char *action_name(int action);  // the word used in keys.ini
  
-@@ -152,6 +161,10 @@
+@@ -154,6 +163,10 @@
  // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
  void restore_default_inputs(Config &config, std::vector<int> &changed);
  Config defaults();
@@ -1239,10 +1239,10 @@
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
 -    if (have) keymap::parse(text, config, problems);
--    // The app may write its choice of the renderer before the game's first start: then the file becomes the full one with that choice.
+-    // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
 -    if (have && text.starts_with(keymap::kAppMark)) {
 -        if (std::FILE *out = ps2::os::open(g_keys_path, "w")) {
--            const std::string full = keymap::with_renderer(keymap::default_file_text(), config.renderer == 1);
+-            const std::string full = keymap::full_file(text);
 -            std::fwrite(full.data(), 1, full.size(), out);
 +    if (have && keymap::renew_defaults(text)) {
 +        if (std::FILE *out = ps2::os::open(g_keys_path, "wb")) {
