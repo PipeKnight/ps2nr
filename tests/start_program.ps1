@@ -103,6 +103,7 @@ function Check([bool]$ok, [string]$what, [string]$more = '') {
 # GameFolder.Long: TEMP has the short form C:\Users\LONGNA~1 for some user names, and the program writes the long one
 Add-Type -Path "$PSScriptRoot\..\scripts\GameFolder.cs" -ReferencedAssemblies System.Windows.Forms, System.Drawing
 $work = Join-Path ([GameFolder]::Long([IO.Path]::GetTempPath())) ('start program ' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+$began = Get-Date
 $record = "$work\record.txt"
 $answers = "$work\answers.txt"
 $children = "$work\children.txt"
@@ -120,13 +121,23 @@ function Begin-Program([string]$line, [hashtable]$more = @{}) {
     foreach ($set in $base, $more) { foreach ($name in $set.Keys) { $info.EnvironmentVariables[$name] = [string]$set[$name] } }
     return [Diagnostics.Process]::Start($info)
 }
+# The programs of this test that run now, and everything that Windows started since the test began
+function Get-Running {
+    return @(Get-CimInstance Win32_Process | Where-Object { $_.CreationDate -ge $began -or ([string]$_.CommandLine).Contains($work) } |
+        ForEach-Object { "$($_.ProcessId) from $($_.ParentProcessId) $($_.Name) $(if (([string]$_.CommandLine).Contains($work)) { $_.CommandLine })".Trim() }) -join "`n     "
+}
 function Run([string]$line, [hashtable]$more = @{}, [string[]]$say = @()) {
     [IO.File]::WriteAllLines($answers, $say)
     $process = Begin-Program $line $more
     $out = $process.StandardOutput.ReadToEndAsync()
     $errors = $process.StandardError.ReadToEndAsync()
-    if (-not $process.WaitForExit(120000)) { $process.Kill(); throw "'$line' did not end" }
-    $process.WaitForExit()
+    if (-not $process.WaitForExit(120000)) {
+        $running = Get-Running
+        $process.Kill()
+        throw "'$line' did not end. Running: $running"
+    }
+    # Whatever still holds the program's output keeps a launcher waiting, and this test too: it once stood here until its time was over
+    if (-not [Threading.Tasks.Task]::WaitAll(@($out, $errors), 20000)) { throw "'$line' has ended, but something still holds its output. Running: $(Get-Running)" }
     $result = @{ Code = $process.ExitCode; Said = $out.Result + $errors.Result; Did = [IO.File]::ReadAllText($record) }
     $result.All = "exit code $($result.Code)`n$($result.Said)$($result.Did)"
     $result.Calls = @($result.Did -split "`n" | Where-Object { $_ -match '^(PORTABLE|PYTHON) ' } | ForEach-Object { ($_ -split ' ')[0] }) -join ' '

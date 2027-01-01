@@ -20,16 +20,22 @@ using System.Threading;
 // Sends the files of one folder in 20 pieces, 120 ms apart. The download of the largest tool breaks off once in the middle, without an error, as a proxy may end it.
 public static class SlowServer {
     static TcpListener listener;
-    public static readonly List<string> Asked = new List<string>();
+    static volatile bool stopped;
+    public static readonly List<string> Asked = new List<string>(), Faults = new List<string>();
 
     public static int Start(string folder) {
         listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var thread = new Thread(() => {
             for (;;) {
-                TcpClient client;
-                try { client = listener.AcceptTcpClient(); } catch (SocketException) { return; }
-                try { using (client) Answer(client.GetStream(), folder); } catch (IOException) {}
+                // Nothing may leave this thread: Windows PowerShell 5.1 then dies some seconds later, without a word and with a small number as its exit code
+                try {
+                    using (TcpClient client = listener.AcceptTcpClient()) Answer(client.GetStream(), folder);
+                } catch (Exception e) {
+                    if (stopped) return;
+                    lock (Faults) Faults.Add(e.GetType().Name + ": " + e.Message);
+                    Thread.Sleep(50);
+                }
             }
         });
         thread.IsBackground = true;
@@ -37,7 +43,10 @@ public static class SlowServer {
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    public static void Stop() { listener.Stop(); }
+    public static void Stop() {
+        stopped = true;
+        listener.Stop();
+    }
 
     static void Answer(NetworkStream stream, string folder) {
         string head = "";
@@ -135,5 +144,6 @@ try {
     try { [SlowServer]::Stop() } catch {}
     for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $work); ++$i) { try { [IO.Directory]::Delete($work, $true) } catch { Start-Sleep -Milliseconds 250 } }
 }
+foreach ($fault in [SlowServer]::Faults) { Write-Host "     the made-up server: $fault" }  # a client that left early is none of ours
 Write-Host "portable for a game: $failed failed"
 if ($failed) { exit 1 }

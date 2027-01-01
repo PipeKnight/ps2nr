@@ -15,6 +15,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "scripts"))
 from game_profile import load, parse  # noqa: E402
 import start_program  # noqa: E402
+import start_settings  # noqa: E402
 
 SMALL = 'schema = 1\ngame = "made-up"\ntitle = "Made-up: The \\"Game\\" \\u00dc"\n[[disc]]\nserial = "SLES-00000"\n'
 WHOLE = SMALL + """also = ["LOADER.00"]
@@ -115,7 +116,8 @@ def main():
         with zipfile.ZipFile(folder / "out/support.zip") as archive:
             check(archive.namelist() == ["portable.ps1", "tools/desktop.py"], "the support files", str(archive.namelist()))
         written = (folder / "out/Launcher.cs").read_text(encoding="ascii")
-        check('"setting\\tfullscreen\\tDisplay\\n"' in written, "the window has the settings of the engine", written)
+        offered = [row for row in start_settings.rows(ROOT, start_settings.settings(start_program.text_of(ROOT / "scripts/start_settings.toml"))) if row[0] == "setting"]
+        check(offered and all(json.dumps("\t".join(row) + "\n") in written for row in offered), "the window has the settings of the engine", f"{offered}\n{written}")
         shared_setup(folder)
         if os.name == "nt":
             program = folder / "out/MadeUp Files-Windows-x64.exe"
