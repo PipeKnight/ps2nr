@@ -38,7 +38,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -882,6 +882,13 @@
+@@ -883,6 +883,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -52,7 +52,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -2497,7 +2504,18 @@
+@@ -2507,7 +2514,18 @@
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
  }
  
@@ -71,7 +71,7 @@
      if (w != g_tex_w || h != g_tex_h) {
          if (g_texture) SDL_DestroyTexture(g_texture);
          g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
-@@ -2509,11 +2527,22 @@
+@@ -2519,11 +2537,22 @@
      int logical_w = 0, logical_h = 0;
      SDL_RenderGetLogicalSize(g_renderer, &logical_w, &logical_h);
      if (logical_w != static_cast<int>(w) || logical_h != shaped) SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), shaped);
@@ -94,7 +94,7 @@
  }
  
  void present() {
-@@ -2522,7 +2551,14 @@
+@@ -2532,7 +2561,14 @@
          return;
      }
      std::uint32_t w = 0, h = 0;
@@ -604,7 +604,7 @@
  
  std::string squash(const std::string &text) {
      std::string out;
-@@ -459,7 +460,8 @@
+@@ -463,7 +464,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
  
@@ -614,7 +614,7 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -506,6 +508,28 @@
+@@ -510,6 +512,28 @@
      return c;
  }
  
@@ -643,7 +643,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -901,6 +925,7 @@
+@@ -904,6 +928,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -651,7 +651,7 @@
      return t;
  }
  
-@@ -924,9 +949,9 @@
+@@ -927,9 +952,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -664,7 +664,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -996,6 +1021,26 @@
+@@ -999,6 +1024,26 @@
      return true;
  }
  
@@ -693,7 +693,7 @@
      const Config d = defaults();
 --- a/host/keymap.hpp
 +++ b/host/keymap.hpp
-@@ -156,6 +156,10 @@
+@@ -159,6 +159,10 @@
  // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
  void restore_default_inputs(Config &config, std::vector<int> &changed);
  Config defaults();

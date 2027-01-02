@@ -202,6 +202,10 @@ const char *bilinear_word(int mode) {
 }
 std::string with_bilinear(const std::string &file_text, int mode) { return with_line(file_text, "bilinear", std::string("bilinear = ") + bilinear_word(mode)); }
 
+const char *const kFsrSharpening[] = {"strong", "medium", "light", "off"};
+const char *fsr_sharpening_word(int strength) { return kFsrSharpening[strength >= 0 && strength <= 3 ? strength : 0]; }
+std::string with_fsr_sharpening(const std::string &file_text, int strength) { return with_line(file_text, "fsrsharpening", std::string("fsr_sharpening = ") + fsr_sharpening_word(strength)); }
+
 std::string with_volume(const std::string &file_text, int percent) { return with_line(file_text, "volume", "volume = " + std::to_string(percent)); }
 std::string with_headroom(const std::string &file_text, int db) { return with_line(file_text, "mixheadroomdb", "mix_headroom_db = " + std::to_string(db)); }
 std::string with_mute(const std::string &file_text, bool on) { return with_line(file_text, "mute", std::string("mute = ") + (on ? "on" : "off")); }
@@ -646,11 +650,10 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             continue;
         }
         if (name == "fsrsharpening") {
-            static const char *const kWords[] = {"strong", "medium", "light", "off"};
             const std::string v = squash(value);
-            const auto *found = std::find(std::begin(kWords), std::end(kWords), v);
-            if (found == std::end(kWords)) bad("fsr_sharpening is strong, medium, light or off, ignored");
-            else config.fsr_sharpening = static_cast<int>(found - std::begin(kWords));
+            const auto *found = std::find(std::begin(kFsrSharpening), std::end(kFsrSharpening), v);
+            if (found == std::end(kFsrSharpening)) bad("fsr_sharpening is strong, medium, light or off, ignored");
+            else config.fsr_sharpening = static_cast<int>(found - std::begin(kFsrSharpening));
             continue;
         }
         if (name == "volume") {

@@ -186,6 +186,7 @@ int g_overscan = 0;
 
 // the Bilinear filter works on the soft and crisp looks only: the sharp ones (bit 2) enlarge with their own cubic
 bool look_filters() { return !(g_look & 4); }
+bool look_has_row() { return look_filters() || g_look == keymap::kFsrLook; }  // the menu's row for the filter, or for FSR 1's sharpening
 
 void apply_video_options() {
     ps2::set_video_options(static_cast<std::uint32_t>(g_look) |
@@ -1214,7 +1215,7 @@ void cycle_look(int step = 1) {
     g_look = (g_look + step + keymap::kLookCount) % keymap::kLookCount;
     g_keys.look = g_look;
     apply_video_options();
-    g_menu.set_bilinear_entry(look_filters());
+    g_menu.set_bilinear_entry(look_has_row());
     g_notice_text = std::string("Picture look (F2): ") + keymap::look_name(g_look);
     g_notice_until = SDL_GetTicks() + 4000;
     refresh_title();
@@ -1384,6 +1385,7 @@ void menu_paint(bool show_again = true) {
         v.overscan = g_overscan;
         v.deinterlace = g_keys.deinterlace;
         v.bilinear = g_keys.bilinear;
+        v.fsr_sharpening = g_look == keymap::kFsrLook ? g_keys.fsr_sharpening : -1;
         v.format = g_format;
         v.format_built = ps2::g_options.widescreen_built;
         v.format_locked = g_format_locked;
@@ -1477,7 +1479,7 @@ void open_menu(const char *why) {
     g_volume_drag = false;
     g_menu.open();
     g_menu.set_picture_entries(!ps2::gs::backend_on());
-    g_menu.set_bilinear_entry(look_filters());
+    g_menu.set_bilinear_entry(look_has_row());
     g_menu.set_renderer_entry(ps2::gs::offered_backend() && g_gpu_present);
     {
         const std::string pack = ps2::os::env("PS2_TEX_PACK");
@@ -1857,6 +1859,14 @@ void menu_command(quickmenu::Command c, int step) {
         std::fprintf(stderr, "[menu] deinterlace %s\n", keymap::deinterlace_word(g_keys.deinterlace));
         break;
     case Command::bilinear:
+        if (g_look == keymap::kFsrLook) {
+            g_keys.fsr_sharpening = (g_keys.fsr_sharpening + step + 4) % 4;
+            apply_video_options();
+            rewrite_keys_file([](const std::string &t) { return keymap::with_fsr_sharpening(t, g_keys.fsr_sharpening); }, "FSR sharpening");
+            set_notice(std::string("FSR sharpening: ") + keymap::fsr_sharpening_word(g_keys.fsr_sharpening));
+            std::fprintf(stderr, "[menu] fsr_sharpening %s\n", keymap::fsr_sharpening_word(g_keys.fsr_sharpening));
+            break;
+        }
         g_keys.bilinear = (g_keys.bilinear + 1 + step + 4) % 4 - 1;  // -1 (auto) to 2
         apply_video_options();
         rewrite_keys_file([](const std::string &t) { return keymap::with_bilinear(t, g_keys.bilinear); }, "bilinear filter");

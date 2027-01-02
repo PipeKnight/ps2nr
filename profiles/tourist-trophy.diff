@@ -29,7 +29,7 @@
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
-@@ -467,8 +467,8 @@
+@@ -471,8 +471,8 @@
      set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
      set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
      set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
@@ -40,7 +40,7 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
-@@ -529,6 +529,7 @@
+@@ -533,6 +533,7 @@
  
  void parse(const std::string &text, Config &config, std::vector<std::string> &problems) {
      bool own_pad_line[ActionCount] = {};  // set by a pad_ line: an old pad_buttons line leaves it alone, wherever it stands
@@ -48,7 +48,7 @@
      std::map<std::string, int> actions;
      for (int a = 0; a < ActionCount; ++a) actions[kInfo[a].name] = a;
      // a few spellings people will try
-@@ -590,6 +591,12 @@
+@@ -594,6 +595,12 @@
              int found = -1;
              for (int i = 0; i < kLookCount; ++i)
                  if (v == squash(look_word(i)) || v == std::to_string(i)) found = i;
@@ -61,7 +61,7 @@
              if (found < 0) bad("look is sharp edges, sharp, crisp, crisp edges, soft, soft edges or fsr1, ignored");
              else config.look = found;
              continue;
-@@ -630,6 +637,8 @@
+@@ -634,6 +641,8 @@
          }
          if (name == "deinterlace") {
              const std::string v = squash(value);
@@ -273,7 +273,7 @@
  #include "ps2/intro.hpp"
  #include "ps2/os.hpp"
  #include "wheel.hpp"
-@@ -213,6 +215,9 @@
+@@ -214,6 +216,9 @@
  // nothing until its buttons are all let go (the Enter or Cross that chose "Resume" must not reach the game).
  quickmenu::Menu g_menu;
  std::atomic<bool> g_menu_hold{false};
@@ -283,7 +283,7 @@
  std::string g_key_note;  // the keys page's message line: what the last change did
  // The quick menu's Sound page. The settings themselves are g_keys' (keys.ini).
  std::vector<std::string> g_sound_devices;  // the PC's output devices, as SDL names them
-@@ -242,6 +247,8 @@
+@@ -243,6 +248,8 @@
  bool g_sharp_locked = false;
  // A short note drawn over the picture for a moment after the menu is closed ("Saved", "Loaded"): the menu asked for a quick save or load
  bool g_note_wanted = false;  // a save or load was asked by the menu: the next message about it is shown over the picture
@@ -292,7 +292,7 @@
  std::string g_note_text;  // not empty while the note is up
  std::string g_speed_text;  // the pictures a second of the last second (Show speed)
  bool g_sixty_now = false, g_sixty_next = false, g_sixty_locked = false;  // 60 pictures a second in a game made for 50 (PS2_HZ): this run's, and keys.ini's for the next start
-@@ -257,9 +264,6 @@
+@@ -258,9 +265,6 @@
      ps2::set_widescreen(format == display_settings::kStretched);
  }
  
@@ -302,7 +302,7 @@
  int g_menu_retries = 0;  // the first picture of a new swap chain can fail: ask again
  bool set_vsync(int kind);
  Uint32 g_note_until = 0;
-@@ -1346,7 +1350,7 @@
+@@ -1347,7 +1351,7 @@
      SDL_GetWindowSize(g_window, &now.w, &now.h);
      SDL_GetWindowPosition(g_window, &x, &y);
      const display_settings::Size room{screen.w - left - right, screen.h - top - bottom};
@@ -311,7 +311,7 @@
      SDL_SetWindowSize(g_window, size.w, size.h);
      const auto inside = [](int at, int low, int high) { return std::max(low, std::min(at, high)); };
      SDL_SetWindowPosition(g_window, inside(x + (now.w - size.w) / 2, screen.x + left, screen.x + screen.w - right - size.w),
-@@ -1491,6 +1495,7 @@
+@@ -1493,6 +1497,7 @@
      g_menu.set_key_rows(keymap::kChangeableCount);
      g_menu.set_input_mode(static_cast<int>(g_keys.input_mode));
      refresh_controllers();
@@ -319,7 +319,7 @@
      g_menu_hold.store(true, std::memory_order_release);
      g_menu_opened_ticks = SDL_GetTicks();
      SDL_SetRelativeMouseMode(SDL_FALSE);  // the pointer can click the entries
-@@ -1522,6 +1527,14 @@
+@@ -1524,6 +1529,14 @@
      g_menu_hold.store(false, std::memory_order_release);
  }
  
@@ -334,7 +334,7 @@
  void set_notice(const std::string &text) {
      g_notice_text = text;
      g_notice_until = SDL_GetTicks() + 5000;
-@@ -1800,14 +1813,10 @@
+@@ -1802,14 +1815,10 @@
      case Command::none: menu_paint(); return;  // (Quit asked once: the entry shows the question)
      case Command::resume: close_menu("Resume"); return;
      case Command::save:
@@ -351,7 +351,7 @@
          return;
      case Command::renderer:  // two of them: left, right and Enter all mean the other one
          close_menu("Renderer");
-@@ -1948,6 +1957,23 @@
+@@ -1958,6 +1967,23 @@
      }
      case Command::sound: list_sound_devices(); break;  // (the menu has switched to its Sound page)
      case Command::volume: set_volume(ps2sound::volume_step(g_keys.volume, step)); break;
@@ -375,7 +375,7 @@
      case Command::mute:
          g_keys.mute = !g_keys.mute;
          rewrite_keys_file([](const std::string &t) { return keymap::with_mute(t, g_keys.mute); }, "mute setting");
-@@ -2341,16 +2367,16 @@
+@@ -2351,16 +2377,16 @@
      }
  };
  
@@ -398,7 +398,7 @@
      int w = 0, h = 0, x = 0, y = 0;
      SDL_GetWindowSize(g_window, &w, &h);
      if (w != g_own_width || h != g_own_height) {
-@@ -2370,7 +2396,6 @@
+@@ -2380,7 +2406,6 @@
  }
  
  void poll() {
@@ -406,7 +406,7 @@
      window_stage("window thread: starting a pass of poll()");
      if (!g_script.empty()) play_pad_script();
      ps2::quick_watchdog();
-@@ -2492,28 +2517,33 @@
+@@ -2502,28 +2527,33 @@
          }
      }
      g_gain.set(wanted_gain());  // (the window may have come to the front or left it)
@@ -448,7 +448,7 @@
  }
  
  void present() {
-@@ -2612,7 +2642,22 @@
+@@ -2622,7 +2652,22 @@
      }
  }
  
@@ -471,7 +471,7 @@
      // The first blocking readback can land after five frames. Keep the first
      // samples queued until that present returns, then resume normal pacing.
      // Always release before the queue can reach the clock pacing ceiling.
-@@ -2655,11 +2700,19 @@
+@@ -2665,11 +2710,19 @@
          // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
          const double hold = audio_seconds();
          const double before = g_pipe->pacing_ms();
@@ -493,7 +493,7 @@
          return;
      }
      if (g_audio && !stuck) {
-@@ -2950,7 +3003,7 @@
+@@ -2960,7 +3013,7 @@
              poll();
              SDL_Delay(10);
          }
@@ -502,7 +502,7 @@
          if (g_pipe) g_pipe->note_wait(audio_seconds() - since);  // the wait is no slowness of the game: no stretched sound after it
          g_last = 0;
      }
-@@ -2962,7 +3015,7 @@
+@@ -2972,7 +3025,7 @@
      const double since = audio_seconds();
      if (g_pipe) g_pipe->hold_menu_audio(true);
      while (g_menu_hold.load(std::memory_order_acquire)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -511,7 +511,7 @@
      if (g_pipe) g_pipe->note_wait(audio_seconds() - since);  // the wait is no slowness of the game: no stretched sound after it
      g_last = 0;
  }
-@@ -3195,17 +3248,40 @@
+@@ -3205,17 +3258,40 @@
  // (exit code CFFFFFFF, no crash line in the log). So the work runs on a helper thread (with the emulation's big stack)
  // while this thread lets SDL take the window's messages. SDL_PumpEvents only queues the events: a close request waits in the queue for
  // run_window, which handles it as usual.
@@ -554,7 +554,7 @@
  }
  
  // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
-@@ -3293,8 +3369,6 @@
+@@ -3303,8 +3379,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -563,7 +563,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3324,12 +3398,11 @@
+@@ -3334,12 +3408,11 @@
      g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
      const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
      // Window dimensions and the guest's aspect ratio are independent.
@@ -578,7 +578,7 @@
      }
      if (!requested.empty()) {
          int w = 0, h = 0;
-@@ -3416,6 +3489,11 @@
+@@ -3426,6 +3499,11 @@
      if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
      ps2::set_quick_audio([](ps2::QuickAudio event) {
          if (event == ps2::QuickAudio::hold) {
@@ -590,7 +590,7 @@
              g_pipe->hold_menu_audio(true);
              return;
          }
-@@ -3556,18 +3634,13 @@
+@@ -3566,18 +3644,13 @@
  }
  
  int run_window(const std::function<int()> &emulate) {
@@ -613,7 +613,7 @@
      g_other_renderer = ps2::gs::backend_on();
      g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
      g_auto_scale.enabled = g_auto_scale.enabled && !g_other_renderer && g_scale_now == 2;
-@@ -3629,6 +3702,7 @@
+@@ -3639,6 +3712,7 @@
              waits().emulation_frame();
          }
      };
@@ -2344,7 +2344,7 @@
      // 42 GetThreadCurrentPriority: no thread running means the idle thread (127)
 --- a/host/quickmenu.cpp
 +++ b/host/quickmenu.cpp
-@@ -244,7 +244,7 @@
+@@ -246,7 +246,7 @@
      }
      case Command::picture_format:
          if (v.format_built) return "Picture format: 16:9 (built into this game)";
@@ -2353,7 +2353,7 @@
      case Command::display_page: return "Display settings";
      case Command::sound: return v.mute ? "Sound: muted" : "Sound: volume " + std::to_string(v.volume) + "%";
      case Command::keys: return "Show keys";
-@@ -398,11 +398,12 @@
+@@ -400,11 +400,12 @@
  constexpr int kDisplayRowCount = 7, kRateRow = 5;
  // A game's own rows, below the shared ones: its profile lists their commands, what they show and what they do. The main page has no room for them: with
  // more than about 19 rows it needs smaller letters in small windows.
@@ -2370,7 +2370,7 @@
  // ... and "Sticks and triggers", which works in the same way. The first three lines are there only when the game's own dead zone is known.
  constexpr Command kFeelRows[] = {Command::stick_preset, Command::stick_dead, Command::stick_response, Command::trigger_start, Command::trigger_end, Command::feel_defaults};
  constexpr int kFeelRowCount = 6, kStickRows = 3;
-@@ -419,6 +420,7 @@
+@@ -421,6 +422,7 @@
  }
  
  bool Menu::back() {
@@ -2378,7 +2378,7 @@
      if (display_page_) {
          display_page_ = false;
          return true;
-@@ -450,6 +452,7 @@
+@@ -452,6 +454,7 @@
  void Menu::move(int delta) {
      if (display_page_) {
          const int n = list_rows() + 1;
@@ -2386,7 +2386,7 @@
          display_row_ = (display_row_ + delta % n + n) % n;
          return;
      }
-@@ -467,6 +470,8 @@
+@@ -469,6 +472,8 @@
  
  Command Menu::choose() {
      if (display_page_) {

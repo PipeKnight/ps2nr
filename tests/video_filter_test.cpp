@@ -45,6 +45,13 @@ void test_keymap_deinterlace_and_bilinear() {
         check(problems.empty() && cfg.bilinear == -1, "bilinear goes back to auto");
     }
 
+    for (int strength = 0; strength < 4; ++strength) {
+        auto cfg = keymap::defaults();
+        std::vector<std::string> problems;
+        keymap::parse(keymap::with_fsr_sharpening(keymap::default_file_text(), strength), cfg, problems);
+        check(problems.empty() && cfg.fsr_sharpening == strength, "FSR sharpening round-trips");
+    }
+
     auto bad = keymap::defaults();
     std::vector<std::string> problems;
     keymap::parse("deinterlace = bogus\nbilinear = bogus\n", bad, problems);
@@ -112,6 +119,10 @@ void test_quickmenu_rows() {
     check(m.row_text(quickmenu::Command::bilinear, v) == "Bilinear filter: for Soft and Crisp looks", "sharp look: the dim bilinear row names itself and why");
     check(m.row_text(quickmenu::Command::overscan, v).rfind("Overscan crop:  <", 0) == 0, "sharp look: overscan crop is not dim");
     m.set_bilinear_entry(true);
+    v.fsr_sharpening = 2;
+    check(m.row_text(quickmenu::Command::bilinear, v) == "FSR sharpening:  < light >", "the look FSR 1: its sharpening stands where the filter does");
+    v.fsr_sharpening = -1;
+    check(m.row_text(quickmenu::Command::bilinear, v) == "Bilinear filter:  < smooth >", "another look: the filter again");
     m.set_renderer_entry(false);
     check(m.row_text(quickmenu::Command::renderer, v) == "Renderer: only one in this program", "dim renderer row");
 

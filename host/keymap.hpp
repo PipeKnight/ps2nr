@@ -107,6 +107,9 @@ std::string with_deinterlace(const std::string &file_text, int mode);
 // the same for the 'bilinear' line (auto / off / smooth / sharp; -1 to 2)
 const char *bilinear_word(int mode);
 std::string with_bilinear(const std::string &file_text, int mode);
+// the same for the 'fsr_sharpening' line (strong / medium / light / off; 0 to 3)
+const char *fsr_sharpening_word(int strength);
+std::string with_fsr_sharpening(const std::string &file_text, int strength);
 
 // the same for the lines of the quick menu's Sound page
 std::string with_volume(const std::string &file_text, int percent);

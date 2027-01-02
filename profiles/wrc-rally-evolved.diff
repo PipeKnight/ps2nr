@@ -136,7 +136,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -882,6 +882,13 @@
+@@ -883,6 +883,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -150,7 +150,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1369,6 +1376,9 @@
+@@ -1370,6 +1377,9 @@
      if (g_menu.is_open()) {
          g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
          quickmenu::Values v;
@@ -160,7 +160,7 @@
          v.display = display_shown();
          v.feel = analog_feel::now;
          v.look = keymap::look_name(g_look);
-@@ -1814,6 +1824,15 @@
+@@ -1816,6 +1826,15 @@
          g_note_wanted = true;
          ps2::quick_request(ps2::QuickKey::renderer);
          return;
@@ -176,7 +176,7 @@
      case Command::look: cycle_look(step); break;
      case Command::scale: {
          const int current = g_menu_scale ? g_menu_scale : static_cast<int>(ps2::video_scale());
-@@ -2498,17 +2517,25 @@
+@@ -2508,17 +2527,25 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -207,7 +207,7 @@
      SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
      SDL_RenderClear(g_renderer);
      SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
-@@ -2612,7 +2639,33 @@
+@@ -2622,7 +2649,33 @@
      }
  }
  
@@ -241,7 +241,7 @@
      // The first blocking readback can land after five frames. Keep the first
      // samples queued until that present returns, then resume normal pacing.
      // Always release before the queue can reach the clock pacing ceiling.
-@@ -3195,17 +3248,29 @@
+@@ -3205,17 +3258,29 @@
  // (exit code CFFFFFFF, no crash line in the log). So the work runs on a helper thread (with the emulation's big stack)
  // while this thread lets SDL take the window's messages. SDL_PumpEvents only queues the events: a close request waits in the queue for
  // run_window, which handles it as usual.
@@ -272,7 +272,7 @@
  }
  
  // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
-@@ -3293,8 +3358,6 @@
+@@ -3303,8 +3368,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -281,7 +281,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3562,8 +3625,8 @@
+@@ -3572,8 +3635,8 @@
      // (while_window_answers). The live resolution switch, the same kind of work, gets the same through while_busy (system.hpp). wgpu's
      // device, queue and pipelines may be made on any thread; the surface is made and set up below (attach_gpu), on this thread as before.
      // Only on Windows: the other systems keep their path as it was.
@@ -292,7 +292,7 @@
  #else
      ps2::init_graphics();
  #endif
-@@ -3596,6 +3659,9 @@
+@@ -3606,6 +3669,9 @@
          // Windows marks the window "not responding" and ends the program when it is clicked (ee_live.cpp, while_pumping).
          ps2::g_options.keep_alive = [] { poll(); };
          const int result = emulate();
@@ -302,7 +302,7 @@
          ps2::gs::close_backend();  // before its window and the libraries under it go, as in the branch with threads below
          finish_audio();
  #ifdef __APPLE__
-@@ -3673,6 +3739,9 @@
+@@ -3683,6 +3749,9 @@
          if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
      }
      emulation.join();
@@ -2483,8 +2483,8 @@
      change_keys,        // the main menu's entry that opens the controls/keys page
      input_mode,         // controls page: cycle InputMode (Keyboard + Mouse | Controller)
      edit_keys,          // the page Show keys: keys.ini in the system's editor (Windows)
-@@ -62,6 +62,8 @@
-     int bilinear = -1;          // -1 auto (as the look says), 0 off (nearest), 1 smooth, 2 sharp (classic renderer only; hidden with PCSX2's)
+@@ -63,6 +63,8 @@
+     int fsr_sharpening = -1;    // the look is FSR 1: 0 strong, 1 medium, 2 light, 3 off, and its row stands where the filter's does; -1 another look
      int format = 0;             // the picture format (display_settings::Format)
      bool format_built = false, format_locked = false, format_real = false;  // 16:9 is built into the game (its patch); set from outside; the game itself draws 16:9 then
 +    bool fast_opening = false;  // keys.ini's, for the next start
@@ -2511,7 +2511,7 @@
  constexpr int kTableRows = 10, kTableRowsMin = 6;  // lines of the binding table shown at once (fewer in a low window); the table scrolls
  constexpr int kMainPageChars = 48, kKeysPageChars = 64;
  constexpr int kRoomForRows = 19;  // the main page's letters are chosen as if it had this many rows, so they stay the same with 14 or 19
-@@ -247,6 +247,9 @@
+@@ -249,6 +249,9 @@
          return display_settings::format_line(v.format, v.format_locked ? display_settings::State::locked : display_settings::State::live, v.format_real);
      case Command::display_page: return "Display settings";
      case Command::sound: return v.mute ? "Sound: muted" : "Sound: volume " + std::to_string(v.volume) + "%";
@@ -2521,7 +2521,7 @@
      case Command::keys: return "Show keys";
      case Command::change_keys: return "Change keys";
      case Command::wheel: return "Steering wheel";
-@@ -551,7 +554,7 @@
+@@ -553,7 +556,7 @@
      if (page_ == Page::wheel || page_ == Page::card) return Command::none;
      const Command c = kCommands[selected_];
      return c == Command::look || c == Command::renderer || c == Command::scale || c == Command::sharp_2d || c == Command::deinterlace ||
@@ -2900,7 +2900,7 @@
  
  std::string squash(const std::string &text) {
      std::string out;
-@@ -455,11 +456,14 @@
+@@ -459,11 +460,14 @@
      }
  }
  
@@ -2916,7 +2916,7 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -506,6 +510,29 @@
+@@ -510,6 +514,29 @@
      return c;
  }
  
@@ -2946,7 +2946,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -585,6 +612,11 @@
+@@ -589,6 +616,11 @@
              else config.mouse_deadzone = v / 100.0;
              continue;
          }
@@ -2958,7 +2958,7 @@
          if (name == "look") {
              const std::string v = squash(value);
              int found = -1;
-@@ -901,6 +933,7 @@
+@@ -904,6 +936,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -2966,7 +2966,7 @@
      return t;
  }
  
-@@ -925,8 +958,8 @@
+@@ -928,8 +961,8 @@
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
          "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
@@ -2977,7 +2977,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -996,6 +1029,26 @@
+@@ -999,6 +1032,26 @@
      return true;
  }
  
@@ -3022,7 +3022,7 @@
  std::string with_sharp_2d(const std::string &file_text, int sharp);
  const char *sharp_2d_word(int sharp);  // "soft", "sharp", "sharpest"
  // the same for the 'picture_format' line (4:3 / 16:9 / wide; the quick menu writes it the moment it switches). An older 'widescreen' line follows.
-@@ -156,6 +158,10 @@
+@@ -159,6 +161,10 @@
  // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
  void restore_default_inputs(Config &config, std::vector<int> &changed);
  Config defaults();

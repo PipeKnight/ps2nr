@@ -836,7 +836,7 @@ Each pixel is handled by one thread, so the order stays right without any lockin
 
 The picture you see is read from that memory by another compute program, which works like the console's display circuit, and
 is then scaled to your window. The picture styles (F2) only touch that last step. One of them, FSR 1, takes two passes for it: the first
-enlarges the picture along its edges, the second sharpens. It is off until you choose it. At twice the resolution each PS2 pixel is
+enlarges the picture along its edges, the second sharpens. It is off until you choose it, and F1 then sets how much it sharpens. At twice the resolution each PS2 pixel is
 stored as 4 samples, at three times as 9. There is also a version of the same drawing in plain C++, used for checking and when
 no graphics API can be opened.
 

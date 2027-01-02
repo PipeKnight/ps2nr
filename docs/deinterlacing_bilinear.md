@@ -37,6 +37,7 @@ Weak cards are not measured.
 ## Bilinear filter
 
 For the **Soft** and **Crisp** looks (`F2`). The Sharp looks enlarge the picture in their own way, so with them the row is dim.
+With **FSR 1** the row is **FSR sharpening** instead: `strong` (the default), `medium`, `light` or `off`.
 
 | Option | What it does |
 |---|---|

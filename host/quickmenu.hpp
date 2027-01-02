@@ -60,6 +60,7 @@ struct Values {
     int overscan = 0;           // overscan crop preset (0 off, 1 3%, 2 5%, 3 7%, 4 10%)
     int deinterlace = 0;        // 0 auto, 1 off, 2 blend (classic renderer only; hidden with PCSX2's)
     int bilinear = -1;          // -1 auto (as the look says), 0 off (nearest), 1 smooth, 2 sharp (classic renderer only; hidden with PCSX2's)
+    int fsr_sharpening = -1;    // the look is FSR 1: 0 strong, 1 medium, 2 light, 3 off, and its row stands where the filter's does; -1 another look
     int format = 0;             // the picture format (display_settings::Format)
     bool format_built = false, format_locked = false, format_real = false;  // 16:9 is built into the game (its patch); set from outside; the game itself draws 16:9 then
     bool fullscreen = false;
@@ -122,7 +123,7 @@ public:
     // the renderer that draws does not know the picture look, the 2D filter and the overscan crop (PCSX2's): they are dim and passed over.
     // Deinterlace and Bilinear are Classic-renderer-only and are hidden completely when PCSX2's renderer is active.
     void set_picture_entries(bool usable);
-    void set_bilinear_entry(bool usable);  // the look uses the filter (soft and crisp; the sharp looks enlarge in another way); else the entry is dim
+    void set_bilinear_entry(bool usable);  // the look uses the filter (soft and crisp; the sharp looks enlarge in another way) or is FSR 1, whose sharpening stands there; else the entry is dim
     void set_renderer_entry(bool usable) { renderer_entry_ = usable; }  // the program has two renderers; else the entry is dim
     void set_tex_pack_row(bool shown);  // a texture pack was chosen for this game (PS2_TEX_PACK); else the menu has no such row
     void set_tex_pack_usable(bool usable) { tex_pack_usable_ = usable; }  // left/right on the texture pack row switch it only when a pack is in use

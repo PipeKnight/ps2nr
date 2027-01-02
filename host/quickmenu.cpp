@@ -235,6 +235,8 @@ std::string entry_text(int i, const Values &v, bool quit_armed, bool usable) {
         return std::string("Deinterlace:  < ") + kNames[std::clamp(v.deinterlace, 0, 2)] + " >";
     }
     case Command::bilinear: {
+        static const char *const kFsr[] = {"strong", "medium", "light", "off"};
+        if (v.fsr_sharpening >= 0) return std::string("FSR sharpening:  < ") + kFsr[std::min(v.fsr_sharpening, 3)] + " >";
         static const char *const kNames[] = {"auto", "off", "smooth", "sharp"};
         return std::string("Bilinear filter:  < ") + kNames[std::clamp(v.bilinear, -1, 2) + 1] + " >";
     }
