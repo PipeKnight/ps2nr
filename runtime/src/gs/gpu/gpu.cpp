@@ -5090,7 +5090,7 @@ struct Fsr {
         const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);  // the same place as in the window
         const float aspect = wide::aspect(g_options.widescreen);
         const float vw = std::min(w, h * aspect), vh = vw / aspect;
-        wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
+        wgpuRenderPassEncoderSetViewport(rp, std::floor((w - std::floor(vw)) * 0.5f), std::floor((h - std::floor(vh)) * 0.5f), std::floor(vw), std::floor(vh), 0.0f, 1.0f);  // whole pixels: see fsr1.wgsl
         wgpuRenderPassEncoderSetPipeline(rp, easu);
         wgpuRenderPassEncoderSetBindGroup(rp, 0, g_blit_group, 0, nullptr);
         wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
@@ -5124,7 +5124,8 @@ void encode_present(WGPUCommandEncoder enc, WGPUTextureView view, const WGPUPass
     const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
     const float aspect = wide::aspect(g_options.widescreen);
     const float vw = std::min(w, h * aspect), vh = vw / aspect;
-    wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
+    if (fsr) wgpuRenderPassEncoderSetViewport(rp, std::floor((w - std::floor(vw)) * 0.5f), std::floor((h - std::floor(vh)) * 0.5f), std::floor(vw), std::floor(vh), 0.0f, 1.0f);
+    else wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
     // Log the viewport actually submitted, including changes after resizing.
     static thread_local float last_w = 0, last_h = 0, last_aspect = 0;
     if (last_w != w || last_h != h || last_aspect != aspect) {

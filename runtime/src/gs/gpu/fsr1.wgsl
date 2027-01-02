@@ -151,7 +151,12 @@ fn easu(in: VertexOut) -> @location(0) vec4<f32> {
     else if (crop_index == 4u) { crop = 0.10; }
     let uv = in.uv * (1.0 - 2.0 * crop) + vec2<f32>(crop, crop);
     find_fields(uv);
-    let at = uv * vec2<f32>(f32(blit.width), f32(blit.height)) - 0.5;
+    // The place in the picture comes from the whole number of the window's pixel, as in AMD's text. Taken from uv it is off by up to a ten thousandth of a
+    // pixel, and where an edge has almost no direction that is enough to turn it. The viewport of this look has whole numbers, so that floor() finds the pixel.
+    let size = vec2<f32>(f32(blit.width), f32(blit.height));
+    let shown = vec2<f32>(f32(blit.out_width), f32(blit.out_height));
+    let grid = size * (1.0 / shown) * (1.0 - 2.0 * crop);
+    let at = floor(in.uv * shown) * grid + (0.5 * grid - 0.5 + size * crop);
     let whole = floor(at);
     let pp = at - whole;
     let x = i32(whole.x);
@@ -230,7 +235,9 @@ fn rcas(in: VertexOut) -> @location(0) vec4<f32> {
     let hl = luma2(h);
     // a single dot among even neighbours is noise and gets half the sharpening
     let span = max(max(max(bl, dl), max(el, fl)), hl) - min(min(min(bl, dl), min(el, fl)), hl);
-    let noise = 1.0 - 0.5 * clamp(abs(0.25 * (bl + dl + fl + hl) - el) * rcp_medium(span), 0.0, 1.0);
+    // (without any difference in brightness AMD's text multiplies a rounding error by 3e38, and chance decides; here it is no dot)
+    let lone = select(clamp(abs(0.25 * (bl + dl + fl + hl) - el) * rcp_medium(span), 0.0, 1.0), 0.0, span < 0.001);
+    let noise = 1.0 - 0.5 * lone;
     let low = min(min(b, d), min(f, h));
     let high = max(max(b, d), max(f, h));
     // as much as the ring leaves room for, without going below 0 or above 1

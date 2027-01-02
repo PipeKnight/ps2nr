@@ -1,6 +1,6 @@
 // The picture look FSR 1 (runtime/src/gs/gpu/fsr1.wgsl) against AMD's own text compiled for the processor, pass by pass and pixel by pixel: no colour may
-// differ by more than one step of 255, but for one pixel in 50000: where two edges are equally strong, the last bit of a number decides in AMD's text which
-// of them counts, and two processors need not agree on that bit. Also without a reference: fields are joined, the previous field is read only then, and no strength changes flat colours.
+// differ by more than one step of 255. The one exception: a pixel and its four neighbours of exactly the same brightness, but not of the same colour. There the
+// sharpening in AMD's text multiplies a rounding error by 3e38 to find out whether the pixel is a lone dot, so chance decides; fsr1.wgsl always says no. Also without a reference: fields are joined, the previous field is read only then, and no strength changes flat colours.
 // Needs a graphics chip or a software one: ninja ps2fsrtest && ./ps2fsrtest <fsr1.wgsl>
 #include "fsr1_amd.hpp"
 #include "present_pass.hpp"
@@ -23,19 +23,28 @@ Pixels red_low(Pixels p) {  // the output is a window's: blue in the low byte
 }
 
 // The largest difference of a colour, and how many pixels have any
-void compare(const Pixels &a, const Pixels &b, const std::string &what) {
+void compare(const Pixels &a, const Pixels &b, const std::string &what, const Pixels *sharpened = nullptr, std::size_t width = 0) {
     int most = 0;
-    std::size_t other = 0, far = 0, first = 0;
+    std::size_t other = 0, far = 0, chance = 0, first = 0;
+    const auto even = [&](std::size_t i) {  // the same brightness all around
+        const auto bright = [&](std::size_t at) { const std::uint32_t p = (*sharpened)[at]; return (p & 255u) + 2 * (p >> 8 & 255u) + (p >> 16 & 255u); };
+        const std::size_t x = i % width, here = bright(i);
+        return i >= width && i + width < a.size() && x && x + 1 < width && bright(i - 1) == here && bright(i + 1) == here && bright(i - width) == here && bright(i + width) == here;
+    };
     for (std::size_t i = 0; i < a.size(); ++i) {
         if (a[i] == b[i]) continue;
         ++other;
         int here = 0;
         for (const int shift : {0, 8, 16}) here = std::max(here, std::abs(static_cast<int>(a[i] >> shift & 255u) - static_cast<int>(b[i] >> shift & 255u)));
+        if (here > 1 && sharpened && even(i)) {
+            ++chance;
+            continue;
+        }
         far += here > 1;
         if (here > most) most = here, first = i;
     }
-    std::printf("note: %s: %zu of %zu pixels differ, %zu of them by more than one step, by %d at most\n", what.c_str(), other, a.size(), far, most);
-    check(a.size() == b.size() && far <= a.size() / 50000 && most <= 8, what + ", pixel " + std::to_string(first) + " of " + std::to_string(a.size()));
+    std::printf("note: %s: %zu of %zu pixels differ, %zu of them by more than one step, by %d at most; %zu of even brightness by more\n", what.c_str(), other, a.size(), far, most, chance);
+    check(a.size() == b.size() && !far, what + ", pixel " + std::to_string(first) + " of " + std::to_string(a.size()));
 }
 
 // every pixel of a picture as a mix of two others
@@ -73,7 +82,7 @@ int main(int argc, char **argv) {
         const float stops[] = {0.2f, 1.0f, 2.0f};
         for (std::uint32_t strength = 0; strength < 3; ++strength) {
             amd_rcas(enlarged, static_cast<int>(s.out_w), static_cast<int>(s.out_h), stops[strength], expected);
-            compare(red_low(draw(rcas, fields, s, 0, 6 | strength << 16, &enlarged)), expected, "RCAS " + size + ", strength " + std::to_string(strength));
+            compare(red_low(draw(rcas, fields, s, 0, 6 | strength << 16, &enlarged)), expected, "RCAS " + size + ", strength " + std::to_string(strength), &enlarged, s.out_w);
         }
         check(red_low(draw(rcas, fields, s, 0, 6 | 3u << 16, &enlarged)) == enlarged, "no sharpening leaves the picture alone, " + size);
         check(draw(easu, other, s, 0, 6) == draw(easu, fields, s, 0, 6) && draw(easu, other, s, 2, 6) == draw(easu, fields, s, 2, 6), "the previous field is not read without joining, " + size);
