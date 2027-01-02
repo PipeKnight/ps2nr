@@ -18,7 +18,7 @@ namespace {
 
 int g_failed = 0;
 
-// A program that waits for the X server for ever says where (it happened once in CI, right after the window manager had started)
+// A program that waits for the X server for ever says where (it happened in CI, where SDL waits for the window to be shown, right after the window manager had started)
 #ifdef __GLIBC__
 void stuck(int) {
     void *frames[40];

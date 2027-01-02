@@ -6,6 +6,7 @@ On a bare server SDL's own full screen leaves the window as it is and reports th
 host/full_screen.hpp notices that. Needs Xvfb, and openbox for the second half."""
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -35,6 +36,25 @@ def sizes(display, mode):
     return re.findall(r"^size (\d+x\d+)", said, re.M), "no window manager: full screen" in said, said[-600:]
 
 
+def manage(display, folder):
+    """Starts openbox and waits until it really manages windows. It calls itself the window manager long before that: a window that is shown in between
+    seems to stay without an answer at times, and SDL waits for that answer without an end. Its --startup command runs after its start, right before it takes events."""
+    ready, began = os.path.join(folder, "ready"), time.monotonic()
+    manager = subprocess.Popen(["openbox", "--sm-disable", "--startup", f"touch {shlex.quote(ready)}"], env=dict(os.environ, DISPLAY=display),
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    there = done = None
+    while (there is None or done is None) and time.monotonic() < began + 20 and manager.poll() is None:
+        if done is None and os.path.exists(ready):
+            done = time.monotonic() - began
+        if there is None and run(display, programs[0], "ask").returncode == 0:
+            there = time.monotonic() - began
+        time.sleep(0.05)
+    check(there is not None and done is not None, "the window manager is found, and its start is over", f"found: {there}, ready: {done}, ended: {manager.poll()}")
+    if there is not None and done is not None:
+        print(f"     found after {there:.2f} s, ready after {done:.2f} s")
+    return manager
+
+
 def main():
     if not shutil.which("Xvfb"):
         print("SKIP: no Xvfb")
@@ -43,6 +63,7 @@ def main():
     server = subprocess.Popen(["Xvfb", "-displayfd", str(write), "-screen", "0", "1600x900x24", "-nolisten", "tcp"], pass_fds=(write,), stderr=subprocess.DEVNULL)
     os.close(write)
     manager = None
+    folder = tempfile.TemporaryDirectory()
     try:
         with os.fdopen(read) as pipe:
             display = ":" + pipe.readline().strip()  # empty when the server ended instead
@@ -60,11 +81,7 @@ def main():
         if not shutil.which("openbox"):
             print("SKIP: no openbox, so nothing is known about full screen under a window manager")
             return 77 if not failed else 1
-        manager = subprocess.Popen(["openbox", "--sm-disable"], env=dict(os.environ, DISPLAY=display), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        until = time.time() + 20
-        while (there := run(display, programs[0], "ask").returncode) == 1 and time.time() < until:
-            time.sleep(0.2)
-        check(there == 0, "the window manager is found")
+        manager = manage(display, folder.name)
         managed = run(display, programs[0])
         check(managed.returncode == 0 and "borderless" not in managed.stderr, "window manager: SDL's own full screen is used, and the sizes agree", managed.stdout + managed.stderr)
         got, guarded, said = sizes(display, "fullscreen")
@@ -74,6 +91,7 @@ def main():
             if p:
                 p.terminate()
                 p.wait(20)
+        folder.cleanup()
     print(f"full screen: {failed} failed")
     return 1 if failed else 0
 
