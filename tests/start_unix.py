@@ -336,6 +336,16 @@ def first_half(temp, package, right, wrong):
         check(words in (program.folder.problem(temp / bad, 0) or ""), f"refused: a folder named {bad}")
     check("Too little space" in program.folder.problem(temp, 1 << 60), "refused: a drive without room")
 
+    # a player renamed the memory card: the text with this game's title says whose folder it is
+    renamed = temp / "Renamed Card"
+    renamed.mkdir()
+    (renamed / "old card.ps2").write_bytes(b"saves")
+    (renamed / "keys.ini").write_text("")
+    for title, own in ("", False), ("Made-up Game Recomp\n\nmore", True), ("Other Recomp\n\nmore", False):
+        (renamed / "About this folder.txt").write_text(title)
+        check(program.folder.ours(renamed) == own and (program.folder.foreign(renamed) is None) == own, f"a folder with a renamed memory card and the title {title[:18].strip()!r}: {'its own' if own else 'not its own'}")
+    shutil.rmtree(renamed)
+
     # the lines of keys.ini, in the cases where the older line and the newer one disagree
     listed = "setting\tpicture_format\tPicture\ndefault\t4:3\nolder\twidescreen\ton\t16:9\nchoice\t4:3\tPlain\nchoice\t16:9\tWide\n"
     for text, shown, chosen, written in (("", "Plain", 1, "picture_format = 16:9\n"), ("widescreen = on\n", "Wide", 0, "widescreen = off\npicture_format = 4:3\n"),

@@ -67,6 +67,14 @@ def usable(folder):
             pass
 
 
+def title_in(folder):
+    """The title in the text that the start program leaves in a game's folder, or None. It counts before the memory cards, which a player can rename."""
+    try:
+        return (folder / ABOUT).read_text(encoding="utf-8-sig", errors="replace").partition("\n")[0].strip() or None
+    except OSError:
+        return None
+
+
 class GameFolder:
     """title: of the game. name: of the folder. card: the memory card's file. needed, kept: bytes for the setup, and what stays. beside: where a folder next to the program would lie"""
 
@@ -82,19 +90,18 @@ class GameFolder:
     def ours(self, folder):
         if not folder.is_dir() or (folder / UNFINISHED).exists() or (folder / LEFT).exists() or self.others(folder):
             return False
-        if not (folder / self.card).exists() and any(folder.glob("*.ps2")):  # another game's: files of the same names, but its own memory card
+        if not (folder / self.card).exists() and title_in(folder) is None and any(folder.glob("*.ps2")):  # another game's: files of the same names, but its own memory card
             return False
         return any((folder / mark).exists() for mark in (self.card, "cache", "keys.ini", "disc.txt"))
 
     def others(self, folder):
-        """Whether this is the folder of another game of this kind: its text names another one, or it has only other memory cards beside what every such
-        game leaves. Loose memory cards alone, as an emulator keeps them, are no such folder."""
+        """Whether this is the folder of another game of this kind: its text names another one, or it has no such text and only other memory cards beside
+        what every such game leaves. Loose memory cards alone, as an emulator keeps them, are no such folder."""
         if not folder.is_dir() or (folder / UNFINISHED).exists() or (folder / self.card).exists():
             return False
-        if (folder / ABOUT).is_file():
-            first = (folder / ABOUT).read_text(encoding="utf-8-sig", errors="replace").partition("\n")[0].strip()
-            if first and first != self.title:
-                return True
+        whose = title_in(folder)
+        if whose is not None:
+            return whose != self.title
         return any(folder.glob("*.ps2")) and any((folder / mark).exists() for mark in ("keys.ini", "disc.txt", "cache"))
 
     def foreign(self, folder):

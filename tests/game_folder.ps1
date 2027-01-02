@@ -135,6 +135,18 @@ public static class GameFolderTest {
             Check(Get<Button>(form, "use").Enabled && Get<Label>(form, "state").Text.Contains("Folder: " + Path.Combine(home, @"Emulator\memcards", Name)), "beside the memory cards of an emulator it gets a folder of its own",
                 Get<Label>(form, "state").Text);
         });
+        // a player renamed the memory card: the text with this game's title says whose folder it is
+        string renamed = Path.Combine(home, "Renamed Card");
+        Write(Path.Combine(renamed, "old card.ps2"), "saves");
+        Write(Path.Combine(renamed, "keys.ini"), "");
+        folder.Remember(renamed);
+        Check(folder.Find(true) == null, "only another memory card and no text: not taken");
+        Write(Path.Combine(renamed, "About this folder.txt"), "Some Game Recomp\r\n\r\nmore");
+        Check(folder.Find(true) == renamed, "a renamed memory card does not make the own folder a foreign one");
+        Write(Path.Combine(renamed, "About this folder.txt"), "Other Game Recomp\r\n\r\nmore");
+        Check(folder.Find(true) == null, "but the title of another game does");
+        Directory.Delete(renamed, true);
+
         // The suggestion, with the temporary files somewhere else for a moment
         string temporary = Environment.GetEnvironmentVariable("TMP");
         Directory.CreateDirectory(Path.Combine(home, "tmp"));
