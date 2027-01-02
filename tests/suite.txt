@@ -235,6 +235,7 @@ push  tests/fetch_unfinished.py
 push  tests/setup_patience.py
 push  tests/setup_parts.py
 push  tests/setup_drive.py
+push  tests/player_python.py
 push  tests/setup_libraries.py
 push  tests/start_settings.py
 push  @seconds=900 tests/start_kit.py

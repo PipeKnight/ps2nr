@@ -11,7 +11,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import desktop  # noqa: E402
 
-GAME = '''import os, sys
+GAME = '''import os, sys, time
 args, env, here = sys.argv[1:], os.environ, os.environ["PS2_VU_LIVE"]
 frames = int(args[args.index("--frames") + 1])
 with open(os.path.join(here, "asked.txt"), "a") as f:
@@ -21,6 +21,9 @@ had = int(open(store).read()) if os.path.exists(store) else 0
 if had: print(f"[vu-live] loaded {had} compiled vector programs from 1 files in x")
 mode = env.get("PS2_MADE_UP", "")
 if frames > 1:
+    shown = args[args.index("--frames-dir") + 1]
+    for picture in (50, 100): open(os.path.join(shown, f"frame_{picture:06}.ppm"), "w").close()
+    time.sleep(2.5)  # so that the setup looks twice
     if mode == "early": sys.exit(print("[ee] stopped after 7 frames"))
     print("[vu-live] 4 new vector programs compiled in 1.0 s (0 with jump targets")
     print("[vu-live] 1 new vector programs compiled in 1.0 s (0 with jump targets")
@@ -61,6 +64,7 @@ with tempfile.TemporaryDirectory(prefix="setup drive ") as folder:
     check(asked == ["900 cpu 1000000000 None ['10:cross:5', '20:lx:255:40'] 17000", "100 cpu 1000000000 None [] 5", "1 cpu 1000000000 None [] None"], "each route with its clock and its presses, and nothing is drawn", "\n".join(asked))
     parts = [part for part, _ in bar]
     check(parts == sorted(parts) and parts[0] >= 0.75 and parts[-1] <= 0.95, "the bar only goes forward", str(bar))
+    check(any("picture 100 of 1000" in text for _, text in bar), "and says how far the game is", str(bar))
     check(not list(build.glob("unseen-*")), "the folders of the runs are gone")
     said, bar, error, asked, build = play(folder, PS2_TEST_DRAW_EVERY="0")
     check(error is None and all(" cpu 0 " in line for line in asked), "a game that reads its own picture can have it drawn", "\n".join(asked))

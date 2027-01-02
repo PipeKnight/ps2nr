@@ -78,7 +78,7 @@ def appimage(files, out, name):
     shutil.rmtree(folder, ignore_errors=True)
     write(files, folder)
     # the runtime can also run without FUSE, unpacked into a temporary folder; the tool is an AppImage itself
-    subprocess.run([tool, "--no-appstream", "--runtime-file", runtime, folder, image], check=True, env={**os.environ, "ARCH": "x86_64", "APPIMAGE_EXTRACT_AND_RUN": "1"})
+    subprocess.run([tool, "--no-appstream", "--runtime-file", runtime, folder, image], check=True, env={**os.environ, "ARCH": "x86_64", "APPIMAGE_EXTRACT_AND_RUN": "1", "LC_ALL": "C.UTF-8"})  # it refuses a path like ü in a plain C locale
     shutil.rmtree(folder)
     return image
 

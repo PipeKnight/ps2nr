@@ -6,6 +6,7 @@ boot program, compile the game, compile the vector programs, prepare the graphic
 
 A game that needs more than its profile can say brings a tools/desktop.py of its own, and can use setup_kit.py, together.py and libraries.py in it."""
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -14,7 +15,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import zipfile
 
@@ -195,7 +195,7 @@ def unseen(build, command, env, name, more=(), look=lambda log: None, quiet=3600
     """Runs the game without a window and returns its log. It sees an empty memory card, never the player's."""
     log = build / f"{name}.log"
     more = list(more)
-    with tempfile.TemporaryDirectory(dir=build, prefix="unseen-", ignore_cleanup_errors=True) as temp, log.open("wb") as stream:
+    with kit.scratch(build, "unseen-") as temp, log.open("wb") as stream:
         if "--frames-dir" in more:
             at = more.index("--frames-dir") + 1
             more[at] = str(Path(temp) / more[at])

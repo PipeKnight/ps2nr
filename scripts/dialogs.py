@@ -9,14 +9,20 @@ lines. Python's own windows (tkinter) are missing on many systems, SteamOS among
 import html
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 
 
 def clean():
-    """Steam puts its overlay and its own libraries into every program it starts. The desktop's dialogs can fail with them."""
-    return {k: v for k, v in os.environ.items() if k not in ("LD_PRELOAD", "LD_LIBRARY_PATH")}
+    """Steam puts its overlay and its own libraries into every program it starts. The desktop's dialogs can fail with them. And zenity takes no letter outside
+    ASCII, in a folder's name for example, when the system's locale has none."""
+    env = {k: v for k, v in os.environ.items() if k not in ("LD_PRELOAD", "LD_LIBRARY_PATH")}
+    chosen = env.get("LC_ALL") or env.get("LC_CTYPE") or env.get("LANG") or "C"
+    if sys.platform != "darwin" and not re.search("utf-?8", chosen, re.I):
+        env["LC_ALL"] = "C.UTF-8"
+    return env
 
 
 class Unshown(RuntimeError):
