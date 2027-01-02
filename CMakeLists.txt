@@ -435,6 +435,9 @@ if(NOT EMSCRIPTEN)
     target_include_directories(ps2pacecopytest PRIVATE runtime/include)
     # the lines of the picture each video mode shows (480p must not be cut like a TV picture): ninja ps2displaylinestest
     add_executable(ps2displaylinestest EXCLUDE_FROM_ALL tests/display_lines.cpp)
+    # which pixels of two fields are averaged (PS2_FIELD_MOTION), on the processor: ninja ps2fieldmotiontest
+    add_executable(ps2fieldmotiontest EXCLUDE_FROM_ALL tests/field_motion.cpp)
+    target_include_directories(ps2fieldmotiontest PRIVATE runtime/src)
     target_include_directories(ps2displaylinestest PRIVATE runtime/src)
     target_link_libraries(ps2displaylinestest PRIVATE ps2runtime)
     if(WIN32)
@@ -564,6 +567,13 @@ if(NOT EMSCRIPTEN AND EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
     endif()
     if(APPLE)
         target_link_libraries(ps2blitlookstest PRIVATE "-framework Metal" "-framework QuartzCore" "-framework Foundation" "-framework CoreFoundation" "-framework IOKit" "-framework IOSurface" objc)
+    endif()
+    # the same rule on the graphics card, in the pictures that a window gets: ninja ps2fieldwindowtest
+    add_executable(ps2fieldwindowtest EXCLUDE_FROM_ALL tests/field_window.cpp)
+    target_include_directories(ps2fieldwindowtest PRIVATE runtime/src)
+    target_link_libraries(ps2fieldwindowtest PRIVATE ps2runtime)
+    if(WIN32)
+        target_link_libraries(ps2fieldwindowtest PRIVATE synchronization)
     endif()
     # the picture look FSR 1 (fsr1.wgsl) against AMD's own text, which amd.cmake turns into C++: ninja ps2fsrtest
     add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/fsr1/ffx_fsr1_cpp.h"

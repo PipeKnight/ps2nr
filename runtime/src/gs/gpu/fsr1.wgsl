@@ -21,7 +21,7 @@ struct Blit {
     height: u32,
     current: u32,
     previous: u32,
-    blend: u32,
+    blend: u32,  // as in blit.wgsl
     out_width: u32,
     out_height: u32,
     options: u32,  // bits 8..10 overscan crop as in blit.wgsl, 16..17 how much less sharp than AMD's usual
@@ -30,6 +30,49 @@ struct Blit {
 @group(0) @binding(0) var<storage, read> pixels: array<u32>;
 @group(0) @binding(1) var<uniform> blit: Blit;
 @group(0) @binding(2) var enlarged: texture_2d<f32>;
+
+// The same as in blit.wgsl. The fields of the picture: whether the one before is averaged in at this pixel of the window, and by how many rows each of them lies lower. Found once
+// for each pixel of the window (find_fields).
+var<private> mixing: bool = false;
+var<private> lower_now: i32 = 0;
+var<private> lower_last: i32 = 0;
+
+// where a row of the picture begins
+fn row_at(y: i32, lower: i32) -> u32 { return u32(clamp(y - lower, 0, i32(blit.height) - 1)) * blit.width; }
+
+// PS2_FIELD_MOTION, the rule of field_motion.hpp: true where the picture moves, so that it comes from the newest field alone. From the marks that gs.wgsl
+// (motion_marks) leaves in the fourth byte of both fields.
+fn moves_at(uv: vec2<f32>) -> bool {
+    let scale = i32(blit.blend >> 24u);
+    let size = vec2<i32>(i32(blit.width), i32(blit.height));
+    let at = clamp(vec2<i32>(floor(uv * vec2<f32>(size))), vec2<i32>(0), size - 1);
+    if (at.y < 2 * scale || at.y >= size.y - 2 * scale) { return false; }
+    // Lettering that has stood still for long is always averaged, whatever moves around it (StillCount::fixed). The count is stored inverted: 22 or more are 9 or less.
+    let now = pixels[blit.current + row_at(at.y, lower_now) + u32(at.x)];
+    let last = pixels[blit.previous + row_at(at.y, lower_last) + u32(at.x)];
+    let still = ((now >> 26u) & 31u) <= 9u;
+    let last_still = ((last >> 26u) & 31u) <= 9u;
+    let fixed_here = select((still && (last & 0x80000000u) != 0u) || last_still, still && last_still, (blit.blend & 4u) != 0u);
+    var around = array<vec2<i32>, 13>(vec2<i32>(0, 0), vec2<i32>(-2, 0), vec2<i32>(2, 0), vec2<i32>(0, -2), vec2<i32>(0, 2), vec2<i32>(-4, 0),
+        vec2<i32>(4, 0), vec2<i32>(0, -4), vec2<i32>(0, 4), vec2<i32>(-4, -4), vec2<i32>(4, -4), vec2<i32>(-4, 4), vec2<i32>(4, 4));
+    for (var i = 0; i < 13; i = i + 1) {
+        let p = at + around[i] * scale - vec2<i32>(0, lower_now);
+        if (p.x < 0 || p.x >= size.x || p.y < 0 || p.y >= size.y) { continue; }
+        // bit 24 is off: marked in the newest field; bit 25, in the middle only: marked around here in the field before it
+        let word = pixels[blit.current + u32(p.y) * blit.width + u32(p.x)];
+        let wanted = select(0x1000000u, 0x3000000u, i == 0);
+        if ((word & wanted) != wanted && !fixed_here) { return true; }
+        if ((word & 0x80000000u) == 0u) { return true; }  // changed just now, after standing still for long
+    }
+    return false;
+}
+
+fn find_fields(uv: vec2<f32>) {
+    lower_now = i32((blit.blend >> 8u) & 255u);
+    lower_last = i32((blit.blend >> 16u) & 255u);
+    mixing = (blit.blend & 1u) != 0u;
+    if ((blit.blend & 3u) == 3u) { mixing = !moves_at(uv); }
+}
 
 struct VertexOut {
     @builtin(position) position: vec4<f32>,
@@ -55,16 +98,14 @@ fn rsq_low(a: f32) -> f32 { return bitcast<f32>(0x5f347d74u - (bitcast<u32>(a) >
 
 fn luma2(c: vec3<f32>) -> f32 { return c.b * 0.5 + (c.r * 0.5 + c.g); }  // brightness times two
 
-fn stored(base: u32, x: i32, y: i32) -> vec3<f32> {
-    let column = u32(clamp(x, 0, i32(blit.width) - 1));
-    let row = u32(clamp(y, 0, i32(blit.height) - 1));
-    return unpack4x8unorm(pixels[base + row * blit.width + column]).rgb;
+fn stored(base: u32, x: i32, y: i32, lower: i32) -> vec3<f32> {
+    return unpack4x8unorm(pixels[base + row_at(y, lower) + u32(clamp(x, 0, i32(blit.width) - 1))]).rgb;
 }
 
 fn source(x: i32, y: i32) -> vec3<f32> {
-    let c = stored(blit.current, x, y);
-    if (blit.blend == 1u) { return (c + stored(blit.previous, x, y)) * 0.5; }
-    if (blit.blend == 2u) { return stored(blit.current, x, y - 1) * 0.25 + c * 0.5 + stored(blit.current, x, y + 1) * 0.25; }
+    let c = stored(blit.current, x, y, lower_now);
+    if (mixing) { return (c + stored(blit.previous, x, y, lower_last)) * 0.5; }
+    if ((blit.blend & 3u) == 2u) { return stored(blit.current, x, y - 1, lower_now) * 0.25 + c * 0.5 + stored(blit.current, x, y + 1, lower_now) * 0.25; }
     return c;
 }
 
@@ -109,6 +150,7 @@ fn easu(in: VertexOut) -> @location(0) vec4<f32> {
     else if (crop_index == 3u) { crop = 0.07; }
     else if (crop_index == 4u) { crop = 0.10; }
     let uv = in.uv * (1.0 - 2.0 * crop) + vec2<f32>(crop, crop);
+    find_fields(uv);
     let at = uv * vec2<f32>(f32(blit.width), f32(blit.height)) - 0.5;
     let whole = floor(at);
     let pp = at - whole;

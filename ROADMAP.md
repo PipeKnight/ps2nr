@@ -281,7 +281,7 @@ A weak computer should look better at 1×, a strong one should have something to
 **B. Films and field pictures at their full height**
 
 1. Three mechanisms answer the same question today, namely where the display finds all lines of a picture: Enthusia's `PS2_FULL_PICTURE` keeps the whole picture that the game shrinks into a field, `field_motion.hpp` in four profiles joins two fields and leaves out what moves, and WRC-Recomp joins the fields of a film before the game stretches them. Put one interface in front: for each picture the display asks for the best source, and gets the whole picture, two joined fields, or the picture as it is.
-2. Move the first two behind it, without a change to the games that use them.
+2. Move the first two behind it, without a change to the games that use them. *Started: `PS2_FIELD_MOTION` serves every game and runs on the graphics card. The common interface is open.*
 3. Add films. Join each picture with the neighbour whose lines fit better, find out from the lines which kind of picture holds the upper ones, and take moving pieces from one picture. Handle films that repeat pictures, at 10, 24, 25, 30, 50 and 60 a second. Recognise a film by what the game does with the video chip's output, never by the game's name.
 4. Keep the sound together with the picture, and state any added delay. Damaged film data must leave a picture, not stop the game.
 

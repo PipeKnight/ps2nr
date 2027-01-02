@@ -960,6 +960,12 @@ not do this looks the same with the setting on. Seen in saved moments of 22 game
 Tourist Trophy, WRC (2001) and WRC II Extreme shrink their picture this way in play. It needs more graphics memory: 7 MB at 1x,
 28 MB at 2x.
 
+### A window without a screen
+
+`PS2_OFFSCREEN_WINDOW=1280x960` presents into a texture of that size instead of a window, with every step that a window has: fields, picture look, menu.
+Together with `SDL_VIDEODRIVER=dummy` it needs no screen. `PS2_WINDOW_PICTURES=<folder>` keeps what a player would see as PPM files, numbered in the order
+in which they were presented, and `PS2_WINDOW_PICTURES_EVERY=<n>` keeps one in n. Meant for tests and comparisons.
+
 ### GPU readback diagnostics
 
 Set `PS2_READBACK_LOG=1` before launching to report CPU-visible waits for GPU memory:

@@ -1,15 +1,3 @@
---- a/CMakeLists.txt
-+++ b/CMakeLists.txt
-@@ -434,6 +434,9 @@
-     add_executable(ps2pacecopytest EXCLUDE_FROM_ALL tests/pace_copy.cpp)
-     target_include_directories(ps2pacecopytest PRIVATE runtime/include)
-     # the lines of the picture each video mode shows (480p must not be cut like a TV picture): ninja ps2displaylinestest
-+    # Which pixels of two fields are mixed (PS2_FIELD_MOTION, no game data): cmake --build build --target ps2fieldmotiontest
-+    add_executable(ps2fieldmotiontest EXCLUDE_FROM_ALL tests/field_motion.cpp)
-+    target_include_directories(ps2fieldmotiontest PRIVATE runtime/src)
-     add_executable(ps2displaylinestest EXCLUDE_FROM_ALL tests/display_lines.cpp)
-     target_include_directories(ps2displaylinestest PRIVATE runtime/src)
-     target_link_libraries(ps2displaylinestest PRIVATE ps2runtime)
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
 @@ -26,7 +26,7 @@
@@ -367,16 +355,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -298,6 +298,8 @@
- #endif
- 
- bool attach_gpu() {
-+    // Field alignment and motion filtering run on the read-back pictures.
-+    if (ps2::os::env("PS2_FIELD_LINES") == "1") return false;
-     if (std::getenv("PS2_SDL_RENDERER")) return false;
-     SDL_SysWMinfo info;
-     SDL_VERSION(&info.version);
-@@ -876,6 +878,13 @@
+@@ -882,6 +882,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -390,7 +369,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1041,6 +1050,30 @@
+@@ -1047,6 +1054,30 @@
      }
  }
  
@@ -421,7 +400,7 @@
  void poll_port(int port) {
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
-@@ -1120,11 +1153,11 @@
+@@ -1126,11 +1157,11 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -435,7 +414,7 @@
          }
          const bool pad_steers = lx == 0x80;  // no key steers
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
-@@ -1132,7 +1165,13 @@
+@@ -1138,7 +1169,13 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
@@ -450,7 +429,7 @@
      // In the background the system sends nothing new, but the last stick and trigger would stay as they were: the game would go on with them.
      // (A test script goes on without the window in front.)
      const bool unfocused = g_background && g_script.empty();
-@@ -2492,6 +2531,12 @@
+@@ -2498,6 +2535,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -463,168 +442,15 @@
      if (w != g_tex_w || h != g_tex_h) {
          if (g_texture) SDL_DestroyTexture(g_texture);
          g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
---- /dev/null
-+++ b/runtime/src/gs/field_motion.hpp
-@@ -0,0 +1,150 @@
-+// PS2_FIELD_MOTION=1, for games that draw a new picture for every field: mix two fields only where the picture stands still.
-+//
-+// The window averages the last two fields, so that text and thin lines whose rows are spread over both are complete. What moves then shows
-+// twice. With the setting what moves comes from the newest field alone. A pixel is marked when it differs from the field before the last,
-+// which has the same rows as the newest, or when the last field differs from the one two before it (it was there for one field only). A pixel
-+// moves when it or one of twelve around it is marked: in running digits single pixels often keep their colour while the digit changes.
-+// Lettering that lies still over a moving picture would lose half its lines this way, so a pixel that kept its colour for kFieldStill fields of
-+// its kind is mixed whatever moves around it (StillCount). Where only one of the two fields has stood still that long, they are mixed as well,
-+// unless something changed just now, after standing still for long, in the pixel or around it: then a digit has changed or something that moves
-+// has arrived, and the field before may still hold the old picture.
-+// The two outermost lines at the top and at the bottom are always mixed, because a game may leave them black in every second field.
-+// gs.wgsl and blit.wgsl have the same rule for the window that the graphics card draws.
-+#pragma once
-+
-+#include <cstddef>
-+#include <cstdint>
-+#include <cstdlib>
-+#include <cstring>
-+#include <vector>
-+
-+namespace ps2::gs {
-+
-+inline constexpr int kFieldMotion = 12;  // steps of 255 a colour may change without counting as moved (gs.wgsl has the same number)
-+
-+inline constexpr int kFieldStill = 22;   // fields of one kind, 44 in all, for which a pixel must keep its colour to count as fixed (gs.wgsl, blit.wgsl).
-+// Fewer, and a dark road or sky that stands still for a moment passes for lettering; with 30 a clock that counts seconds would never be fixed.
-+
-+inline bool field_motion() {
-+    static const char *value = std::getenv("PS2_FIELD_MOTION");
-+    static const bool on = value && (std::strcmp(value, "1") == 0 || std::strcmp(value, "2") == 0);
-+    return on;
-+}
-+
-+// PS2_FIELD_MOTION=2, for games whose lettering has digits that change with every picture: only where both kinds of field have stood still is
-+// lettering fixed. Such digits come round to the same few shapes, so a part of one can stand still in one kind of field, and mixed with the
-+// other kind it would show two digits at once. The price: edges of letters that lie in one kind of field only are not completed.
-+inline bool field_motion_both() {
-+    static const char *value = std::getenv("PS2_FIELD_MOTION");
-+    static const bool on = value && std::strcmp(value, "2") == 0;
-+    return on;
-+}
-+
-+// Where the marks are looked for, in lines of the picture
-+inline constexpr int kAround[13][2] = {{0, 0}, {-2, 0}, {2, 0}, {0, -2}, {0, 2}, {-4, 0}, {4, 0}, {0, -4}, {0, 4}, {-4, -4}, {4, -4}, {-4, 4}, {4, 4}};
-+
-+// For how many fields of its kind each pixel has kept its colour, up to 31. kFresh: it changed in the newest one, after standing still for long.
-+struct StillCount {
-+    static constexpr std::uint8_t kFresh = 32;
-+    std::vector<std::uint8_t> kind[2];  // of the last field of each kind
-+    int newest = 0;                     // the kind of the newest field
-+    bool both = field_motion_both();
-+
-+    void clear() { kind[0].clear(), kind[1].clear(); }
-+    void add(const std::uint32_t *now, const std::uint32_t *before, std::size_t count, bool low) {
-+        newest = low;
-+        kind[0].resize(count), kind[1].resize(count);
-+        std::uint8_t *n = kind[newest].data();
-+        for (std::size_t i = 0; i < count; ++i) {
-+            const auto differs = [&](int shift) {
-+                const int d = static_cast<int>(now[i] >> shift & 255) - static_cast<int>(before[i] >> shift & 255);
-+                return (d > kFieldMotion) | (d < -kFieldMotion);
-+            };
-+            const std::uint8_t was = n[i] & 31;
-+            n[i] = differs(0) | differs(8) | differs(16) ? (was >= kFieldStill ? kFresh : 0) : (was < 31 ? was + 1 : 31);
-+        }
-+    }
-+    bool fixed(std::size_t i) const {
-+        const std::uint8_t a = kind[newest][i], b = kind[!newest][i];
-+        const bool still = (a & 31) >= kFieldStill, last_still = (b & 31) >= kFieldStill;
-+        return both ? still && last_still : (still && b != kFresh) || (last_still && a != kFresh);
-+    }
-+};
-+
-+// now, last, before and oldest: the four newest fields, a line is `step` rows high. Plain loops, so that compilers use vector instructions.
-+inline void mix_still(std::uint32_t *to, const std::uint32_t *now, const std::uint32_t *last, const std::uint32_t *before, const std::uint32_t *oldest, std::size_t width, std::size_t height, std::size_t step, StillCount *still = nullptr, bool low = false) {
-+    if (still) still->add(now, before, width * height, low);
-+    constexpr std::size_t kBlock = 64;
-+    static thread_local std::vector<std::uint8_t> marks, moves, fresh;
-+    const std::size_t count = width * height;
-+    marks.resize(count);
-+    std::uint8_t a[4 * kBlock], b[4 * kBlock], c[4 * kBlock], d[4 * kBlock], differ[4 * kBlock];
-+    for (std::size_t at = 0; at < count; at += kBlock) {
-+        const std::size_t n = count - at < kBlock ? count - at : kBlock;
-+        std::memcpy(a, now + at, n * 4), std::memcpy(b, last + at, n * 4), std::memcpy(c, before + at, n * 4), std::memcpy(d, oldest + at, n * 4);
-+        for (std::size_t i = 0; i < n * 4; ++i) {
-+            const std::uint8_t x = a[i] > c[i] ? a[i] - c[i] : c[i] - a[i], y = b[i] > d[i] ? b[i] - d[i] : d[i] - b[i];
-+            differ[i] = (x > y ? x : y) > kFieldMotion ? 255 : 0;
-+        }
-+        std::uint32_t m[kBlock];
-+        std::memcpy(m, differ, n * 4);
-+        for (std::size_t i = 0; i < n; ++i) marks[at + i] = m[i] ? 255 : 0;
-+    }
-+    for (std::size_t y = 0; y < height; ++y) {
-+        moves.assign(width, 0);
-+        fresh.assign(width, 0);
-+        if (y >= 2 * step && y + 2 * step < height)
-+            for (const auto &around : kAround) {
-+                const std::ptrdiff_t dx = around[0] * static_cast<std::ptrdiff_t>(step), row = static_cast<std::ptrdiff_t>(y) + around[1] * static_cast<std::ptrdiff_t>(step);
-+                const std::ptrdiff_t w = static_cast<std::ptrdiff_t>(width), first = dx < 0 ? -dx : 0, end = dx < 0 ? w : w - dx;
-+                if (row < 0 || row >= static_cast<std::ptrdiff_t>(height)) continue;
-+                const std::uint8_t *from = marks.data() + row * w;
-+                std::uint8_t *into = moves.data();
-+                for (std::ptrdiff_t x = first; x < end; ++x) into[x] |= from[x + dx];
-+                if (!still) continue;
-+                const std::uint8_t *counts = still->kind[still->newest].data() + row * w;
-+                std::uint8_t *changed = fresh.data();
-+                for (std::ptrdiff_t x = first; x < end; ++x) changed[x] |= counts[x + dx] & StillCount::kFresh;
-+            }
-+        const std::uint32_t *p = now + y * width, *q = last + y * width;
-+        std::uint32_t *out = to + y * width;
-+        for (std::size_t x = 0; x < width; ++x) {
-+            const std::uint32_t both = (p[x] & q[x]) + (((p[x] ^ q[x]) & 0xFEFEFEFEu) >> 1);
-+            out[x] = moves[x] && (!still || fresh[x] || !still->fixed(y * width + x)) ? p[x] : both;
-+        }
-+    }
-+}
-+
-+// The last two fields of each kind. A field can be missing (the graphics card was not done with it, or the picture was skipped), and then the
-+// order of the fields says nothing about their kind: kept by their kind, each one is still compared with one that has the same rows.
-+class FieldMixer {
-+    std::vector<std::uint32_t> past[2][2], now;  // the newest first
-+    std::uint32_t shown = 0, seen[2] = {};
-+    StillCount still;
-+
-+public:
-+    static constexpr std::uint32_t kTooOld = 4;  // fields; a kind that has not come for longer is no longer mixed in
-+
-+    void clear() {
-+        for (auto &kind : past) kind[0].clear(), kind[1].clear();
-+        still.clear();
-+    }
-+    void mix(std::vector<std::uint32_t> &picture, std::size_t width, std::size_t step, bool low) {
-+        ++shown;
-+        for (int k = 0; k < 2; ++k)
-+            if (past[k][0].size() != picture.size() || shown - seen[k] > kTooOld) past[k][0].clear(), past[k][1].clear(), still.clear();
-+        auto &mine = past[low], &other = past[!low];
-+        const std::size_t size = picture.size();
-+        now = picture;
-+        if (size && mine[0].size() == size && other[0].size() == size && other[1].size() == size) {
-+            mix_still(picture.data(), now.data(), other[0].data(), mine[0].data(), other[1].data(), width, size / width, step, &still, low);
-+        } else if (const auto &last = other[0].size() == size ? other[0] : mine[0]; last.size() == size) {
-+            for (std::size_t i = 0; i < size; ++i) picture[i] = (now[i] & last[i]) + (((now[i] ^ last[i]) & 0xFEFEFEFEu) >> 1);
-+        }
-+        now.swap(mine[1]);  // the older one makes room
-+        mine[1].swap(mine[0]);
-+        seen[low] = shown;
-+    }
-+};
-+
-+} // namespace ps2::gs
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
 @@ -1,5 +1,3 @@
 -#include "ps2/wide.hpp"
 -#include "decode_index.hpp"
  #include "gpu.hpp"
+ #include "../field_motion.hpp"
  #include "../full_picture.hpp"
- #include "hwdraw.hpp"
-@@ -7,6 +5,8 @@
+@@ -8,6 +6,8 @@
  #include "override_arena.hpp"
  #include "pcsx2tex.hpp"
  #include "setup.hpp"
@@ -633,7 +459,7 @@
  #include "tiles.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -3550,10 +3550,10 @@
+@@ -3594,10 +3594,10 @@
      const bool big = prims > kDecodePrims, cache = g_dec_on && !hw::enabled();
      if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
      ++g_dec_batch;
@@ -645,7 +471,7 @@
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
          if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
-@@ -5417,6 +5417,7 @@
+@@ -5555,6 +5555,7 @@
          g_card_wait_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from).count());
      }
  };
@@ -653,7 +479,7 @@
  void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
      CountWait count;
      post::drain();
-@@ -6399,6 +6400,7 @@
+@@ -6537,6 +6538,7 @@
      return os::env("PS2_GPU_SOFTWARE_ADAPTER") == "1" || std::getenv("PS2_GPU_FALLBACK") != nullptr;
  #endif
  }
@@ -661,135 +487,6 @@
  // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
  // back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
-@@ -9273,6 +9275,7 @@
-     WGPUBuffer buffer = nullptr;
-     std::uint64_t size = 0, order = 0;
-     std::uint32_t width = 0, height = 0;
-+    bool low = false;
-     bool busy = false, ready = false, full = false;
- #ifdef _WIN32
-     WGPUSubmissionIndex submitted = 0;
-@@ -9281,7 +9284,8 @@
- Copy g_copies[3];
- std::uint64_t g_copy_order = 0;
- 
--bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height, bool *full) {
-+bool display_async(const DisplaySource &src, bool &low_field, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height, bool *full) {
-+    const bool submitted_low = low_field;
-     post::drain();
-     g_last_src = src;
-     apply_pending_scale();
-@@ -9351,6 +9355,7 @@
-             width = newest->width;
-             height = newest->height;
-             if (full) *full = newest->full;
-+            low_field = newest->low;
-         }
-         // Device polling on the submit thread can complete another mapping.
-         // Join it before inspecting the ring. This does not wait for GPU idle.
-@@ -9393,6 +9398,7 @@
-         slot->width = src.width * g_scale;
-         slot->height = src.height * g_scale;
-         slot->full = whole >= 0;
-+        slot->low = submitted_low;
-         WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
-         cb.mode = WGPUCallbackMode_AllowProcessEvents;
-         cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void *copy, void *) {
---- a/runtime/src/gs/gpu/gpu.hpp
-+++ b/runtime/src/gs/gpu/gpu.hpp
-@@ -75,7 +75,7 @@
- void read_state(std::vector<std::uint32_t> &vram, std::uint32_t &scale, std::vector<std::uint32_t> &clut);
- void write_state(const std::vector<std::uint32_t> &vram, std::uint32_t scale, const std::vector<std::uint32_t> &clut);
- bool display(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height);
--bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height, bool *full = nullptr);  // full: hold_full's picture was shown
-+bool display_async(const DisplaySource &src, bool &low_field, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height, bool *full = nullptr);  // full: hold_full's picture was shown
- bool attach_surface(const SurfaceTarget &target);
- void resize_surface(std::uint32_t width, std::uint32_t height);
- bool has_surface();
---- a/runtime/src/gs/gs.cpp
-+++ b/runtime/src/gs/gs.cpp
-@@ -1,6 +1,7 @@
- #include "ps2/wide.hpp"
- #include "gs.hpp"
- #include "full_picture.hpp"
-+#include "field_motion.hpp"
- 
- #include "backend.hpp"
- #include "gif.hpp"
-@@ -2795,7 +2796,19 @@
- #endif
- }
- 
--DisplayRegs display_regs() { return DisplayRegs{g_pmode, g_smode2, {g_dispfb[0], g_dispfb[1]}, {g_display[0], g_display[1]}}; }
-+// PS2_FIELD_LINES=1, for games that draw 224 lines for every field and move every second field by half a line: a TV shows the lines of one
-+// field between those of the other, so that text of 16 lines, 8 in each field, is complete. The window shows both fields at the same height and
-+// mixes them, which blends neighbouring lines. With the setting the picture of the odd field lies half a line lower, as on a TV. It is wrong
-+// for a game that draws both fields alike, whose picture would then only get softer. Pictures of --frames-dir hold one field and stay as they are.
-+bool field_lines() {
-+    static const char *value = std::getenv("PS2_FIELD_LINES");
-+    static const bool on = value && std::strcmp(value, "1") == 0;
-+    return on;
-+}
-+
-+DisplayRegs display_regs() {
-+    return DisplayRegs{g_pmode, g_smode2, {g_dispfb[0], g_dispfb[1]}, {g_display[0], g_display[1]}, g_odd_field && (g_smode2 & 3u) == 3u && field_lines()};
-+}
- 
- bool present() { return present(display_regs()); }
- 
-@@ -2897,6 +2910,8 @@
- 
- bool copy_frame(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
-     if (backend_on()) return display(r, rgba, width, height);  // its fields are put together already
-+    bool low_field = r.low_field;
-+    std::uint32_t half_line = 1;
-     static std::vector<std::uint32_t> previous;
-     bool got = false, full = false;
- #ifdef PS2_GPU
-@@ -2910,7 +2925,8 @@
-         const gpu::DisplaySource src{(static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu, static_cast<std::uint32_t>(fb >> 15) & 0x1Fu,
-                                      static_cast<std::uint32_t>(fb >> 32) & 0x7FFu, static_cast<std::uint32_t>(fb >> 43) & 0x7FFu, w, h, (r.smode2 & 3u) == 3u, display_overlay(r.pmode, r.smode2, r.dispfb[0], r.display[0], r.display[1])};
-         full_shown(r);
--        got = gpu::display_async(src, rgba, width, height, &full);
-+        got = gpu::display_async(src, low_field, rgba, width, height, &full);
-+        half_line = std::max(1u, height / h);
-     } else
- #endif
-         g_full_mark = true, got = display(r, rgba, width, height), full = g_full_shown_here, g_full_mark = false;
-@@ -2919,12 +2935,21 @@
-         mix_drawn_over(rgba, previous, previous.size() == rgba.size());
-         return true;
-     }
-+    if (const std::size_t down = static_cast<std::size_t>(half_line) * width; low_field && down < rgba.size())
-+        std::memmove(rgba.data() + down, rgba.data(), (rgba.size() - down) * 4);
-+    static const bool weave_off = std::getenv("PS2_NO_DEINTERLACE") != nullptr;
-+    const bool blend = (r.smode2 & 3u) == 3u && !weave_off;
-+    static FieldMixer mixer;  // PS2_FIELD_MOTION
-+    if (field_motion() && blend) {
-+        mixer.mix(rgba, width, half_line, low_field);
-+        previous.clear();
-+        return true;
-+    }
-+    mixer.clear();
-     if (previous.size() != rgba.size()) {
-         previous = rgba;
-         return true;
-     }
--    static const bool weave_off = std::getenv("PS2_NO_DEINTERLACE") != nullptr;
--    const bool blend = (r.smode2 & 3u) == 3u && !weave_off;
-     for (std::size_t i = 0; i < rgba.size(); ++i) {
-         const std::uint32_t c = rgba[i];
-         if (blend) rgba[i] = (c & previous[i]) + (((c ^ previous[i]) & 0xFEFEFEFEu) >> 1);
---- a/runtime/src/gs/gs.hpp
-+++ b/runtime/src/gs/gs.hpp
-@@ -120,6 +120,7 @@
- 
- struct DisplayRegs {
-     std::uint64_t pmode, smode2, dispfb[2], display[2];
-+    bool low_field = false;  // show the picture half a field line lower (PS2_FIELD_LINES)
- };
- DisplayRegs display_regs();
- 
 --- a/runtime/src/iop/kernel.hpp
 +++ b/runtime/src/iop/kernel.hpp
 @@ -136,6 +136,7 @@
@@ -884,157 +581,6 @@
  }
  
  std::mutex g_pad_lock;
---- /dev/null
-+++ b/tests/field_motion.cpp
-@@ -0,0 +1,148 @@
-+// No game data: mix_still (PS2_FIELD_MOTION) averages two fields where the picture stands still and takes the newest where it moves.
-+#include "gs/field_motion.hpp"
-+
-+#include <cstdio>
-+#include <vector>
-+
-+int main() {
-+    constexpr std::uint32_t kEven = 0xFF204060u, kOdd = 0xFFE0A060u, kNew = 0xFF00FF00u, kMixed = 0xFF807060u;
-+    using ps2::gs::kFieldMotion;
-+    int failed = 0;
-+    for (const std::size_t step : {std::size_t{1}, std::size_t{3}}) {
-+        const std::size_t width = 71 * step, height = 40 * step;
-+        // Text: the two kinds of field differ much, each stays the same.
-+        std::vector<std::uint32_t> now(width * height, kEven), last(width * height, kOdd), before = now, oldest = last, out(width * height);
-+        const auto at = [&](std::size_t x, std::size_t y) { return y * step * width + x * step; };
-+        const auto check = [&](const char *what, std::size_t x, std::size_t y, std::uint32_t want) {
-+            if (out[at(x, y)] == want) return;
-+            ++failed;
-+            std::printf("FAIL %s, line %zu, column %zu, step %zu: %08x instead of %08x\n", what, y, x, step, out[at(x, y)], want);
-+        };
-+        now[at(10, 10)] = kNew;                   // changed in the newest field
-+        last[at(30, 10)] = kNew;                  // was there for one field only
-+        now[at(50, 10)] = kEven + kFieldMotion;     // as much as may change
-+        now[at(50, 30)] = kEven + kFieldMotion + 1; // one step more, in one colour only
-+        now[at(70, 20)] = kNew;                   // the last column
-+        for (std::size_t x = 0; x < 71 * step; ++x) now[x] = before[x] = 0xFF000000u;  // a black first row in every second field
-+        now[at(20, 0)] = kNew;
-+        now[at(20, 1)] = kNew;
-+        ps2::gs::mix_still(out.data(), now.data(), last.data(), before.data(), oldest.data(), width, height, step);
-+        check("changed", 10, 10, kNew);
-+        for (const auto &around : ps2::gs::kAround)
-+            if (around[0] || around[1]) check("next to it", 10 + around[0], 10 + around[1], kEven);
-+        check("not asked", 11, 10, kMixed);
-+        check("too far", 15, 10, kMixed);
-+        check("gone again", 30, 10, kEven);
-+        check("still enough", 50, 10, kMixed + kFieldMotion / 2);
-+        check("just moved", 50, 30, kEven + kFieldMotion + 1);
-+        check("last column", 70, 20, kNew);
-+        check("not the next row's first", 0, 21, kMixed);
-+        check("black line", 40, 0, 0xFF705030u);
-+        check("black line, moving", 24, 0, 0xFF705030u);
-+        check("still", 40, 30, kMixed);
-+        std::vector<std::uint32_t> in_place = now;
-+        ps2::gs::mix_still(in_place.data(), in_place.data(), last.data(), before.data(), oldest.data(), width, height, step);
-+        if (in_place != out) ++failed, std::printf("FAIL in place, step %zu\n", step);
-+    }
-+    // Lettering that stands still while the picture around it moves: one row of it in the even fields, the next one in the odd fields
-+    {
-+        const std::size_t width = 40, height = 20, text = 10 * width + 20;
-+        std::vector<std::uint32_t> field[4], out(width * height);
-+        ps2::gs::StillCount still;
-+        const auto show = [&](int t, bool arrives) {
-+            field[3].swap(field[2]), field[2].swap(field[1]), field[1].swap(field[0]);
-+            field[0].assign(width * height, 0xFF000000u + static_cast<std::uint32_t>(t) * 0x050D11u);
-+            field[0][text] = t & 1 ? kOdd : kEven;                      // still in both kinds
-+            if (t & 1) field[0][text + width] = kOdd;                  // still in the odd fields only
-+            field[0][text + 5] = arrives ? kNew : 0xFF000000u;         // a flat colour, until something arrives
-+            if (t >= 3) ps2::gs::mix_still(out.data(), field[0].data(), field[1].data(), field[2].data(), field[3].data(), width, height, 1, &still, t & 1);
-+        };
-+        const auto expect = [&](const char *what, std::size_t i, std::uint32_t want) {
-+            if (out[i] != want) ++failed, std::printf("FAIL %s: %08x instead of %08x\n", what, out[i], want);
-+        };
-+        const auto mean = [](std::uint32_t a, std::uint32_t b) { return (a & b) + (((a ^ b) & 0xFEFEFEFEu) >> 1); };
-+        for (int t = 0; t < 10; ++t) show(t, false);
-+        expect("lettering, too early", text, kOdd);
-+        for (int t = 10; t < 60; ++t) show(t, false);
-+        expect("lettering", text, kMixed);
-+        expect("lettering in one kind of field", text + width, mean(kOdd, field[1][text + width]));
-+        expect("around it", text + 2, field[0][text + 2]);
-+        show(60, true);
-+        expect("lettering in the other field", text + width, mean(field[0][text + width], kOdd));
-+        expect("arrives", text + 5, kNew);
-+        show(61, false);
-+        expect("gone at once", text + 5, 0xFF000000u);
-+    }
-+    // Two pictures, each with other rows in the even and the odd fields, change after standing still for long: a digit (one jump) and a parked
-+    // car that starts to move (a step to the right every other field, then in every field). No pixel may ever hold anything of an older picture.
-+    for (const bool car : {false, true}) {
-+        const std::size_t width = 60, height = 24;
-+        std::vector<std::uint32_t> field[4], out(width * height);
-+        ps2::gs::StillCount still;
-+        const auto picture = [&](int t, int place, std::size_t x, std::size_t y) {  // the shape is 12 wide and 10 high, with a stripe in it
-+            const int u = static_cast<int>(x) - 15 - place, v = static_cast<int>(y) - 7;
-+            const bool in = u >= 0 && u < 12 && v >= 0 && v < 10 && !(u >= 3 && u < 8 && ((v + (t & 1)) / 2) % 2 == (car ? 0 : place & 1));
-+            return in ? 0xFFE0E0E0u : (t & 1) && v == 10 ? 0xFF000000u : 0xFF303030u;
-+        };
-+        const auto place = [&](int t) { return t < 60 ? 0 : !car ? 1 : t < 68 ? (t - 60) / 2 + 1 : t - 63; };
-+        int old = 0;
-+        for (int t = 0; t < 80; ++t) {
-+            field[3].swap(field[2]), field[2].swap(field[1]), field[1].swap(field[0]);
-+            field[0].resize(width * height);
-+            for (std::size_t y = 0; y < height; ++y)
-+                for (std::size_t x = 0; x < width; ++x) field[0][y * width + x] = picture(t, place(t), x, y);
-+            if (t < 3) continue;
-+            ps2::gs::mix_still(out.data(), field[0].data(), field[1].data(), field[2].data(), field[3].data(), width, height, 1, &still, t & 1);
-+            if (t < 60) continue;
-+            for (std::size_t y = 2; y + 2 < height; ++y)
-+                for (std::size_t x = 0; x < width; ++x) {
-+                    const std::uint32_t now = field[0][y * width + x], other = picture(t + 1, place(t), x, y);  // the same moment in the other kind of rows
-+                    const std::uint32_t got = out[y * width + x], both = (now & other) + (((now ^ other) & 0xFEFEFEFEu) >> 1);
-+                    old += got != now && got != both;
-+                }
-+        }
-+        if (old) ++failed, std::printf("FAIL %s: %d pixels hold an older picture\n", car ? "a parked car starts to move" : "a digit changes", old);
-+    }
-+    // A running digit: a pixel that keeps its colour in the even fields and changes in the odd ones. PS2_FIELD_MOTION=2 takes it from the newest field.
-+    for (const bool both : {false, true}) {
-+        const std::size_t width = 40, height = 20, digit = 10 * width + 20, text = digit + 10;
-+        std::vector<std::uint32_t> field[4], out(width * height);
-+        ps2::gs::StillCount still;
-+        still.both = both;
-+        for (int t = 0; t < 61; ++t) {
-+            field[3].swap(field[2]), field[2].swap(field[1]), field[1].swap(field[0]);
-+            field[0].assign(width * height, 0xFF000000u + static_cast<std::uint32_t>(t % 3) * 0x303030u);
-+            field[0][digit] = t & 1 ? (t % 3 ? kNew : kOdd) : kEven;
-+            field[0][text] = t & 1 ? kOdd : kEven;
-+            if (t >= 3) ps2::gs::mix_still(out.data(), field[0].data(), field[1].data(), field[2].data(), field[3].data(), width, height, 1, &still, t & 1);
-+        }
-+        const std::uint32_t mixed = (kEven & field[1][digit]) + (((kEven ^ field[1][digit]) & 0xFEFEFEFEu) >> 1);
-+        if (out[digit] != (both ? kEven : mixed)) ++failed, std::printf("FAIL running digit, both %d: %08x\n", both, out[digit]);
-+        if (out[text] != kMixed) ++failed, std::printf("FAIL lettering, both %d: %08x\n", both, out[text]);
-+    }
-+    // Fields that go missing: lettering that is only in the odd fields' rows stays, and nothing moving is mixed.
-+    {
-+        const std::size_t width = 40, height = 20, text = 10 * width + 20;
-+        ps2::gs::FieldMixer mixer;
-+        int wrong = 0;
-+        for (int t = 0; t < 200; ++t) {
-+            std::vector<std::uint32_t> picture(width * height, 0xFF000000u + static_cast<std::uint32_t>(t % 7) * 0x202020u);
-+            picture[text] = t & 1 ? kOdd : kEven;
-+            const std::uint32_t around = picture[text + 2];
-+            if (t >= 60 && (t % 7 == 3 || t % 31 < 2)) continue;  // one, or two in a row
-+            mixer.mix(picture, width, 1, t & 1);
-+            if (t > 60) wrong += picture[text] != kMixed || picture[text + 2] != around;
-+        }
-+        if (wrong) ++failed, std::printf("FAIL missing fields: %d pictures are wrong\n", wrong);
-+        // Only one kind is left: it is mixed with itself, never with an old field of the other kind.
-+        std::vector<std::uint32_t> picture;
-+        for (int t = 0; t < 12; ++t) picture.assign(width * height, kNew), mixer.mix(picture, width, 1, true);
-+        if (picture[text] != kNew) ++failed, std::printf("FAIL one kind only: %08x\n", picture[text]);
-+        // Another size starts anew.
-+        picture.assign(width * 4, kEven);
-+        mixer.mix(picture, width, 1, false);
-+        if (picture[0] != kEven) ++failed, std::printf("FAIL another size: %08x\n", picture[0]);
-+    }
-+    std::printf(failed ? "%d checks failed\n" : "field motion: all checks passed\n", failed);
-+    return failed != 0;
-+}
 --- a/runtime/src/iop/spu2.cpp
 +++ b/runtime/src/iop/spu2.cpp
 @@ -1577,6 +1577,13 @@

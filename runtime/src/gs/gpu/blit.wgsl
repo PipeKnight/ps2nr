@@ -8,7 +8,8 @@ struct Blit {
     height: u32,
     current: u32,
     previous: u32,
-    blend: u32,
+    blend: u32,  // bits 0 and 1: 0 the picture alone, 1 averaged with the previous field, 2 blended over three lines of itself, 3 averaged where it stands still (PS2_FIELD_MOTION);
+                 // bit 2: PS2_FIELD_MOTION=2; 8 to 15 and 16 to 23: rows by which this field and the previous one lie lower (PS2_FIELD_LINES); 24 to 31: the picture's scale
     out_width: u32,
     out_height: u32,
     options: u32,
@@ -16,6 +17,49 @@ struct Blit {
 
 @group(0) @binding(0) var<storage, read> pixels: array<u32>;
 @group(0) @binding(1) var<uniform> blit: Blit;
+
+// The fields of the picture: whether the one before is averaged in at this pixel of the window, and by how many rows each of them lies lower. Found once
+// for each pixel of the window (find_fields).
+var<private> mixing: bool = false;
+var<private> lower_now: i32 = 0;
+var<private> lower_last: i32 = 0;
+
+// where a row of the picture begins
+fn row_at(y: i32, lower: i32) -> u32 { return u32(clamp(y - lower, 0, i32(blit.height) - 1)) * blit.width; }
+
+// PS2_FIELD_MOTION, the rule of field_motion.hpp: true where the picture moves, so that it comes from the newest field alone. From the marks that gs.wgsl
+// (motion_marks) leaves in the fourth byte of both fields.
+fn moves_at(uv: vec2<f32>) -> bool {
+    let scale = i32(blit.blend >> 24u);
+    let size = vec2<i32>(i32(blit.width), i32(blit.height));
+    let at = clamp(vec2<i32>(floor(uv * vec2<f32>(size))), vec2<i32>(0), size - 1);
+    if (at.y < 2 * scale || at.y >= size.y - 2 * scale) { return false; }
+    // Lettering that has stood still for long is always averaged, whatever moves around it (StillCount::fixed). The count is stored inverted: 22 or more are 9 or less.
+    let now = pixels[blit.current + row_at(at.y, lower_now) + u32(at.x)];
+    let last = pixels[blit.previous + row_at(at.y, lower_last) + u32(at.x)];
+    let still = ((now >> 26u) & 31u) <= 9u;
+    let last_still = ((last >> 26u) & 31u) <= 9u;
+    let fixed_here = select((still && (last & 0x80000000u) != 0u) || last_still, still && last_still, (blit.blend & 4u) != 0u);
+    var around = array<vec2<i32>, 13>(vec2<i32>(0, 0), vec2<i32>(-2, 0), vec2<i32>(2, 0), vec2<i32>(0, -2), vec2<i32>(0, 2), vec2<i32>(-4, 0),
+        vec2<i32>(4, 0), vec2<i32>(0, -4), vec2<i32>(0, 4), vec2<i32>(-4, -4), vec2<i32>(4, -4), vec2<i32>(-4, 4), vec2<i32>(4, 4));
+    for (var i = 0; i < 13; i = i + 1) {
+        let p = at + around[i] * scale - vec2<i32>(0, lower_now);
+        if (p.x < 0 || p.x >= size.x || p.y < 0 || p.y >= size.y) { continue; }
+        // bit 24 is off: marked in the newest field; bit 25, in the middle only: marked around here in the field before it
+        let word = pixels[blit.current + u32(p.y) * blit.width + u32(p.x)];
+        let wanted = select(0x1000000u, 0x3000000u, i == 0);
+        if ((word & wanted) != wanted && !fixed_here) { return true; }
+        if ((word & 0x80000000u) == 0u) { return true; }  // changed just now, after standing still for long
+    }
+    return false;
+}
+
+fn find_fields(uv: vec2<f32>) {
+    lower_now = i32((blit.blend >> 8u) & 255u);
+    lower_last = i32((blit.blend >> 16u) & 255u);
+    mixing = (blit.blend & 1u) != 0u;
+    if ((blit.blend & 3u) == 3u) { mixing = !moves_at(uv); }
+}
 
 struct VertexOut {
     @builtin(position) position: vec4<f32>,
@@ -35,7 +79,7 @@ fn vs(@builtin(vertex_index) i: u32) -> VertexOut {
 // its border blends, the way an emulator shows it. Soft (bit 1): a plain smooth blend between neighbouring pixels everywhere,
 // which is closest to what a TV did to the picture. Sharp (bit 2): see sharp_scene.
 // Bits 12-13 are the quick menu's Bilinear filter for the soft and crisp looks: 0 as the look says, 1 off (the nearest pixel),
-// 2 smooth, 3 sharp. blit.blend: 0 the picture alone, 1 averaged with the previous field, 2 the picture blended over three lines of itself.
+// 2 smooth, 3 sharp.
 fn sample(base: u32, uv: vec2<f32>) -> vec4<f32> {
     let size = vec2<f32>(f32(blit.width), f32(blit.height));
     let t = uv * size;
@@ -64,11 +108,11 @@ fn sample(base: u32, uv: vec2<f32>) -> vec4<f32> {
     let y = i32(origin.y);
     // Precompute the two clamped columns and two clamped row bases once instead of repeating them per tap.
     let max_x = i32(blit.width) - 1;
-    let max_y = i32(blit.height) - 1;
     let x0 = u32(clamp(x, 0, max_x));
     let x1 = u32(clamp(x + 1, 0, max_x));
-    let r0 = base + u32(clamp(y, 0, max_y)) * blit.width;
-    let r1 = base + u32(clamp(y + 1, 0, max_y)) * blit.width;
+    let lower = select(lower_last, lower_now, base == blit.current);
+    let r0 = base + row_at(y, lower);
+    let r1 = base + row_at(y + 1, lower);
     let top = mix(unpack4x8unorm(pixels[r0 + x0]), unpack4x8unorm(pixels[r0 + x1]), f.x);
     let bottom = mix(unpack4x8unorm(pixels[r1 + x0]), unpack4x8unorm(pixels[r1 + x1]), f.x);
     return mix(top, bottom, f.y);
@@ -76,9 +120,9 @@ fn sample(base: u32, uv: vec2<f32>) -> vec4<f32> {
 
 fn scene(uv: vec2<f32>) -> vec3<f32> {
     var c = sample(blit.current, uv).rgb;
-    if (blit.blend == 1u) {
+    if (mixing) {
         c = (c + sample(blit.previous, uv).rgb) * 0.5;
-    } else if (blit.blend == 2u) {
+    } else if ((blit.blend & 3u) == 2u) {
         let dy = 1.0 / f32(blit.height);
         let c_up = sample(blit.current, vec2<f32>(uv.x, max(uv.y - dy, 0.0))).rgb;
         let c_dn = sample(blit.current, vec2<f32>(uv.x, min(uv.y + dy, 1.0))).rgb;
@@ -128,15 +172,14 @@ fn sharp_scene(uv: vec2<f32>, edges: bool) -> vec3<f32> {
     // interlace blend branch out of the 16 reads so non-interlaced frames skip 16 uniform branches and
     // interlaced frames coalesce reads per field buffer.
     let max_x = i32(blit.width) - 1;
-    let max_y = i32(blit.height) - 1;
     let x0 = u32(clamp(x - 1, 0, max_x));
     let x1 = u32(clamp(x, 0, max_x));
     let x2 = u32(clamp(x + 1, 0, max_x));
     let x3 = u32(clamp(x + 2, 0, max_x));
-    let y0 = u32(clamp(y - 1, 0, max_y)) * blit.width;
-    let y1 = u32(clamp(y, 0, max_y)) * blit.width;
-    let y2 = u32(clamp(y + 1, 0, max_y)) * blit.width;
-    let y3 = u32(clamp(y + 2, 0, max_y)) * blit.width;
+    var y0 = row_at(y - 1, lower_now);
+    var y1 = row_at(y, lower_now);
+    var y2 = row_at(y + 1, lower_now);
+    var y3 = row_at(y + 2, lower_now);
     let cur = blit.current;
     var t00 = unpack4x8unorm(pixels[cur + y0 + x0]).rgb;
     var t01 = unpack4x8unorm(pixels[cur + y0 + x1]).rgb;
@@ -154,8 +197,14 @@ fn sharp_scene(uv: vec2<f32>, edges: bool) -> vec3<f32> {
     var t31 = unpack4x8unorm(pixels[cur + y3 + x1]).rgb;
     var t32 = unpack4x8unorm(pixels[cur + y3 + x2]).rgb;
     var t33 = unpack4x8unorm(pixels[cur + y3 + x3]).rgb;
-    if (blit.blend == 1u) {
+    if (mixing) {
         let prev = blit.previous;
+        if (lower_last != lower_now) {
+            y0 = row_at(y - 1, lower_last);
+            y1 = row_at(y, lower_last);
+            y2 = row_at(y + 1, lower_last);
+            y3 = row_at(y + 2, lower_last);
+        }
         t00 = (t00 + unpack4x8unorm(pixels[prev + y0 + x0]).rgb) * 0.5;
         t01 = (t01 + unpack4x8unorm(pixels[prev + y0 + x1]).rgb) * 0.5;
         t02 = (t02 + unpack4x8unorm(pixels[prev + y0 + x2]).rgb) * 0.5;
@@ -172,7 +221,7 @@ fn sharp_scene(uv: vec2<f32>, edges: bool) -> vec3<f32> {
         t31 = (t31 + unpack4x8unorm(pixels[prev + y3 + x1]).rgb) * 0.5;
         t32 = (t32 + unpack4x8unorm(pixels[prev + y3 + x2]).rgb) * 0.5;
         t33 = (t33 + unpack4x8unorm(pixels[prev + y3 + x3]).rgb) * 0.5;
-    } else if (blit.blend == 2u) {
+    } else if ((blit.blend & 3u) == 2u) {
         let u00 = t00; let u01 = t01; let u02 = t02; let u03 = t03;
         let u10 = t10; let u11 = t11; let u12 = t12; let u13 = t13;
         let u20 = t20; let u21 = t21; let u22 = t22; let u23 = t23;
@@ -236,21 +285,25 @@ fn edge_aa(uv: vec2<f32>, center: vec3<f32>) -> vec3<f32> {
     let c = vec2<i32>(floor(uv * vec2<f32>(f32(blit.width), f32(blit.height))));
     // Precompute the 3 clamped columns and 3 clamped row bases once, and hoist blit.blend out of the 5 reads.
     let max_x = i32(blit.width) - 1;
-    let max_y = i32(blit.height) - 1;
     let xm = u32(clamp(c.x - 1, 0, max_x));
     let x0 = u32(clamp(c.x, 0, max_x));
     let xp = u32(clamp(c.x + 1, 0, max_x));
-    let ym = u32(clamp(c.y - 1, 0, max_y)) * blit.width;
-    let y0 = u32(clamp(c.y, 0, max_y)) * blit.width;
-    let yp = u32(clamp(c.y + 1, 0, max_y)) * blit.width;
+    var ym = row_at(c.y - 1, lower_now);
+    var y0 = row_at(c.y, lower_now);
+    var yp = row_at(c.y + 1, lower_now);
     let cur = blit.current;
     var cnw = unpack4x8unorm(pixels[cur + ym + xm]).rgb;
     var cne = unpack4x8unorm(pixels[cur + ym + xp]).rgb;
     var csw = unpack4x8unorm(pixels[cur + yp + xm]).rgb;
     var cse = unpack4x8unorm(pixels[cur + yp + xp]).rgb;
     var cm = unpack4x8unorm(pixels[cur + y0 + x0]).rgb;
-    if (blit.blend == 1u) {
+    if (mixing) {
         let prev = blit.previous;
+        if (lower_last != lower_now) {
+            ym = row_at(c.y - 1, lower_last);
+            y0 = row_at(c.y, lower_last);
+            yp = row_at(c.y + 1, lower_last);
+        }
         cnw = (cnw + unpack4x8unorm(pixels[prev + ym + xm]).rgb) * 0.5;
         cne = (cne + unpack4x8unorm(pixels[prev + ym + xp]).rgb) * 0.5;
         csw = (csw + unpack4x8unorm(pixels[prev + yp + xm]).rgb) * 0.5;
@@ -299,18 +352,21 @@ fn smooth_at(p: vec2<f32>) -> vec3<f32> {
     let y = i32(origin.y);
     // Precompute the two clamped columns and two clamped row bases once, and hoist blit.blend out of the 4 reads.
     let max_x = i32(blit.width) - 1;
-    let max_y = i32(blit.height) - 1;
     let x0 = u32(clamp(x, 0, max_x));
     let x1 = u32(clamp(x + 1, 0, max_x));
-    let y0 = u32(clamp(y, 0, max_y)) * blit.width;
-    let y1 = u32(clamp(y + 1, 0, max_y)) * blit.width;
+    var y0 = row_at(y, lower_now);
+    var y1 = row_at(y + 1, lower_now);
     let cur = blit.current;
     var s00 = unpack4x8unorm(pixels[cur + y0 + x0]).rgb;
     var s01 = unpack4x8unorm(pixels[cur + y0 + x1]).rgb;
     var s10 = unpack4x8unorm(pixels[cur + y1 + x0]).rgb;
     var s11 = unpack4x8unorm(pixels[cur + y1 + x1]).rgb;
-    if (blit.blend == 1u) {
+    if (mixing) {
         let prev = blit.previous;
+        if (lower_last != lower_now) {
+            y0 = row_at(y, lower_last);
+            y1 = row_at(y + 1, lower_last);
+        }
         s00 = (s00 + unpack4x8unorm(pixels[prev + y0 + x0]).rgb) * 0.5;
         s01 = (s01 + unpack4x8unorm(pixels[prev + y0 + x1]).rgb) * 0.5;
         s10 = (s10 + unpack4x8unorm(pixels[prev + y1 + x0]).rgb) * 0.5;
@@ -350,6 +406,7 @@ fn fs(in: VertexOut) -> @location(0) vec4<f32> {
     else if (crop_idx == 3u) { crop = 0.07; }
     else if (crop_idx == 4u) { crop = 0.10; }
     let uv = in.uv * (1.0 - 2.0 * crop) + vec2<f32>(crop, crop);
+    find_fields(uv);
     var c: vec3<f32>;
     if (blit.width > blit.out_width + blit.out_width / 16u || blit.height > blit.out_height + blit.out_height / 16u) {
         return vec4<f32>(clamp(reduced_scene(uv), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);

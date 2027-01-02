@@ -1,5 +1,6 @@
 #include "ps2/wide.hpp"
 #include "gs.hpp"
+#include "field_motion.hpp"
 #include "full_picture.hpp"
 
 #include "backend.hpp"
@@ -2795,7 +2796,7 @@ double gpu_busy_ms() {
 #endif
 }
 
-DisplayRegs display_regs() { return DisplayRegs{g_pmode, g_smode2, {g_dispfb[0], g_dispfb[1]}, {g_display[0], g_display[1]}}; }
+DisplayRegs display_regs() { return DisplayRegs{g_pmode, g_smode2, {g_dispfb[0], g_dispfb[1]}, {g_display[0], g_display[1]}, g_odd_field && (g_smode2 & 3u) == 3u}; }
 
 bool present() { return present(display_regs()); }
 
@@ -2813,8 +2814,9 @@ bool present(const DisplayRegs &r) {
     const std::uint32_t magh = (static_cast<std::uint32_t>(disp >> 23) & 0xFu) + 1;
     const std::uint32_t width = ((static_cast<std::uint32_t>(disp >> 32) & 0xFFFu) + 1) / magh, height = display_height(disp, r.smode2);
     if (!width || !height || width > 2048 || height > 2048) return true;
-    const gpu::DisplaySource src{(static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu, static_cast<std::uint32_t>(fb >> 15) & 0x1Fu,
+    gpu::DisplaySource src{(static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu, static_cast<std::uint32_t>(fb >> 15) & 0x1Fu,
                                  static_cast<std::uint32_t>(fb >> 32) & 0x7FFu, static_cast<std::uint32_t>(fb >> 43) & 0x7FFu, width, height, (r.smode2 & 3u) == 3u, display_overlay(r.pmode, r.smode2, r.dispfb[0], r.display[0], r.display[1])};
+    src.odd_field = r.odd_field;
     return gpu::present(src);
 #else
     return false;
@@ -2899,6 +2901,8 @@ bool copy_frame(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uin
     if (backend_on()) return display(r, rgba, width, height);  // its fields are put together already
     static std::vector<std::uint32_t> previous;
     bool got = false, full = false;
+    bool odd = r.odd_field;       // of the picture that comes back, which can be an earlier one
+    std::uint32_t half_line = 1;  // rows of the picture in half a line of a field
 #ifdef PS2_GPU
     if (gpu_on() && !cpu_raster()) {
         const int circuit = (r.pmode & 2u) ? 1 : (r.pmode & 1u) ? 0 : -1;
@@ -2907,10 +2911,12 @@ bool copy_frame(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uin
         const std::uint32_t magh = (static_cast<std::uint32_t>(disp >> 23) & 0xFu) + 1;
         const std::uint32_t w = ((static_cast<std::uint32_t>(disp >> 32) & 0xFFFu) + 1) / magh, h = display_height(disp, r.smode2);
         if (!w || !h || w > 2048 || h > 2048) return false;
-        const gpu::DisplaySource src{(static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu, static_cast<std::uint32_t>(fb >> 15) & 0x1Fu,
+        gpu::DisplaySource src{(static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu, static_cast<std::uint32_t>(fb >> 15) & 0x1Fu,
                                      static_cast<std::uint32_t>(fb >> 32) & 0x7FFu, static_cast<std::uint32_t>(fb >> 43) & 0x7FFu, w, h, (r.smode2 & 3u) == 3u, display_overlay(r.pmode, r.smode2, r.dispfb[0], r.display[0], r.display[1])};
         full_shown(r);
-        got = gpu::display_async(src, rgba, width, height, &full);
+        src.odd_field = r.odd_field;
+        got = gpu::display_async(src, rgba, width, height, &full, &odd);
+        half_line = std::max(1u, height / h);
     } else
 #endif
         g_full_mark = true, got = display(r, rgba, width, height), full = g_full_shown_here, g_full_mark = false;
@@ -2919,12 +2925,21 @@ bool copy_frame(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uin
         mix_drawn_over(rgba, previous, previous.size() == rgba.size());
         return true;
     }
+    if (const std::size_t down = static_cast<std::size_t>(half_line) * width; odd && field_lines() && down < rgba.size())
+        std::memmove(rgba.data() + down, rgba.data(), (rgba.size() - down) * 4);
+    static const bool weave_off = std::getenv("PS2_NO_DEINTERLACE") != nullptr;
+    const bool blend = (r.smode2 & 3u) == 3u && !weave_off;
+    static FieldMixer mixer;  // PS2_FIELD_MOTION
+    if (field_motion() && blend) {
+        mixer.mix(rgba, width, half_line, odd);
+        previous.clear();
+        return true;
+    }
+    mixer.clear();
     if (previous.size() != rgba.size()) {
         previous = rgba;
         return true;
     }
-    static const bool weave_off = std::getenv("PS2_NO_DEINTERLACE") != nullptr;
-    const bool blend = (r.smode2 & 3u) == 3u && !weave_off;
     for (std::size_t i = 0; i < rgba.size(); ++i) {
         const std::uint32_t c = rgba[i];
         if (blend) rgba[i] = (c & previous[i]) + (((c ^ previous[i]) & 0xFEFEFEFEu) >> 1);

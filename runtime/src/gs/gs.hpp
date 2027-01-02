@@ -120,6 +120,7 @@ struct DisplayOverlay {
 
 struct DisplayRegs {
     std::uint64_t pmode, smode2, dispfb[2], display[2];
+    bool odd_field = false;  // which of the two kinds of field an interlaced display shows now
 };
 DisplayRegs display_regs();
 

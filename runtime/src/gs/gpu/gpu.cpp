@@ -1,6 +1,7 @@
 #include "ps2/wide.hpp"
 #include "decode_index.hpp"
 #include "gpu.hpp"
+#include "../field_motion.hpp"
 #include "../full_picture.hpp"
 #include "hwdraw.hpp"
 #include "overlay.hpp"
@@ -103,6 +104,8 @@ bool g_prime_startup_uploads = false;
 bool g_prime_loaded_state = false;
 #endif
 WGPUSurface g_surface = nullptr;
+void acquire_picture(WGPUSurfaceTexture &st);  // the next picture to draw into, of the window or of PS2_OFFSCREEN_WINDOW
+bool show_picture();
 WGPUTextureFormat g_surface_format = WGPUTextureFormat_Undefined;
 WGPUPresentMode g_present_mode = WGPUPresentMode_Fifo;
 WGPUPresentMode g_vsync_mode = WGPUPresentMode_Fifo;  // what VSync on means here: the start's mode when that does not tear, else Mailbox where offered, else Fifo
@@ -138,17 +141,14 @@ bool g_have_previous = false;
 bool g_blend_fields = false;  // the last present's picture is half of an interlaced one with its other field before it (Deinterlace: auto blends the two)
 // the blit's blend word (blit.wgsl) for the quick menu's Deinterlace
 bool g_full_shown = false;  // the newest picture is a whole one
-std::uint32_t blend_word() {
-    const int mode = ps2::deinterlace_mode();
-    return mode == 2 ? g_full_shown ? 0u : 2u : mode == 0 && g_blend_fields ? 1u : 0u;
-}
+std::uint32_t blend_word();
 // Only publish a new scale to the host after restoring the guest picture.
 std::atomic<std::uint32_t> g_installed_scale{1};
 std::uint32_t g_scale = 1, g_copy_words = 1u << 20, g_field_words = 1u << 19;
 std::uint32_t g_sharp_2d = 1;
 bool g_scale_edges = true;  // PS2_SCALE_EDGES=0: upscaled 2D pieces drawn as triangles may read past their texels (EDGE_CLAMP in gs.wgsl)
 
-std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1u) * g_field_words; }
+bool g_four_fields = false;  // the scratch buffer has room for four fields (PS2_FIELD_MOTION)
 // PS2_FULL_PICTURE (full_picture.hpp): behind the fields in `scratch` lie the two whole pictures that are kept, then their fields as they were before
 // something was drawn over them. Without the setting the buffer ends after the fields as before.
 struct Full {
@@ -159,6 +159,50 @@ std::uint32_t full_base(int slot) { return g_copy_words + (2u + static_cast<std:
 std::uint32_t full_field_base(int slot) { return g_copy_words + 4u * g_field_words + static_cast<std::uint32_t>(slot) * (g_field_words / 2); }
 std::uint32_t full_work_base() { return g_copy_words + 5u * g_field_words; }  // a field while the curve is worked out; its table lies at the end
 constexpr std::uint32_t kCurveWords = 768 * 3 + 1;
+// The fields in `scratch`: two that take turns, or with PS2_FIELD_MOTION four, two of each kind, since fields can be missing (FieldMixer in
+// field_motion.hpp does the same). The third and the fourth lie at the end of the buffer, behind the whole pictures of PS2_FULL_PICTURE.
+std::uint32_t slot_base(std::uint32_t slot) {
+    if (slot < 2) return g_copy_words + slot * g_field_words;
+    return g_copy_words + (FullPicture::on() ? g_field_words / 2 * 11 : 2u * g_field_words) + (slot - 2) * g_field_words;
+}
+struct FieldKind {
+    std::uint32_t newest = 0, known = 0, seen = 0;  // the place of the last one, how many of the same size there were, g_field at the last one
+};
+FieldKind g_kind[2];
+std::uint32_t g_now_slot = 0, g_last_slot = 1;
+bool g_lower[4] = {};   // PS2_FIELD_LINES: the field lies half a line lower
+bool g_marked = false;  // the newest field gets the marks of PS2_FIELD_MOTION (gs.wgsl)
+bool g_motion = false;  // so did the one before it
+// Chooses the places of the field that comes now and of the one it is averaged with. `fits`: it can be compared with the earlier ones.
+void next_field(const DisplaySource &src, bool same_size, bool fits) {
+    if (!same_size) g_kind[0] = g_kind[1] = {};
+    g_marked = g_motion = false;
+    if (g_four_fields) {
+        for (FieldKind &kind : g_kind)
+            if (g_field - kind.seen > FieldMixer::kTooOld) kind.known = 0;
+        FieldKind &mine = g_kind[src.odd_field];
+        const FieldKind &other = g_kind[!src.odd_field];
+        g_last_slot = other.known ? (src.odd_field ? 0u : 2u) + other.newest : (src.odd_field ? 2u : 0u) + mine.newest;
+        mine.newest ^= 1u;
+        g_now_slot = (src.odd_field ? 2u : 0u) + mine.newest;
+        g_marked = fits && mine.known && other.known;
+        g_motion = g_marked && other.known >= 2;
+        ++mine.known;
+        mine.seen = g_field;
+    } else {
+        g_now_slot = g_field & 1u;
+        g_last_slot = g_now_slot ^ 1u;
+    }
+    g_lower[g_now_slot] = src.halved && src.odd_field && field_lines();
+}
+// Blit::blend of blit.wgsl. Half a line of a field is one line of the full picture, g_scale rows.
+std::uint32_t blend_word() {
+    const int mode = ps2::deinterlace_mode();
+    const std::uint32_t lower = (g_lower[g_now_slot] ? g_scale << 8 : 0u) | (g_lower[g_last_slot] ? g_scale << 16 : 0u);
+    if (mode == 2) return lower | (g_full_shown ? 0u : 2u);
+    if (mode != 0 || !g_blend_fields) return lower;
+    return lower | (g_motion ? 3u | (field_motion_both() ? 4u : 0u) | g_scale << 24 : 1u);
+}
 int full_for(const DisplaySource &shown) {  // the slot of the whole picture behind the field that is shown, or -1
     if (!shown.halved || shown.overlay.active || shown.dbx || shown.dby) return -1;
     for (int i = 0; i < FullPicture::kSlots; ++i)
@@ -4639,7 +4683,7 @@ void run(Job &j) {
 #ifdef _WIN32
         test_message();
 #endif
-        wgpuSurfacePresent(g_surface);
+        show_picture();
         wgpuTextureViewRelease(j.view);
         wgpuTextureRelease(j.texture);
     }
@@ -4829,6 +4873,100 @@ void ensure_capacity(bool bind = true) {
         changed = true;
     }
     if (bind && (changed || !g_group)) rebuild_group();
+}
+
+// PS2_OFFSCREEN_WINDOW (host/window.cpp): a window's pictures go into a texture, for tests and for computers without a screen. Everything but the swap
+// chain is as in a window. PS2_WINDOW_PICTURES keeps the pictures as files, numbered in the order in which they were presented.
+struct Offscreen {
+    bool on = false;
+    WGPUTexture texture = nullptr;
+    std::uint32_t width = 0, height = 0, shown = 0, every = 1;
+    std::string folder;
+
+    void start() {
+        on = true;
+        folder = os::env("PS2_WINDOW_PICTURES");
+        every = static_cast<std::uint32_t>(std::max(1, std::atoi(os::env("PS2_WINDOW_PICTURES_EVERY").c_str())));
+        std::error_code ec;
+        if (!folder.empty()) std::filesystem::create_directories(os::path(folder), ec);
+        g_surface_format = WGPUTextureFormat_BGRA8Unorm;
+        g_present_mode = g_vsync_mode = WGPUPresentMode_Fifo;
+        g_immediate_offered = false;
+        std::fprintf(stderr, "[gpu] presenting into a texture (PS2_OFFSCREEN_WINDOW)\n");
+    }
+    void forget() {
+        if (texture) wgpuTextureRelease(texture);
+        texture = nullptr;
+    }
+    void acquire(WGPUSurfaceTexture &st) {
+        if (!texture) {
+            width = std::max(g_surface_width, 1u), height = std::max(g_surface_height, 1u);
+            WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+            td.size = {width, height, 1};
+            td.format = g_surface_format;
+            td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
+            texture = wgpuDeviceCreateTexture(g_device, &td);
+        }
+        if (!texture) return;
+        wgpuTextureAddRef(texture);  // whoever presents the picture releases it
+        st.texture = texture;
+        st.status = WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal;
+    }
+#ifndef __EMSCRIPTEN__
+    void keep() {
+        if (folder.empty() || !texture || shown++ % every) return;
+        const std::uint32_t row = (width * 4 + 255) / 256 * 256;
+        const std::uint64_t size = static_cast<std::uint64_t>(row) * height;
+        WGPUBuffer back = make_buffer(size, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
+        WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
+        WGPUTexelCopyTextureInfo from = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+        from.texture = texture;
+        WGPUTexelCopyBufferInfo to = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+        to.buffer = back;
+        to.layout.bytesPerRow = row;
+        to.layout.rowsPerImage = height;
+        const WGPUExtent3D all = {width, height, 1};
+        wgpuCommandEncoderCopyTextureToBuffer(enc, &from, &to, &all);
+        WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
+        wgpuQueueSubmit(g_queue, 1, &cmd);
+        wgpuCommandBufferRelease(cmd);
+        wgpuCommandEncoderRelease(enc);
+        std::atomic<bool> done{false};  // another thread's poll may be the one that answers
+        WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+        cb.mode = WGPUCallbackMode_AllowSpontaneous;
+        cb.callback = [](WGPUMapAsyncStatus, WGPUStringView, void *flag, void *) { static_cast<std::atomic<bool> *>(flag)->store(true); };
+        cb.userdata1 = &done;
+        wgpuBufferMapAsync(back, WGPUMapMode_Read, 0, size, cb);
+        while (!done.load()) wgpuDevicePoll(g_device, true, nullptr);
+        if (const auto *m = static_cast<const std::uint8_t *>(wgpuBufferGetConstMappedRange(back, 0, size))) {
+            char name[32];
+            std::snprintf(name, sizeof name, "picture_%06u.ppm", shown - 1);
+            std::string rgb;
+            for (std::uint32_t y = 0; y < height; ++y)
+                for (const std::uint8_t *p = m + static_cast<std::size_t>(y) * row, *end = p + width * 4; p < end; p += 4)
+                    for (const int colour : {2, 1, 0}) rgb.push_back(static_cast<char>(p[colour]));
+            if (std::FILE *f = os::open(os::utf8(os::path(folder) / name).c_str(), "wb")) {
+                std::fprintf(f, "P6\n%u %u\n255\n", width, height);
+                std::fwrite(rgb.data(), 1, rgb.size(), f);
+                std::fclose(f);
+            }
+            wgpuBufferUnmap(back);
+        }
+        wgpuBufferRelease(back);
+    }
+#endif
+} g_offscreen;
+
+void acquire_picture(WGPUSurfaceTexture &st) {
+    if (g_offscreen.on) g_offscreen.acquire(st);
+    else wgpuSurfaceGetCurrentTexture(g_surface, &st);
+}
+bool show_picture() {
+#ifndef __EMSCRIPTEN__
+    if (!g_offscreen.on) return wgpuSurfacePresent(g_surface) == WGPUStatus_Success;
+    g_offscreen.keep();
+#endif
+    return true;
 }
 
 // The picture look FSR 1 (fsr1.wgsl): the picture is enlarged along its edges into a texture of the window's size, and the present pass sharpens that
@@ -6592,6 +6730,7 @@ struct ScaleSet {
     WGPUBuffer vram{}, scratch{}, readback{};
     WGPUBindGroup group{}, blit{};
     WGPUComputePipeline programs[kPipelines]{}, mip{}, strips{}, strips_mip{};
+    bool four_fields = false;
 
     ScaleSet() = default;
     ScaleSet(const ScaleSet &) = delete;
@@ -6607,6 +6746,7 @@ struct ScaleSet {
     void activate(unsigned scale) {
         std::swap(g_vram, vram);
         std::swap(g_scratch, scratch);
+        std::swap(g_four_fields, four_fields);
         std::swap(g_readback, readback);
         std::swap(g_group, group);
         std::swap(g_blit_group, blit);
@@ -6702,14 +6842,31 @@ static bool prepare_scale(unsigned scale, bool boot) {
     const auto fail = os::env("PS2_TEST_SCALE_FAIL");
     const std::string prefix = boot ? (scale == 1 ? "native:" : "boot:") : "live:";
     const std::uint64_t bytes = std::uint64_t(kMemorySize) * scale * scale;
-    if (!checked_scale_step("allocation", [&] {
+    const std::uint64_t scratch_bytes = FullPicture::on() ? 2 * bytes + bytes / 4 * 7 : 2 * bytes;
+    const auto allocate = [&] {
         set.vram = make_buffer(bytes, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
         if (fail == prefix + "allocation" ||
             (scale > 4 && os::env("PS2_TEST_REJECT_ULTRA") == "1")) return false;
-        set.scratch = make_buffer(FullPicture::on() ? 2 * bytes + bytes / 4 * 7 : 2 * bytes, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
+        set.scratch = make_buffer(set.four_fields ? scratch_bytes + bytes : scratch_bytes, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
         set.readback = make_buffer(bytes, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
         return set.vram && set.scratch && set.readback;
-    })) return false;
+    };
+    // PS2_FIELD_MOTION needs two fields more. A card without that room keeps the resolution and averages two fields everywhere.
+    if (field_motion() && !hw::enabled() && !g_live && !hwcache::g_on) {
+        WGPULimits limits = WGPU_LIMITS_INIT;
+        set.four_fields = wgpuDeviceGetLimits(g_device, &limits) == WGPUStatus_Success && scratch_bytes + bytes <= limits.maxStorageBufferBindingSize && scratch_bytes + bytes <= limits.maxBufferSize;
+    }
+    bool allocated = checked_scale_step("allocation", allocate) && !(set.four_fields && os::env("PS2_TEST_REJECT_FOUR") == "1");
+    if (!allocated && set.four_fields) {
+        for (WGPUBuffer *b : {&set.vram, &set.scratch, &set.readback}) {
+            if (*b) wgpuBufferRelease(*b);
+            *b = nullptr;
+        }
+        set.four_fields = false;
+        allocated = checked_scale_step("allocation", allocate);
+    }
+    if (field_motion()) std::fprintf(stderr, "[gpu] %ux keeps %s fields (PS2_FIELD_MOTION)\n", scale, set.four_fields ? "four" : "two");
+    if (!allocated) return false;
     if (!checked_scale_step("bindings", [&] {
         set.group = make_group(g_params, g_data, set.vram, set.scratch);
         if (!set.group || fail == prefix + "bindings") return false;
@@ -8387,7 +8544,8 @@ void configure_surface() {
         config.nextInChain = &extras.chain;
     }
 #endif
-    wgpuSurfaceConfigure(g_surface, &config);
+    if (g_offscreen.on) g_offscreen.forget();  // made anew with the next picture
+    else wgpuSurfaceConfigure(g_surface, &config);
 }
 
 const char *present_mode_name(WGPUPresentMode mode);
@@ -8416,9 +8574,7 @@ const char *present_mode_name(WGPUPresentMode mode) {
     }
 }
 
-bool attach_surface(const SurfaceTarget &target) {
-    if (g_mode != Mode::primary || !g_device) return false;
-    post::drain();
+static bool make_surface(const SurfaceTarget &target) {
     WGPUSurfaceDescriptor sd = WGPU_SURFACE_DESCRIPTOR_INIT;
 #ifdef __EMSCRIPTEN__
     WGPUEmscriptenSurfaceSourceCanvasHTMLSelector canvas = WGPU_EMSCRIPTEN_SURFACE_SOURCE_CANVAS_HTML_SELECTOR_INIT;
@@ -8505,6 +8661,14 @@ bool attach_surface(const SurfaceTarget &target) {
                      g_frame_latency ? std::to_string(g_frame_latency).c_str() : "default");
     }
     wgpuSurfaceCapabilitiesFreeMembers(caps);
+    return true;
+}
+
+bool attach_surface(const SurfaceTarget &target) {
+    if (g_mode != Mode::primary || !g_device) return false;
+    post::drain();
+    if (target.kind == SurfaceTarget::Offscreen) g_offscreen.start();
+    else if (!make_surface(target)) return false;
     g_surface_width = target.width;
     g_surface_height = target.height;
     configure_surface();
@@ -8602,7 +8766,7 @@ void resize_surface(std::uint32_t width, std::uint32_t height) {
     configure_surface();
 }
 
-bool has_surface() { return g_surface != nullptr; }
+bool has_surface() { return g_surface || g_offscreen.on; }
 
 template <typename T> static void release(T &handle, void (*drop)(T)) {
     if (handle) drop(handle);
@@ -8610,14 +8774,16 @@ template <typename T> static void release(T &handle, void (*drop)(T)) {
 }
 
 void detach_surface() {
-    if (!g_surface) return;
+    if (!has_surface()) return;
     wait_idle();
     release(g_blit_group, wgpuBindGroupRelease);
     release(g_blit_params, wgpuBufferRelease);
     release(g_blit, wgpuRenderPipelineRelease);
     g_fsr.forget();
-    wgpuSurfaceUnconfigure(g_surface);
+    if (g_surface) wgpuSurfaceUnconfigure(g_surface);
     release(g_surface, wgpuSurfaceRelease);
+    g_offscreen.forget();
+    g_offscreen.on = false;
 #ifndef __EMSCRIPTEN__
     wgpuDevicePoll(g_device, true, nullptr);  // the swap chain goes now: a window takes only one
 #endif
@@ -8746,11 +8912,12 @@ void push_display(const DisplaySource &src, std::uint32_t scratch_at, std::uint3
     g_commands.push_back({kDisplay, (src.width * g_scale + 7) / 8, (src.height * g_scale + 7) / 8, param});
 }
 
-std::uint32_t display_params(const DisplaySource &src, std::uint32_t scratch_at, int full = -1, std::uint32_t before = 0) {
+std::uint32_t display_params(const DisplaySource &src, std::uint32_t scratch_at, int full = -1, std::uint32_t before = 0, bool marks = false) {
     const DisplayOverlay &o = src.overlay;
     return push_params({src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, scratch_at,
                         o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby, static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height,
-                        src.gain, full < 0 ? 0u : full_base(full), full < 0 ? 0u : g_full[full].height, full < 0 || !g_full[full].over ? 0u : full_field_base(full), before, src.weight});
+                        src.gain, full < 0 ? 0u : full_base(full), full < 0 ? 0u : g_full[full].height, full < 0 || !g_full[full].over ? 0u : full_field_base(full), before, src.weight,
+                        marks ? slot_base(g_last_slot) : 0u, marks ? slot_base(g_now_slot ^ 1u) : 0u});
 }
 
 void drop_full(int slot) { g_full[slot].on = false; }
@@ -8922,7 +9089,8 @@ void set_scale(std::uint32_t new_scale) {
     g_blend_fields = g_full_shown = false;  // no field at the new scale yet
     write_state(base_vram, 1, {});
     if (g_last_src.width > 0 && g_last_src.height > 0 && g_blit_params) {
-        const std::uint32_t current = field_base(g_field), previous = field_base(g_field + 1);
+        next_field(g_last_src, false, false);
+        const std::uint32_t current = slot_base(g_now_slot), previous = slot_base(g_last_slot);
         const std::uint32_t param = display_params(g_last_src, current);
         push_display(g_last_src, current, param);
         const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -8979,7 +9147,11 @@ void picture_key(const DisplaySource &src, std::uint32_t (&key)[30]) {
 }
 
 bool present(const DisplaySource &src) {
-    if (!g_surface) return false;
+    if (!has_surface()) return false;
+    // PS2_TEST_DROP_FIELDS=<n>: leaves out every n-th picture, as when the card is not done in time (a test of PS2_FIELD_MOTION)
+    static const int drop = std::atoi(os::env("PS2_TEST_DROP_FIELDS").c_str());
+    static int drop_count = 0;
+    if (drop > 1 && ++drop_count % drop == 0) return true;
     g_last_src = src;
     apply_pending_scale();
     static PresentLog log;
@@ -9023,12 +9195,15 @@ bool present(const DisplaySource &src) {
         ++g_same.shown;
     }
     log.skipped(false);
-    const std::uint32_t current = field_base(g_field), previous = field_base(g_field + 1);
     static const bool weave_off = std::getenv("PS2_NO_DEINTERLACE") != nullptr;
     const int full = full_for(src);
     g_full_shown = full >= 0;
-    g_blend_fields = src.halved && g_have_previous && g_last_width == src.width && g_last_height == src.height && !weave_off;
-    const std::uint32_t param = display_params(src, current, full, full >= 0 && g_blend_fields ? previous : 0u);
+    const bool same_size = g_have_previous && g_last_width == src.width && g_last_height == src.height;
+    g_blend_fields = src.halved && same_size && !weave_off;
+    next_field(src, same_size, full < 0 && g_blend_fields && static_cast<std::uint64_t>(src.width) * src.height * g_scale * g_scale <= g_field_words);
+    if (full >= 0) g_lower[g_now_slot] = false;
+    const std::uint32_t current = slot_base(g_now_slot), previous = slot_base(g_last_slot);
+    const std::uint32_t param = display_params(src, current, full, full >= 0 && g_blend_fields ? previous : 0u, g_marked);
     push_display(src, current, param);
     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
     const float aspect = wide::aspect(g_options.widescreen);
@@ -9053,7 +9228,7 @@ bool present(const DisplaySource &src) {
     else {
         wt::Scope s(wt::kAcquire);
         ps2::card_wait::Scope waiting;
-        wgpuSurfaceGetCurrentTexture(g_surface, &st);
+        acquire_picture(st);
     }
     ps2::hitch::enter_present_stage(nullptr);
     const double acquire_ms = std::chrono::duration<double, std::milli>(PresentLog::Clock::now() - acquire_from).count();
@@ -9079,7 +9254,7 @@ bool present(const DisplaySource &src) {
         ps2::hitch::enter_present_stage("presenting the picture (wgpuSurfacePresent)");
         {
             wt::Scope s(wt::kPresent);
-            wgpuSurfacePresent(g_surface);
+            show_picture();
         }
 #endif
         ps2::hitch::enter_present_stage(nullptr);
@@ -9197,7 +9372,7 @@ bool make_overlay_pipeline() {
 
 void set_overlay(const std::uint32_t *rgba, std::uint32_t width, std::uint32_t height, std::uint32_t x, std::uint32_t y) {
     post::drain();
-    if (!rgba || !width || !height || !g_surface) {
+    if (!rgba || !width || !height || !has_surface()) {
         g_overlay.on = false;
         ++g_picture_epoch;
         return;
@@ -9235,7 +9410,7 @@ void set_overlay(const std::uint32_t *rgba, std::uint32_t width, std::uint32_t h
 }
 
 bool present_again() {
-    if (!g_surface) return false;
+    if (!has_surface()) return false;
     post::drain();
     apply_pending_scale();
     if (!g_have_previous) return false;
@@ -9248,7 +9423,7 @@ bool present_again() {
     wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
     std::memcpy(g_fsr.shown + 4, tail, sizeof tail);
     WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
-    wgpuSurfaceGetCurrentTexture(g_surface, &st);
+    acquire_picture(st);
     if (st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal && st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal) {
         if (st.texture) wgpuTextureRelease(st.texture);
         if (st.status == WGPUSurfaceGetCurrentTextureStatus_Outdated || st.status == WGPUSurfaceGetCurrentTextureStatus_Lost) configure_surface();
@@ -9257,7 +9432,7 @@ bool present_again() {
     WGPUTextureView target = wgpuTextureCreateView(st.texture, nullptr);
     submit(target);
 #ifndef __EMSCRIPTEN__
-    wgpuSurfacePresent(g_surface);
+    show_picture();
 #endif
     wgpuTextureViewRelease(target);
     wgpuTextureRelease(st.texture);
@@ -9273,7 +9448,7 @@ struct Copy {
     WGPUBuffer buffer = nullptr;
     std::uint64_t size = 0, order = 0;
     std::uint32_t width = 0, height = 0;
-    bool busy = false, ready = false, full = false;
+    bool busy = false, ready = false, full = false, odd = false;
 #ifdef _WIN32
     WGPUSubmissionIndex submitted = 0;
 #endif
@@ -9281,7 +9456,7 @@ struct Copy {
 Copy g_copies[3];
 std::uint64_t g_copy_order = 0;
 
-bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height, bool *full) {
+bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height, bool *full, bool *odd) {
     post::drain();
     g_last_src = src;
     apply_pending_scale();
@@ -9351,6 +9526,7 @@ bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, s
             width = newest->width;
             height = newest->height;
             if (full) *full = newest->full;
+            if (odd) *odd = newest->odd;
         }
         // Device polling on the submit thread can complete another mapping.
         // Join it before inspecting the ring. This does not wait for GPU idle.
@@ -9393,6 +9569,7 @@ bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, s
         slot->width = src.width * g_scale;
         slot->height = src.height * g_scale;
         slot->full = whole >= 0;
+        slot->odd = src.odd_field;
         WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
         cb.mode = WGPUCallbackMode_AllowProcessEvents;
         cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void *copy, void *) {

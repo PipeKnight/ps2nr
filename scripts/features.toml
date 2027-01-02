@@ -95,6 +95,13 @@ test = "ps2blitlookstest"
 with = "a graphics card"
 
 [[feature]]
+id = "display.motion"
+name = "Interlaced pictures without double edges where something moves"
+found = ["runtime/src/gs/gpu/gpu.cpp", "void next_field"]
+test = "ps2fieldwindowtest"
+with = "a graphics card"
+
+[[feature]]
 id = "display.fsr"
 name = "Picture look: FSR 1, sharper edges in a large window"
 found = ["runtime/src/gs/gpu/gpu.cpp", "kFsrShader"]

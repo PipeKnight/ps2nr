@@ -299,6 +299,12 @@ void destroy_metal_view() {
 
 bool attach_gpu() {
     if (std::getenv("PS2_SDL_RENDERER")) return false;
+    // PS2_OFFSCREEN_WINDOW=<width>x<height>: everything as in a window of this size, but no window gets the pictures (SDL_VIDEODRIVER=dummy is enough).
+    // PS2_WINDOW_PICTURES=<folder> keeps them as PPM files, PS2_WINDOW_PICTURES_EVERY=<n> one in n.
+    if (ps2::WindowTarget off; std::sscanf(ps2::os::env("PS2_OFFSCREEN_WINDOW").c_str(), "%ux%u", &off.width, &off.height) == 2 && off.width && off.height && off.width <= 8192 && off.height <= 8192) {
+        off.kind = ps2::WindowTarget::Offscreen;
+        return ps2::attach_window(off);
+    }
     SDL_SysWMinfo info;
     SDL_VERSION(&info.version);
     if (!SDL_GetWindowWMInfo(g_window, &info)) return false;

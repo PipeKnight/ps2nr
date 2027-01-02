@@ -578,6 +578,27 @@ fn curve(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 }
 
+// PS2_FIELD_MOTION, the rule of field_motion.hpp: the marks for the pixel c of the newest field, kept in its fourth byte for blit.wgsl. prm 25: where the
+// field before it lies, which is of the other kind; prm 26: the one before that, which has the same lines as the newest. Bit 24: this pixel differs from
+// that one; bit 25: around here the field before is marked with bit 24; bits 26 to 30: for how many fields of its kind the pixel has kept its colour;
+// bit 31: it changed just now, after 22 or more of them (kFieldStill). A mark is a bit that is off, since the fourth byte is 0xFF without the setting.
+fn motion_marks(c: u32, x: u32, y: u32, w: u32, h: u32) -> u32 {
+    let before = scratch[prm(26u) + y * w + x];
+    let a = vec3<i32>(vec3<u32>(c, c >> 8u, c >> 16u) & vec3<u32>(255u));
+    let b = vec3<i32>(vec3<u32>(before, before >> 8u, before >> 16u) & vec3<u32>(255u));
+    let was = 31u - ((before >> 26u) & 31u);
+    var marks = min(was + 1u, 31u) << 26u;
+    if (any(abs(a - b) > vec3<i32>(12))) { marks = 0x1000000u | select(0u, 0x80000000u, was >= 22u); }
+    var around = array<vec2<i32>, 13>(vec2<i32>(0, 0), vec2<i32>(-2, 0), vec2<i32>(2, 0), vec2<i32>(0, -2), vec2<i32>(0, 2), vec2<i32>(-4, 0),
+        vec2<i32>(4, 0), vec2<i32>(0, -4), vec2<i32>(0, 4), vec2<i32>(-4, -4), vec2<i32>(4, -4), vec2<i32>(-4, 4), vec2<i32>(4, 4));
+    for (var i = 0; i < 13; i = i + 1) {
+        let p = vec2<i32>(i32(x), i32(y)) + around[i] * i32(SCALE);
+        if (p.x < 0 || p.x >= i32(w) || p.y < 0 || p.y >= i32(h)) { continue; }
+        if ((scratch[prm(25u) + u32(p.y) * w + u32(p.x)] & 0x1000000u) == 0u) { return marks | 0x2000000u; }
+    }
+    return marks;
+}
+
 @compute @workgroup_size(8, 8)
 fn display(@builtin(global_invocation_id) gid: vec3<u32>) {
     let w = prm(5u) * SCALE;
@@ -649,6 +670,7 @@ fn display(@builtin(global_invocation_id) gid: vec3<u32>) {
     // DISPLAY allows pictures up to 2048 x 2048, more than a field's area of `scratch` holds: never write past its end
     let at = prm(8u) + gid.y * w + gid.x;
     if (at < arrayLength(&scratch)) {
+        if (prm(25u) != 0u) { c = c & ~motion_marks(c, gid.x, gid.y, w, h); }
         scratch[at] = c;
     }
 }

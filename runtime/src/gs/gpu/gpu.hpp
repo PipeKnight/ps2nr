@@ -17,10 +17,11 @@ struct DisplaySource {
     DisplayOverlay overlay;
     std::uint32_t gain = 0;  // full_picture.hpp: 0x80 in each of three bytes leaves the colours alone, 0 as well
     std::uint32_t weight = 0;  // full_picture.hpp: of 128, how much of this goes over what stands at its place in the scratch buffer; 0: all
+    bool odd_field = false;  // DisplayRegs
 };
 
 struct SurfaceTarget {
-    enum Kind { X11, Wayland, Canvas, Win32, Metal } kind;
+    enum Kind { X11, Wayland, Canvas, Win32, Metal, Offscreen } kind;  // as WindowTarget in ps2/system.hpp
     void *display;
     std::uint64_t window;
     void *surface;
@@ -75,7 +76,7 @@ void trip_read(std::uint32_t slot, std::uint32_t bytes, std::uint8_t *out);
 void read_state(std::vector<std::uint32_t> &vram, std::uint32_t &scale, std::vector<std::uint32_t> &clut);
 void write_state(const std::vector<std::uint32_t> &vram, std::uint32_t scale, const std::vector<std::uint32_t> &clut);
 bool display(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height);
-bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height, bool *full = nullptr);  // full: hold_full's picture was shown
+bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height, bool *full = nullptr, bool *odd = nullptr);  // full: hold_full's picture was shown
 bool attach_surface(const SurfaceTarget &target);
 void resize_surface(std::uint32_t width, std::uint32_t height);
 bool has_surface();

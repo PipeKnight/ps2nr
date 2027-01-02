@@ -245,6 +245,7 @@ push  @seconds=900 tests/start_kit.py
 push  tests/start_unix.py
 push  @linux tests/linux_tools.py
 push  tests/texture_survey.py
+push  ps2fieldmotiontest
 push  @windows tests/start_window.ps1
 push  @windows tests/game_folder.ps1
 push  @windows tests/disc_image.ps1
@@ -318,6 +319,13 @@ card  @seconds=900 PS2_SCALE=2 PS2_TEST_SCALE_FAIL=live:bindings ps2scaletransit
 card  @seconds=900 PS2_SCALE=2 PS2_TEST_SCALE_FAIL=live:shader ps2scaletransitiontest
 card  ps2texnamestest
 card  ps2blitlookstest {root}/runtime/src/gs/gpu/blit.wgsl
+card  ps2fieldwindowtest
+card  PS2_FIELD_MOTION=1 ps2fieldwindowtest
+card  PS2_FIELD_MOTION=2 ps2fieldwindowtest
+card  PS2_FIELD_MOTION=1 PS2_SCALE=2 ps2fieldwindowtest
+card  PS2_FIELD_LINES=1 ps2fieldwindowtest
+card  PS2_FIELD_MOTION=2 PS2_FIELD_LINES=1 PS2_SCALE=2 ps2fieldwindowtest
+card  PS2_FIELD_MOTION=1 PS2_TEST_REJECT_FOUR=1 ps2fieldwindowtest
 card  @seconds=900 ps2fsrtest {root}/runtime/src/gs/gpu/fsr1.wgsl
 card  @seconds=900 tests/depth_trip.py --runtime {runtime}
 card  @seconds=900 PS2_LATE_DEPTH=test ps2latedepthtest
