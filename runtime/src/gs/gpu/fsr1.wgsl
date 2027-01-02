@@ -197,6 +197,7 @@ fn rcas(in: VertexOut) -> @location(0) vec4<f32> {
     let hit_high = select((1.0 - max(high, e)) / (4.0 * min(low, vec3<f32>(0.9999)) - 4.0), vec3<f32>(-9.0), low == vec3<f32>(1.0));
     var sharpness = array<f32, 4>(0.870550563, 0.5, 0.25, 0.0);  // 2^-0.2 (AMD's usual), 2^-1, 2^-2, none
     let amount = sharpness[(blit.options >> 16u) & 3u];
+    if (amount == 0.0) { return vec4<f32>(e, 1.0); }  // rcp_medium(1.0) is not quite 1
     let lobe = max(-0.1875, min(max3(max(-hit_low, hit_high)), 0.0)) * amount * noise;
     return vec4<f32>(clamp((lobe * (b + d + h + f) + e) * rcp_medium(4.0 * lobe + 1.0), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
