@@ -332,6 +332,13 @@ test = "tests/setup_later.py"
 with = "relocatable modules (SNR2, xff2); further programs need their names in the profile, and code that a game unpacks in memory needs a route"
 
 [[feature]]
+id = "setup.tidy-tools"
+name = "On Windows, the build tools that only the setup needed are deleted afterwards"
+found = ["scripts/tidy_tools.py", "def tools("]
+test = "tests/setup_tidy.py"
+with = "the tools that `scripts/portable.ps1` installed for this game; the compiler stays, because a game can need it while it runs"
+
+[[feature]]
 id = "setup.tools-linux"
 name = "Build tools for a Linux system that has none, without administrator rights"
 found = ["scripts/linux_tools.py", "def provide("]

@@ -331,7 +331,7 @@ def prepare_card(game, build, command, compiler, api):
         print("Graphics card ready", flush=True)
 
 
-def clean(game, build, command, compiler, bar=lambda part, text: None):
+def clean(o, game, build, command, compiler, bar=lambda part, text: None):
     """Once for every finished game: deletes what only the compiler needed. The game is ready before this begins, and stays so whatever happens here."""
     note = build / "cleaned.txt"
     if note.exists():
@@ -342,6 +342,10 @@ def clean(game, build, command, compiler, bar=lambda part, text: None):
     gone = kit.drop(build, COMPILED, lambda: starts(game, build, command, compiler))
     if not gone:
         print("The files of the compiler stay, because the game did not start without them", flush=True)
+    portable = (o.data_dir / "cache/portable").resolve()
+    if os.name == "nt" and portable in Path(compiler).resolve().parents:  # the tools of the start program, not a compiler of the system
+        import tidy_tools  # only the package for Windows has it
+        tidy_tools.tools(portable, o.setup_dir / "downloads")
     try:
         note.write_text("done\n" if gone else "the files of the compiler are needed\n")
     except OSError:
@@ -366,7 +370,7 @@ def prepare(o, game, bar):
         print("Using the finished game", flush=True)
         command = command_of(build, disc, disc.plain(base, bar))
         if not o.direct:
-            clean(game, build, command, compiler)
+            clean(o, game, build, command, compiler)
         return build, command, compiler
     if o.direct:
         raise RuntimeError("The game is not set up yet, or its files were changed. Start it once without --direct")
@@ -410,7 +414,7 @@ def prepare(o, game, bar):
         prepare_card(game, build, command, compiler, o.api)
     kit.finish(build, [build / RUNNER, build / "game" / disc.program, *(build / "build").glob("*.dll")])
     kit.only(base, build)
-    clean(game, build, command, compiler, bar)
+    clean(o, game, build, command, compiler, bar)
     bar(1.0, "Ready")
     return build, command, compiler
 

@@ -66,7 +66,7 @@ def shared_setup(folder):
     check(done[0] == 0, "a package from a profile and an engine", done[1])
     with zipfile.ZipFile(out / "support.zip") as archive:
         names, about = archive.namelist(), json.loads(archive.read("game.json"))
-    check(names == ["engine.zip", "game.json", "portable.ps1", *(f"tools/{n}" for n in sorted(start_program.SETUP))], "has the whole setup", str(names))
+    check(names == ["engine.zip", "game.json", "portable.ps1", *(f"tools/{n}" for n in sorted((*start_program.SETUP, *start_program.WINDOWS)))], "has the whole setup", str(names))
     check(about["discs"] == [{"serial": "SLES-00000", "programs": ["SLES_000.00"], "vectors": "boot", "drive": [], "later": ["DATA/MAIN.ELF"]}] and about["environment"] == {"PS2_A": "1"} and about["version"] == "1.2.3-dev", "and knows the game", str(about))
     refused("an engine for another game", "is for other", make(folder, ready, *engine("other.zip", "other"), own=()))
     (folder / "plain.zip").write_bytes(b"no zip")

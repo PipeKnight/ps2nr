@@ -236,6 +236,7 @@ push  tests/setup_patience.py
 push  tests/setup_parts.py
 push  tests/setup_drive.py
 push  tests/setup_later.py
+push  tests/setup_tidy.py
 push  tests/player_python.py
 push  tests/scratch_folder.py
 push  tests/setup_libraries.py

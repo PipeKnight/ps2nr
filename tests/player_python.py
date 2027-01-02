@@ -100,7 +100,7 @@ def main():
     files = [Path(f) for f in sys.argv[1:]]
     if not files:
         import start_program as kit
-        files = [ROOT / "scripts" / name for name in sorted({*kit.SETUP, *kit.UNIX, *kit.LINUX}) if name.endswith(".py")]
+        files = [ROOT / "scripts" / name for name in sorted({*kit.SETUP, *kit.UNIX, *kit.LINUX, *kit.WINDOWS}) if name.endswith(".py")]
         check(len(files) > 10, f"{len(files)} scripts run at the player's")
     for file in files:
         found = newer(file.read_text(encoding="utf-8"))
