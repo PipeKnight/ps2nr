@@ -37,10 +37,11 @@ def feature(number):
 
 
 class Controller:
+    # 0x111: version 1.11 of the HID standard, as the real one says on a cable. The system's driver adds 0x8000, and by that number SDL knows its layout.
     def __init__(self):
         self.state, self.count, self.on, self.asked = {}, 0, True, set()
         self.device = os.open("/dev/uhid", os.O_RDWR)
-        self.send(struct.pack("<I128s64s64sHHIIII", CREATE2, b"Sony Interactive Entertainment DualSense Wireless Controller", b"", b"", len(DESCRIPTOR), 3, 0x054C, 0x0CE6, 0x100, 0) + DESCRIPTOR)
+        self.send(struct.pack("<I128s64s64sHHIIII", CREATE2, b"Sony Interactive Entertainment DualSense Wireless Controller", b"", b"", len(DESCRIPTOR), 3, 0x054C, 0x0CE6, 0x111, 0) + DESCRIPTOR)
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
 
@@ -97,7 +98,9 @@ def main():
         return numbers[0], numbers[1:5], numbers[5:]
 
     def wait(good, what):
-        end = time.monotonic() + 10
+        if failed > 4:
+            return  # enough to see what is wrong
+        end = time.monotonic() + 5
         while not ((seen := last()) and good(*seen)) and time.monotonic() < end and game.poll() is None:
             time.sleep(0.01)
         check(seen is not None and good(*seen), what, str(seen) if seen else "".join(lines)[-1500:])

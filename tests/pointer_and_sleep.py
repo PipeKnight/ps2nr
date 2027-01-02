@@ -3,8 +3,8 @@
     python tests/pointer_and_sleep.py <ps2audiomenutest>
 
 The player's window (host/window.cpp) starts as a window and in full screen. At the start, after another program came to the front and went, after F11 twice,
-with the menu F1 open, left alone and closed, minimized and back again, this test asks the system itself: on Windows GetCursorInfo and `powercfg /requests`, on X11 the
-picture of the pointer and whether the server's own screen saver, set to one second, comes on. In the menu the pointer has to be there, so the
+with the menu F1 open, left alone and closed, minimized and back again, this test asks the system itself: on Windows GetCursorInfo with
+the picture of the pointer and `powercfg /requests`, on X11 the picture of the pointer and whether the server's own screen saver, set to one second, comes on. In the menu the pointer has to be there, so the
 test can see one. Linux needs Xvfb and openbox, Windows an administrator for powercfg."""
 import ctypes
 import os
@@ -103,20 +103,69 @@ class X11:
 class Windows:
     env = {}
 
+    def __init__(self):
+        from ctypes import wintypes as w
+        self.u, self.g, number = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32"), ctypes.c_int
+        for lib, name, back, *given in (
+                (self.u, "GetDC", w.HDC, w.HWND), (self.u, "ReleaseDC", number, w.HWND, w.HDC), (self.u, "DrawIconEx", w.BOOL, w.HDC, number, number, w.HANDLE, number, number, w.UINT, w.HANDLE, w.UINT),
+                (self.u, "CreateWindowExW", w.HWND, w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, *[number] * 4, w.HWND, w.HMENU, w.HINSTANCE, w.LPVOID), (self.u, "DestroyWindow", w.BOOL, w.HWND),
+                (self.u, "PeekMessageW", w.BOOL, ctypes.POINTER(w.MSG), w.HWND, w.UINT, w.UINT, w.UINT), (self.u, "DispatchMessageW", ctypes.c_ssize_t, ctypes.POINTER(w.MSG)),
+                (self.g, "CreateCompatibleDC", w.HDC, w.HDC), (self.g, "CreateCompatibleBitmap", w.HBITMAP, w.HDC, number, number), (self.g, "SelectObject", w.HGDIOBJ, w.HDC, w.HGDIOBJ),
+                (self.g, "PatBlt", w.BOOL, w.HDC, *[number] * 4, w.DWORD), (self.g, "GetPixel", w.DWORD, w.HDC, number, number), (self.g, "DeleteObject", w.BOOL, w.HGDIOBJ), (self.g, "DeleteDC", w.BOOL, w.HDC)):
+            getattr(lib, name).restype, getattr(lib, name).argtypes = back, given
+        self.shows = True  # can this Windows show a pointer at all?
+        self.message = w.MSG()
+
     def to_the_middle(self):
-        u = ctypes.windll.user32
-        x, y = u.GetSystemMetrics(0) // 2, u.GetSystemMetrics(1) // 2
-        u.SetCursorPos(x - 10, y - 10)
-        u.SetCursorPos(x, y)
+        x, y = self.u.GetSystemMetrics(0) // 2, self.u.GetSystemMetrics(1) // 2
+        self.u.SetCursorPos(x - 10, y - 10)
+        self.u.SetCursorPos(x, y)
+        for step in (1, -1):  # a mouse that moves: after touch or without a mouse Windows holds the pointer back until then
+            self.u.mouse_event(1, step, step, 0, 0)
+
+    def drawn(self, cursor):
+        """Is there anything in the pointer's picture? SDL hides the pointer with an empty one, and for Windows that is a pointer like any other."""
+        screen = self.u.GetDC(None)
+        dc = self.g.CreateCompatibleDC(screen)
+        picture = self.g.CreateCompatibleBitmap(screen, 64, 64)
+        before, seen = self.g.SelectObject(dc, picture), False
+        for fill, plain in ((0x42, 0), (0xFF0062, 0xFFFFFF)):  # BLACKNESS, WHITENESS
+            self.g.PatBlt(dc, 0, 0, 64, 64, fill)
+            if self.u.DrawIconEx(dc, 0, 0, cursor, 64, 64, 0, None, 3):
+                seen = seen or any(self.g.GetPixel(dc, x, y) != plain for y in range(64) for x in range(64))
+        self.g.SelectObject(dc, before)
+        self.g.DeleteObject(picture)
+        self.g.DeleteDC(dc)
+        self.u.ReleaseDC(None, screen)
+        return seen
 
     def pointer(self):
         class Info(ctypes.Structure):
             _fields_ = [("size", ctypes.c_uint32), ("flags", ctypes.c_uint32), ("cursor", ctypes.c_void_p), ("x", ctypes.c_long), ("y", ctypes.c_long)]
 
         info = Info(size=ctypes.sizeof(Info))
-        if not ctypes.windll.user32.GetCursorInfo(ctypes.byref(info)):
+        if not self.u.GetCursorInfo(ctypes.byref(info)):
             return f"GetCursorInfo: error {ctypes.GetLastError()}"
-        return bool(info.flags & 1 and info.cursor)  # CURSOR_SHOWING
+        self.last = f"flags {info.flags}, {'a' if info.cursor else 'no'} picture"
+        return bool((info.flags & 1 or not self.shows) and info.cursor and self.drawn(info.cursor))  # 1: CURSOR_SHOWING
+
+    def try_out(self):
+        """A plain window of this test: does an arrow over it count as seen? Without a mouse Windows starts the count of ShowCursor() at -1."""
+        count = self.u.ShowCursor(1) - 1
+        if count >= 0:
+            self.u.ShowCursor(0)
+        window = self.u.CreateWindowExW(8, "STATIC", "pointer", 0x90000000, 0, 0, self.u.GetSystemMetrics(0), self.u.GetSystemMetrics(1), None, None, None, None)  # topmost; a visible popup
+
+        def look():
+            while self.u.PeekMessageW(ctypes.byref(self.message), None, 0, 0, 1):
+                self.u.DispatchMessageW(ctypes.byref(self.message))
+            self.to_the_middle()
+            return self.pointer()
+
+        seen = until(look, True, 5)
+        self.u.DestroyWindow(window)
+        print(f"note: a plain window {'shows' if seen is True else 'does not show'} an arrow ({self.last}); mouse there: {'yes' if self.u.GetSystemMetrics(19) else 'no'}, ShowCursor starts at {count}")
+        self.shows = seen is True  # if not, the picture that the program has set decides alone
 
     def awake(self, wanted):
         def asked():
@@ -169,7 +218,7 @@ WORDS = {"start": "at the start", "covered": "", "front": "after another program
 
 def walk(mode):
     """What was seen, as (ok, what, more)"""
-    system, said = Windows() if WINDOWS else X11(), []
+    system, said = globals()["system"] if WINDOWS else X11(), []
     name = "in a window" if mode == "window" else "in full screen"
     try:
         game = Game(system, mode, [c for step, before, _, _ in STEPS for c in (*before, f"hold:{step}")])
@@ -188,7 +237,7 @@ def walk(mode):
             system.to_the_middle()
             if pointer is not None:
                 seen = until(system.pointer, pointer, 5)
-                said.append((seen is pointer, f"{name}, {WORDS[step]}: the pointer is {'there' if pointer else 'hidden'}", str(seen)))
+                said.append((seen is pointer, f"{name}, {WORDS[step]}: the pointer is {'there' if pointer else 'hidden'}", f"{seen} {getattr(system, 'last', '')}"))
             if awake is not None:
                 seen = system.awake(awake)
                 said.append((seen is awake, f"{name}, {WORDS[step]}: the screen {'stays awake' if awake else 'may sleep'}", str(seen)))
@@ -209,6 +258,9 @@ if __name__ == "__main__":
     if missing:
         print("SKIP: no", " and no ".join(missing))
         sys.exit(77)
+    if WINDOWS:
+        system = Windows()
+        system.try_out()
     with ThreadPoolExecutor(1 if WINDOWS else 2) as pool:  # Windows has one pointer
         for part in pool.map(walk, ("window", "fullscreen")):
             for one in part:

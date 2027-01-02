@@ -26,6 +26,10 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+extern "C" __declspec(dllimport) int __stdcall ShowCursor(int show);  // user32
+#endif
+
 namespace {
 
 using quickmenu::Command;
@@ -506,6 +510,9 @@ int window(int count, char **commands, bool full) {
 
 int main(int argc, char **argv) {
     const std::string mode = argc > 1 ? argv[1] : "";
+#ifdef _WIN32
+    if (ShowCursor(1) > 0) ShowCursor(0);  // on a PC without a mouse, too, the pointer over this window is seen when its picture is: tests/pointer_and_sleep.py
+#endif
     if (mode == "window" || mode == "fullscreen") return window(argc - 2, argv + 2, mode == "fullscreen");
     if (mode == "pictures" && argc > 2) {
         pictures(argv[2]);
