@@ -51,7 +51,7 @@ def manage(display, folder):
         time.sleep(0.05)
     check(there is not None and done is not None, "the window manager is found, and its start is over", f"found: {there}, ready: {done}, ended: {manager.poll()}")
     if there is not None and done is not None:
-        print(f"     found after {there:.2f} s, ready after {done:.2f} s")
+        print(f"note: openbox was found after {there:.2f} s, ready after {done:.2f} s")
     return manager
 
 
