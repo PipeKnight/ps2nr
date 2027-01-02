@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,6 +99,32 @@ def refused(what, words, done):
     check(done[0] == 1 and words in done[1] and "Traceback" not in done[1], "refused: " + what, str(done))
 
 
+def appimage():
+    """The tool for AppImages refuses letters outside ASCII. Here a stand-in for it; tests/whole_setup.py has the real one on Linux."""
+    import libraries
+    import unix_package
+    with tempfile.TemporaryDirectory(prefix="out ü [1] ") as out:
+        out, asked = Path(out), []
+
+        def fetch(address, expected, folder, say):
+            folder.mkdir(exist_ok=True)
+            (folder / address.rsplit("/", 1)[1]).write_bytes(b"made up")
+            return folder / address.rsplit("/", 1)[1]
+
+        def tool(command, **options):
+            asked.extend([str(options["cwd"]), *map(str, command)])
+            Path(command[-1]).write_bytes((Path(command[-2]) / "AppRun").read_bytes() + Path(command[-3]).read_bytes())
+
+        old = libraries.fetch, unix_package.subprocess
+        libraries.fetch, unix_package.subprocess = fetch, SimpleNamespace(run=tool)
+        try:
+            image = unix_package.appimage([("AppRun", b"start, ")], out, "MadeUp")
+        finally:
+            libraries.fetch, unix_package.subprocess = old
+        check(asked and all(word.isascii() for word in asked), "the tool for AppImages gets plain paths only", str(asked))
+        check(image == out / "MadeUp-Linux-x64.AppImage" and image.read_bytes() == b"start, made up" and not Path(asked[0]).exists(), "its result goes into the folder with any name, and nothing is left behind")
+
+
 def main():
     source = start_program.launcher(parse(SMALL, "made-up"), "1.0.0", "setting\tvsync\tVSync\n")
     check('"MadeupTheGameRecomp", "MADE_UP", "MadeupTheGame.ps2", 2560L << 20, 512L << 20' in source, "an almost empty profile is enough", source)
@@ -176,6 +203,7 @@ def main():
         command = [sys.executable, "-B", ROOT / "scripts/start_program.py", "tourist-trophy", "--version", "1.0.0", "--support", ROOT, "--out", ROOT / "none"]
         run = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=60)
         check(run.returncode == 1 and "Players have this game already" in run.stderr and not (ROOT / "none").exists(), "a released game needs its names written down", run.stderr)
+    appimage()
     print(f"start kit: {failed} failed")
     return 1 if failed else 0
 

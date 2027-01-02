@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import zipfile
 
@@ -69,17 +70,23 @@ def write(files, folder):
 
 
 def appimage(files, out, name):
-    """With the tool and the runtime of the AppImage project, downloaded once"""
+    """With the tool and the runtime of the AppImage project, downloaded once. The tool refuses every path with a letter outside ASCII, whatever the locale
+    is, so it works in a plain folder of its own."""
     sys.path.insert(0, str(SCRIPTS))
     import libraries
     tool, runtime = (libraries.fetch(*what, out / "downloads", lambda mb: None) for what in (TOOL, RUNTIME))
-    tool.chmod(0o755)
-    folder, image = out / "AppDir", out / f"{name}-Linux-x64.AppImage"
-    shutil.rmtree(folder, ignore_errors=True)
-    write(files, folder)
-    # the runtime can also run without FUSE, unpacked into a temporary folder; the tool is an AppImage itself
-    subprocess.run([tool, "--no-appstream", "--runtime-file", runtime, folder, image], check=True, env={**os.environ, "ARCH": "x86_64", "APPIMAGE_EXTRACT_AND_RUN": "1", "LC_ALL": "C.UTF-8"})  # it refuses a path like ü in a plain C locale
-    shutil.rmtree(folder)
+    image = out / f"{name}-Linux-x64.AppImage"
+    with tempfile.TemporaryDirectory(prefix="appimage-", dir=None if tempfile.gettempdir().isascii() else "/tmp") as plain:
+        plain = Path(plain)
+        shutil.copyfile(tool, plain / "tool")
+        shutil.copyfile(runtime, plain / "runtime")
+        (plain / "tool").chmod(0o755)
+        write(files, plain / "AppDir")
+        # the runtime can also run without FUSE, unpacked into a temporary folder; the tool is an AppImage itself
+        subprocess.run([plain / "tool", "--no-appstream", "--runtime-file", plain / "runtime", plain / "AppDir", plain / "made"], check=True, cwd=plain,
+                       env={**os.environ, "ARCH": "x86_64", "APPIMAGE_EXTRACT_AND_RUN": "1"})
+        image.unlink(missing_ok=True)
+        shutil.move(plain / "made", image)
     return image
 
 
