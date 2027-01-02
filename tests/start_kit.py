@@ -96,6 +96,9 @@ def main():
     check(all(word in installer for word in ("function Start-Main", "llvm-mingw-", "'cmake-", "ninja-win.zip", "python-3.", "$ForGame")), "the installer for a player has the four tools")
     check(not re.search(r"bypass|mingit-|frippery|Write-EnvFiles|shell\.cmd", installer, re.I), "and nothing for developers", str(re.findall(r".*(?:bypass|mingit-|frippery|Write-EnvFiles|shell\.cmd).*", installer, re.I)))
 
+    load = installer.find("\nImport-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility\n")
+    check(0 < load < installer.index("\n$tools = "), "it loads its modules by name, so that no start looks through all others")
+
     with tempfile.TemporaryDirectory(prefix="start kit ", ignore_cleanup_errors=True) as temp:
         folder = Path(temp).resolve()
         (folder / "support/tools").mkdir(parents=True)

@@ -85,6 +85,7 @@ class Python {
 $portable = @'
 param([string]$Dir, [switch]$ForGame, [switch]$Play)
 $ErrorActionPreference = 'Stop'
+Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility  # as the real one does, and for the same reason
 [IO.File]::AppendAllText($env:TEST_RECORD, "PORTABLE $Dir play=$Play`n")
 if (-not $ForGame) { exit 9 }
 if (-not (Test-Path -LiteralPath "$Dir\python\python.exe")) { [IO.File]::WriteAllText($env:SETUP_FETCHED, '0.2') }
@@ -96,8 +97,10 @@ if ($env:TEST_TOOLS -ne 'no python') { [IO.File]::Copy($env:TEST_PYTHON, "$Dir\p
 '@
 
 $failed = 0
+$took = ''
+$starts = @()
 function Check([bool]$ok, [string]$what, [string]$more = '') {
-    if ($ok) { Write-Host "ok   $what" } else { $script:failed++; Write-Host "FAIL ${what}: $more" }
+    if ($ok) { Write-Host "ok   $what$took" } else { $script:failed++; Write-Host "FAIL ${what}: $more" }
 }
 
 # GameFolder.Long: TEMP has the short form C:\Users\LONGNA~1 for some user names, and the program writes the long one
@@ -128,6 +131,7 @@ function Get-Running {
 }
 function Run([string]$line, [hashtable]$more = @{}, [string[]]$say = @()) {
     [IO.File]::WriteAllLines($answers, $say)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     $process = Begin-Program $line $more
     $out = $process.StandardOutput.ReadToEndAsync()
     $errors = $process.StandardError.ReadToEndAsync()
@@ -139,6 +143,8 @@ function Run([string]$line, [hashtable]$more = @{}, [string[]]$say = @()) {
     # Whatever still holds the program's output keeps a launcher waiting, and this test too: it once stood here until its time was over
     if (-not [Threading.Tasks.Task]::WaitAll(@($out, $errors), 20000)) { throw "'$line' has ended, but something still holds its output. Running: $(Get-Running)" }
     $result = @{ Code = $process.ExitCode; Said = $out.Result + $errors.Result; Did = [IO.File]::ReadAllText($record) }
+    $script:starts += $clock.Elapsed.TotalSeconds
+    $script:took = ' ({0:0.0} s)' -f $clock.Elapsed.TotalSeconds
     $result.All = "exit code $($result.Code)`n$($result.Said)$($result.Did)"
     $result.Calls = @($result.Did -split "`n" | Where-Object { $_ -match '^(PORTABLE|PYTHON) ' } | ForEach-Object { ($_ -split ' ')[0] }) -join ' '
     return $result
@@ -327,5 +333,6 @@ try {
         try { [IO.Directory]::Delete($work, $true) } catch { Start-Sleep -Milliseconds 250 }
     }
 }
+if ($starts) { Write-Host ('note: {0} starts of the program in {1:0} s, the slowest {2:0.0} s' -f $starts.Count, ($starts | Measure-Object -Sum).Sum, ($starts | Measure-Object -Maximum).Maximum) }
 Write-Host "start program: $failed failed"
 if ($failed) { exit 1 }

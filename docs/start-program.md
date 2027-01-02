@@ -67,6 +67,7 @@ Any other code of `tools/desktop.py` is passed on as it is.
 - If it fails, it writes the reason into the file that `SETUP_REASON` names.
 - If it had to fetch anything, it writes `0.2` into the file that `SETUP_FETCHED` names. The setup's own bar goes on from there.
 - A file that the player downloaded by hand counts when it lies in `cache/downloads`.
+- It loads the two PowerShell modules it needs by name, before its first command. Otherwise Windows PowerShell looks through every module of the computer for that command, at each start of the game, because the start program gives it an empty list of modules. A script of your own in its place has to do the same.
 
 `tools/desktop.py` runs on the fetched Python (`-I -X utf8 -B`), with this around it:
 

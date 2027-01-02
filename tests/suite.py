@@ -342,9 +342,11 @@ def main():
             print('\n'.join('     ! ' + line for line in found[:40] + text.splitlines()[:40]))
         times.append((seconds, test.name))
         print(f'{"FAIL" if why else "ok  "} {seconds:7.1f} s  {test.name}' + (f': {why}' if why else ''), flush=True)
+        text = log.read_text(encoding='utf-8', errors='replace').splitlines() if log.is_file() else []
+        for line in [line for line in text if line.startswith('note: ')][:10]:  # what a test wants to have seen even when it passes, such as its times
+            print('     | ' + line, flush=True)
         if why:
             failed.append((test, why))
-            text = log.read_text(encoding='utf-8', errors='replace').splitlines()
             print('\n'.join('     | ' + line for line in reasons(text[:-40]) + text[-40:]), flush=True)
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:

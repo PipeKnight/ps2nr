@@ -37,6 +37,9 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 $ProgressPreference = 'SilentlyContinue'
+# All commands below are from these two. Loaded by name, before the first of them: otherwise Windows PowerShell looks through every module of the computer
+# for that command, at every start of a game, because a start program gives it an empty list of modules. With many modules that took 10 to 40 seconds.
+Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility
 
 # Every tool is one official zip. Probe is a file that must exist after unpacking; Top is the single folder the zip
 # wraps its files in (empty when the files sit at the top of the zip).
