@@ -1865,18 +1865,16 @@
          std::fprintf(stderr, "[video] resolution %dx from %s (scale = %d)\n", g_keys.scale, g_keys_path.c_str(), g_keys.scale);
      }
      // Who draws, the same way: PS2_GS when it is set, else the 'renderer' line of keys.ini, else the painter.
-@@ -3304,10 +3543,6 @@
+@@ -3304,7 +3543,7 @@
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
 -    if (!fullscreen && g_keys.display.fullscreen == 1) {
--        fullscreen = true;
--        std::fprintf(stderr, "[video] full screen from %s\n", g_keys_path.c_str());
--    }
-     const bool guard = fullscreen && ::fullscreen::needs_guard();  // X11 without a window manager: see full_screen.hpp
-     Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (fullscreen && !guard ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0u);
- #ifdef __APPLE__
-@@ -3439,6 +3674,61 @@
++    if (!fullscreen && ps2::os::env("PS2_DISPLAY_FIXED") != "1" && keymap::option_word(g_keys, "display") == "fullscreen") {
+         fullscreen = true;
+         std::fprintf(stderr, "[video] full screen from %s\n", g_keys_path.c_str());
+     }
+@@ -3439,6 +3678,61 @@
      return true;
  }
  
@@ -1938,7 +1936,7 @@
  #ifdef __linux__
  // A window run whose game stops (no new frame) used to stay silent: the owner closed the window, nothing answered, the compositor's
  // "not responding" window killed the process, and the log ended without a word about where the threads were. This watches the frame
-@@ -3669,13 +3959,13 @@
+@@ -3669,13 +3963,13 @@
      emulation.join();
      ps2::gs::close_backend();
      ps2::flush_memory_card();

@@ -35,6 +35,7 @@ for kind, *rest in here:
     elif kind == "choice":
         settings[list(settings)[-1]].append(rest[0])
 check(all(len(values) > 1 for values in settings.values()) and settings, "this source has settings to choose", str(here))
+check("scale" in settings and not {"fullscreen", "display"} <= set(settings), "the resolution is one of them, and the display stands there once at most", str(list(settings)))
 check(f'AppMark = "{MARK}"' in (ROOT / "scripts/StartWindow.cs").read_text(encoding="utf-8") and f'kAppMark = "{MARK}"' in (ROOT / "host/keymap.hpp").read_text(encoding="utf-8"),
       "window and engine have the same mark for a file from before the first start")
 
