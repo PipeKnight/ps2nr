@@ -24,6 +24,7 @@ import disc as discs  # noqa: E402
 import game_disc  # noqa: E402
 import libraries  # noqa: E402
 import patience  # noqa: E402
+from scratch import scratch  # noqa: E402
 import setup_kit as kit  # noqa: E402
 import together  # noqa: E402
 
@@ -195,7 +196,7 @@ def unseen(build, command, env, name, more=(), look=lambda log: None, quiet=3600
     """Runs the game without a window and returns its log. It sees an empty memory card, never the player's."""
     log = build / f"{name}.log"
     more = list(more)
-    with kit.scratch(build, "unseen-") as temp, log.open("wb") as stream:
+    with scratch(build, "unseen-") as temp, log.open("wb") as stream:
         if "--frames-dir" in more:
             at = more.index("--frames-dir") + 1
             more[at] = str(Path(temp) / more[at])

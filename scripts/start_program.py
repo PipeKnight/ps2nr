@@ -29,7 +29,7 @@ import unix_package
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = Path(__file__).resolve().parent
-SETUP = ("desktop.py", "game_disc.py", "setup_kit.py", "together.py", "patience.py", "libraries.py", "disc.py")
+SETUP = ("desktop.py", "game_disc.py", "setup_kit.py", "together.py", "patience.py", "libraries.py", "disc.py", "scratch.py")
 UNIX = ("start_unix.py", "start_choices.py", "dialogs.py", "game_folder.py", "game_disc.py", "disc.py", "setup_kit.py", "together.py")
 LINUX = ("linux_tools.py", "linux-sdk.explicit")  # the build tools for a system without any
 ICONS = {"windows": b"\0\0\1\0", "linux": b"\x89PNG", "macos": b"icns"}

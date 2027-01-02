@@ -17,7 +17,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
 FAILED, RUNNING, NEED_TOOLS = 1, 3, 8  # exit codes, docs/start-program.md
@@ -213,16 +212,6 @@ def begin(build):
         (build / name).unlink(missing_ok=True)
     for name in ("spare", "spent"):
         shutil.rmtree(build / name, ignore_errors=True)
-
-
-@contextlib.contextmanager
-def scratch(folder, prefix):
-    """A folder for the time being. What cannot be deleted at once stays, and clean-ups look for the prefix. tempfile does this only since Python 3.10."""
-    place = tempfile.mkdtemp(dir=folder, prefix=prefix)
-    try:
-        yield place
-    finally:
-        shutil.rmtree(place, ignore_errors=True)
 
 
 def drop(build, names, works):
