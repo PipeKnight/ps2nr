@@ -1,6 +1,6 @@
-# The start program on Windows
+# The start program
 
-A port for Windows is one EXE. It asks for the disc image, the settings and the folder, fetches the build tools, and hands over to the game's own setup. All that is the same in every game is in [scripts/StartProgram.cs](../scripts/StartProgram.cs), which uses [StartWindow.cs](../scripts/StartWindow.cs), [GameFolder.cs](../scripts/GameFolder.cs) and [DiscImage.cs](../scripts/DiscImage.cs). This page says what the parts expect of each other. [tests/start_program.ps1](../tests/start_program.ps1) checks it with a made-up game.
+A port for Windows is one EXE; [Linux and macOS](#linux-and-macos) follow below. It asks for the disc image, the settings and the folder, fetches the build tools, and hands over to the game's own setup. All that is the same in every game is in [scripts/StartProgram.cs](../scripts/StartProgram.cs), which uses [StartWindow.cs](../scripts/StartWindow.cs), [GameFolder.cs](../scripts/GameFolder.cs) and [DiscImage.cs](../scripts/DiscImage.cs). This page says what the parts expect of each other. [tests/start_program.ps1](../tests/start_program.ps1) checks it with a made-up game.
 
 ## What a game brings
 
@@ -22,6 +22,24 @@ The setup in the ZIP is then [scripts/desktop.py](../scripts/desktop.py), the sa
 A released game must keep the names it has, because its players' files lie under them. So the command refuses a game of `profiles/` that does not have them in its profile yet.
 
 A game that wants more can write its own `Launcher.cs`; the head of `StartProgram.cs` shows one. Then it can add lines to `--help` and `--where` too.
+
+## Linux and macOS
+
+The same command makes the packages for the system it runs on, or for another one with `--system`:
+
+| `--system` | What it makes | Where |
+|---|---|---|
+| `linux` | `SomeGameRecomp-Linux-x64.tar.gz`, and with `--appimage --icon my.png` an AppImage | The tar.gz on every system, the AppImage on Linux. It downloads the tool of the AppImage project |
+| `macos` | `SomeGameRecomp.app`, and the app as ZIP and disk image | On a Mac. The app is signed for no developer, so macOS asks the player before the first start |
+
+[scripts/start_unix.py](../scripts/start_unix.py) takes the place of `StartProgram.cs` there. Options, exit codes, lines for a launcher and the files in the game's folder are the same as on this page. It runs on the system's Python, 3.9 or newer, and lies in `start/`, apart from the game's own `tools/`. [tests/start_unix.py](../tests/start_unix.py) checks it. What is different:
+
+- The questions appear in the dialogs of the desktop: `zenity`, `kdialog` or Apple's own. The start window is a list there; choosing a line changes it. Without a desktop the same list comes in the terminal.
+- No key has to be held. The files are moved from the start window. When that is switched off, `--settings` shows it, on Linux also the second entry in the menu of the program's icon, and on a Mac holding Shift or Option during the start.
+- While the setup runs, a window shows how far it is. On a Mac that is one of the Terminal.
+- The usual folder is `~/.local/share/SomeGameRecomp`, or `~/Library/Application Support/SomeGameRecomp`. The first start asks for it.
+- `SOME_GAME_DATA` in the environment does the same as `--data-dir`.
+- There is no `portable.ps1`. The setup uses Clang, CMake, Ninja and SDL2 of the system.
 
 ## Options
 
@@ -97,6 +115,7 @@ If the start program is ended by force, everything it started ends with it. When
 
 ## Not in it yet
 
-- Packages for Linux and macOS, and build tools for a Linux system that has none. The shared setup runs there with the system's own compiler.
+- Build tools for a Linux or macOS system that has none. The shared setup runs there with the system's own compiler.
+- Nobody has looked at the dialogs on a real desktop yet. The tests use programs in their place.
 - The shared setup does not delete the build tools on Windows when it is done, as my released ports do.
 - It translates the boot program only, not code that a game loads later.

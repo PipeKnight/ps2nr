@@ -45,7 +45,7 @@ def check(ok, what, more=""):
 
 def make(folder, text, *more, version="1.2.3-dev", own=("--support", "support")):
     (folder / "made-up.toml").write_text(text, encoding="utf-8")
-    command = [sys.executable, "-B", ROOT / "scripts/start_program.py", "--profile", folder / "made-up.toml", "--version", version, *own[:1], *(folder / name for name in own[1:]), "--out", folder / "out", *more]
+    command = [sys.executable, "-B", ROOT / "scripts/start_program.py", "--system", "windows", "--profile", folder / "made-up.toml", "--version", version, *own[:1], *(folder / name for name in own[1:]), "--out", folder / "out", *more]
     run = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=120)
     return run.returncode, run.stdout + run.stderr
 

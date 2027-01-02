@@ -318,6 +318,13 @@ test = "tests/start_program.ps1"
 with = "a package that builds `scripts/StartProgram.cs` into its EXE"
 
 [[feature]]
+id = "setup.program-unix"
+name = "Start program on Linux and macOS: disc image, settings and folder in the desktop's own dialogs, as tar.gz, AppImage and app"
+found = ["scripts/start_unix.py", "class StartProgram"]
+test = "tests/start_unix.py"
+with = "a package that `scripts/start_program.py` makes, on a system with the build tools"
+
+[[feature]]
 id = "setup.kit"
 name = "Setup from the disc image to the finished game, with nothing but a profile; closed, it goes on where it was"
 found = ["scripts/desktop.py", "def prepare("]

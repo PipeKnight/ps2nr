@@ -26,11 +26,12 @@ stays in profiles/GAME.diff. An almost empty profile is enough:
                                      # A game that is not in ps2nr yet gets no SDK without it. PS2_VU_STRICT=1 proves it with the disc.
     tested = ["1.00"]                # optional: versions that were really played. Without it the edition is recognised, nothing more.
 
-    [start]                          # optional: the start program on Windows (scripts/start_program.py). Without a line its value follows from the title:
+    [start]                          # optional: the start program (scripts/start_program.py). Without a line its value follows from the title:
     title = "Example Game Recomp"    #   the program's name
     folder = "ExampleGameRecomp"     #   the folder with the game's files. Once players have the game, this and the card's name must never change
     card = "ExampleGame.ps2"         #   the memory card's file
     variable = "EXAMPLE_GAME"        #   begins the names of the game's environment variables
+    id = "org.example.ExampleGame"   #   the program's name for the desktops of Linux and macOS
     images = ["iso"]                 #   the kinds of disc images it takes: iso, bin, mdf, img
     note = "More is under F1."       #   a few words under the settings of the start window
     space = [2560, 512]              #   MB that the setup needs, and that stay afterwards
@@ -54,7 +55,7 @@ FIELDS = {"schema": int, "game": str, "title": str, "genre": str, "achievements"
 ACHIEVEMENTS = {"id": int, "names": list}
 DISC = {"serial": str, "boot": str, "also": list, "vectors": str, "tested": list}
 VECTORS = ("boot", "drive", "own", "none")
-START = {"title": str, "folder": str, "card": str, "variable": str, "images": list, "note": str, "space": list, "setting": list}
+START = {"title": str, "folder": str, "card": str, "variable": str, "id": str, "images": list, "note": str, "space": list, "setting": list}
 SETUP = {"environment": dict}
 SETTING = {"name": str, "label": str, "choices": list}
 IMAGES = ("iso", "bin", "mdf", "img")
@@ -88,7 +89,7 @@ def start_of(raw, game, title, where):
     table = raw.get("start", {})
     fields(where, table, START)
     plain = re.sub(r"[^A-Za-z0-9]", "", title)[:32]
-    got = {"title": title + " Recomp", "folder": plain + "Recomp", "card": plain + ".ps2", "variable": re.sub(r"^(?=[0-9])", "GAME_", game.upper().replace("-", "_")), "images": ["iso"], "note": "",
+    got = {"title": title + " Recomp", "folder": plain + "Recomp", "card": plain + ".ps2", "variable": re.sub(r"^(?=[0-9])", "GAME_", game.upper().replace("-", "_")), "id": "ps2nr." + plain, "images": ["iso"], "note": "",
            "space": [2560, 512], "setting": [], **table, "given": "start" in raw}
     if not plain and not {"folder", "card"} <= table.keys():
         raise ProfileError(f"{where}: the title has no plain letters to make names from: give folder and card")
@@ -100,6 +101,8 @@ def start_of(raw, game, title, where):
         raise ProfileError(f"{where}: card = {got['card']!r} has to look like ExampleGame.ps2")
     if not re.fullmatch(r"[A-Z][A-Z0-9_]*", got["variable"]):
         raise ProfileError(f"{where}: variable = {got['variable']!r} has to look like EXAMPLE_GAME")
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+", got["id"]):
+        raise ProfileError(f"{where}: id = {got['id']!r} has to look like org.example.ExampleGame")
     if not got["images"] or any(kind not in IMAGES for kind in got["images"]) or len(set(got["images"])) != len(got["images"]):
         raise ProfileError(f"{where}: images are some of {', '.join(IMAGES)}, each once")
     if not got["note"].replace("\n", "").isprintable():

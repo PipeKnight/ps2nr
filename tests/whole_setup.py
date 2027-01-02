@@ -2,7 +2,8 @@
 
     python tests/whole_setup.py
 
-A made-up game gets a profile of a few lines, an exported engine and a package (scripts/start_program.py). Its setup (scripts/desktop.py) is refused the
+A made-up game gets a profile of a few lines, an exported engine and a package (scripts/start_program.py). Its setup (scripts/desktop.py), which on Linux
+and macOS is called through the start program of the package, is refused the
 wrong discs, closed in the middle of the compiler, started twice at once, finished, damaged, and the game is played for some pictures. The folder has
 spaces, brackets and an umlaut in its name. Needs what scripts/port.sh needs, and the libraries that scripts/setup.sh fetched."""
 import os
@@ -12,9 +13,11 @@ import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
@@ -59,6 +62,13 @@ def image(name, boot):
     return WORK / f"{name}.iso"
 
 
+def picture():
+    """A plain one for the AppImage, 256 x 256"""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 256, 256, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress((b"\0" + b"\x80" * 256) * 256)) + chunk(b"IEND", b"")
+
+
 def raw(iso):
     """The same disc as a CD copied with 2352 bytes for each sector"""
     data, out = iso.read_bytes(), iso.with_suffix(".bin")
@@ -84,13 +94,25 @@ def main():
     revision = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
     code, out = run(sys.executable, "-B", ROOT / "scripts/export_backend.py", "made-up", revision, WORK / "engine.zip", "--profile", WORK / "made-up.toml")
     check(code == 0, "the engine is exported for the profile", out)
-    code, out = run(sys.executable, "-B", ROOT / "scripts/start_program.py", "--profile", WORK / "made-up.toml", "--version", "1.0.0", "--sdk", WORK / "engine.zip", "--out", WORK / "out")
+    more = ()
+    if sys.platform == "linux":
+        (WORK / "icon.png").write_bytes(picture())
+        more = ("--appimage", "--icon", WORK / "icon.png")
+    code, out = run(sys.executable, "-B", ROOT / "scripts/start_program.py", "--profile", WORK / "made-up.toml", "--version", "1.0.0", "--sdk", WORK / "engine.zip", "--out", WORK / "out", *more)
     check(code == 0, "the package is made from the profile and the engine alone", out)
     package = WORK / "package"
-    with zipfile.ZipFile(WORK / "out/support.zip") as archive:
-        archive.extractall(package)
     if failed:
         return
+    if os.name == "nt":
+        with zipfile.ZipFile(WORK / "out/support.zip") as archive:
+            archive.extractall(package)
+    elif sys.platform == "darwin":  # as the Finder and a browser's download do it
+        subprocess.run(["unzip", "-q", WORK / "out/MadeupGameRecomp-macOS-arm64.zip", "-d", package], check=True)
+        check(subprocess.run(["codesign", "--verify", "--strict", package / "MadeupGameRecomp.app"]).returncode == 0, "the app keeps its signature in the ZIP")
+        check(subprocess.run(["hdiutil", "verify", "-quiet", WORK / "out/MadeupGameRecomp-macOS-arm64.dmg"]).returncode == 0, "and the disk image is whole")
+    else:
+        with tarfile.open(WORK / "out/MadeupGameRecomp-Linux-x64.tar.gz") as archive:
+            archive.extractall(package, filter="tar")
 
     data, base = WORK / "player's data", WORK / "player's data/cache/setup"
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PS2_", "MADE_UP"))}
@@ -98,7 +120,14 @@ def main():
     if ccache := shutil.which("ccache"):  # only to make this test faster
         ccache = Path(ccache).as_posix()
         env.update(CMAKE_CXX_COMPILER_LAUNCHER=ccache, CMAKE_C_COMPILER_LAUNCHER=ccache, CCACHE_BASEDIR=str(ROOT), CCACHE_NOHASHDIR="1")
-    setup = [sys.executable, "-I", "-X", "utf8", "-B", package / "tools/desktop.py", "--libraries", ROOT / "third_party"]
+    if os.name == "nt":  # tests/start_program.ps1 has the EXE
+        setup = [sys.executable, "-I", "-X", "utf8", "-B", package / "tools/desktop.py"]
+    elif sys.platform == "darwin":
+        setup = [package / "MadeupGameRecomp.app/Contents/MacOS/MadeupGameRecomp"]
+        env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"  # what an app gets; so this is Apple's Python too
+    else:
+        setup = [package / "MadeupGameRecomp-Linux-x64/AppRun"]
+    setup += ["--libraries", ROOT / "third_party"]
 
     # the disc
     disc, other = image("right", "SLES_000.00"), image("other", "SLES_111.11")
@@ -114,6 +143,10 @@ def main():
     check(code == 1 and "wrong-input game The disc image is not complete" in out, "a copy that ends too early", out)
     code, out = run(*setup, "--direct", "--disc", disc, env=env)
     check(code == 1 and "not set up yet" in out and not list(base.glob("?" * 20)), "--direct never builds", out)
+
+    if sys.platform == "linux":  # unpacked by itself, because a CI computer need not have FUSE
+        code, out = run(WORK / "out/MadeupGameRecomp-Linux-x64.AppImage", "--inspect-disc", "--disc", disc, env=dict(env, APPIMAGE_EXTRACT_AND_RUN="1"))
+        check(code == 0 and out.strip() == "SLES-00000", "the AppImage starts too", out)
 
     # closed in the middle of the compiler
     counted = r"^progress [\d.]+ Compiling the game, (\d+) of (\d+)$"

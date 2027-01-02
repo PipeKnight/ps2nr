@@ -1,0 +1,32 @@
+#!/bin/sh
+# Starts start/start_unix.py with the system's Python. The same for every game; the Linux package and the macOS app both begin here.
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
+tell() {
+    echo "$1" >&2
+    [ -t 2 ] && return
+    if command -v osascript >/dev/null; then
+        osascript -e 'on run argv' -e 'display dialog (item 1 of argv) buttons {"OK"} default button 1' -e 'end run' "$1" >/dev/null
+    elif command -v kdialog >/dev/null; then
+        kdialog --error "$1"
+    elif command -v zenity >/dev/null; then
+        zenity --error --no-markup --text="$1"
+    fi
+}
+if [ "$(uname -s)" = Darwin ]; then
+    root=$dir
+    # An app gets a short PATH. Homebrew's programs come last, so that a game does not change its compiler when Homebrew brings one.
+    PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+    export PATH
+    if ! xcode-select -p >/dev/null 2>&1; then  # without them /usr/bin/python3 and clang++ only ask for them
+        xcode-select --install >/dev/null 2>&1
+        tell "The game needs Apple's command line tools, which have the compiler. macOS offers to install them now. Start the game again afterwards."
+        exit 1
+    fi
+else
+    root=$dir/support
+fi
+if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+    tell "The game needs Python 3.9 or newer. Install the package python3 of your system and start the game again."
+    exit 1
+fi
+exec python3 -I -X utf8 -B "$root/start/start_unix.py" "$@"

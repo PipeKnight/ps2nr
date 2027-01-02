@@ -1,12 +1,14 @@
-"""Makes the Windows start program of a game from its profile: Launcher.cs, its support files, and on Windows the EXE itself.
+"""Makes the start program of a game from its profile. For Windows: Launcher.cs, its support files, and on Windows the EXE itself. For Linux: a tar.gz and
+with --appimage an AppImage. For macOS: an app, as a ZIP and a disk image. Without --system it is the one for this computer.
 
     python scripts/start_program.py --profile my-game.toml --version 0.1.0 --sdk EXPORTED_SDK.zip --out FOLDER [--support FOLDER]
+    python scripts/start_program.py --system linux ... --appimage --icon my.png
     python scripts/start_program.py wrc-3 --version 1.2.0 --support FOLDER --out FOLDER
 
 --sdk is the engine as scripts/export_backend.py exports it for this game. With it the package gets the setup that every game shares, scripts/desktop.py,
 and needs nothing else. --support is a folder with the game's own files: entries.txt with code addresses that the translator does not find, licences, or
 a tools/desktop.py of its own, which then takes the place of the shared one. docs/start-program.md says what the start program expects of it. --icon is
-the picture of the program. The tool installer comes from scripts/portable.ps1, without the parts for developers. The settings of the window are those that the engine in
+the picture of the program: .ico for Windows, .png for Linux, .icns for macOS. The tool installer for Windows comes from scripts/portable.ps1, without the parts for developers. The settings of the window are those that the engine in
 --source has (default: this one). The names come from [start] in the profile (scripts/game_profile.py).
 
 Nothing that belongs to a game goes into the program: a package must not hold a disc image, a memory card or generated game code. This refuses the usual
@@ -23,10 +25,13 @@ import zipfile
 
 from game_profile import ProfileError, load
 import start_settings
+import unix_package
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = Path(__file__).resolve().parent
-SETUP = ("desktop.py", "setup_kit.py", "together.py", "patience.py", "libraries.py", "disc.py")
+SETUP = ("desktop.py", "game_disc.py", "setup_kit.py", "together.py", "patience.py", "libraries.py", "disc.py")
+UNIX = ("start_unix.py", "start_choices.py", "dialogs.py", "game_folder.py", "game_disc.py", "disc.py", "setup_kit.py", "together.py")
+ICONS = {"windows": b"\0\0\1\0", "linux": b"\x89PNG", "macos": b"icns"}
 KIT = ("StartProgram.cs", "StartWindow.cs", "GameFolder.cs", "DiscImage.cs")
 REGIONS = {"SLUS": "USA", "SCUS": "USA", "SLES": "Europe", "SCES": "Europe", "SLPS": "Japan", "SLPM": "Japan", "SCPS": "Japan",
            "SLKA": "Korea", "SCKA": "Korea", "SLAJ": "Asia", "SCAJ": "Asia"}
@@ -72,14 +77,29 @@ def quoted(text):
     return json.dumps(text)
 
 
-def launcher(profile, version, window):
-    """Launcher.cs. window: the list from start_settings.py"""
-    start = profile["start"]
+def number_of(profile, version):
+    """The three numbers of the version"""
     number = re.fullmatch(r"(\d{1,4}\.\d{1,4}\.\d{1,4})(-[0-9A-Za-z.-]+)?", version)
     if not number:
         raise KitError(f"--version {version}: has to look like 1.2.3 or 1.2.3-dev")
     if not profile["discs"]:
         raise KitError(f"{profile['game']}.toml: names no [[disc]], so no disc image would be accepted")
+    return number[1]
+
+
+def about_start(profile, version, window):
+    """start.json for scripts/start_unix.py: what Launcher.cs holds on Windows"""
+    number_of(profile, version)
+    start = profile["start"]
+    about = {"game": profile["title"], "version": version, "expected": discs_in_words(profile), "list": window, "own": start["setting"],
+             "discs": [{"serial": d["serial"], "programs": [d["boot"], *d["also"]]} for d in profile["discs"]],
+             **{key: start[key] for key in ("title", "folder", "card", "variable", "images", "note", "space")}}
+    return (json.dumps(about, indent=2) + "\n").encode("ascii")
+
+
+def launcher(profile, version, window):
+    """Launcher.cs. window: the list from start_settings.py"""
+    start, number = profile["start"], number_of(profile, version)
     programs = [f"{name}|{d['serial']}" for d in profile["discs"] for name in (d["boot"], *d["also"])]
     own = [f"new StartWindow.Setting({', '.join(quoted(t) for t in (s['name'], s['label'], *('|'.join(c) for c in s['choices'])))})" for s in start["setting"]]
     rows = [f"Kinds = {quoted(';'.join('*.' + kind for kind in start['images']))}"]
@@ -96,8 +116,8 @@ using System.Reflection;
 [assembly: AssemblyTitle({quoted(title)})]
 [assembly: AssemblyProduct({quoted(title)})]
 [assembly: AssemblyDescription({quoted('Builds and starts ' + game + ' from your own PlayStation 2 disc')})]
-[assembly: AssemblyVersion("{number[1]}.0")]
-[assembly: AssemblyFileVersion("{number[1]}.0")]
+[assembly: AssemblyVersion("{number}.0")]
+[assembly: AssemblyFileVersion("{number}.0")]
 [assembly: AssemblyInformationalVersion("{version}")]
 
 class Launcher {{
@@ -130,8 +150,8 @@ def shared_setup(profile, version, sdk, own):
     return parts
 
 
-def support(folder, profile=None, version="", sdk=None):
-    """The ZIP inside the program: the same bytes for the same files, on every system"""
+def support_files(folder, profile=None, version="", sdk=None):
+    """What the package holds besides its start program, by name"""
     files = {p.relative_to(folder).as_posix(): p for p in sorted(folder.rglob("*")) if p.is_file() and "__pycache__" not in p.parts} if folder else {}
     shared = shared_setup(profile, version, sdk, "tools/desktop.py" in files) if sdk else {}
     if twice := sorted(set(shared) & set(files) - {"tools/desktop.py"}):
@@ -140,13 +160,17 @@ def support(folder, profile=None, version="", sdk=None):
         files["tools/desktop.py"] = None
     if "tools/desktop.py" not in files:
         raise KitError(f"{folder}: has no tools/desktop.py")
-    if "portable.ps1" in files:
-        raise KitError(f"{folder}: portable.ps1 comes from the engine; take it out")
+    if theirs := next((name for name in files if name in ("portable.ps1", "start.json", "AppRun") or name.startswith("start/")), None):
+        raise KitError(f"{folder}: {theirs} comes from the engine; take it out")
     wrong = [name for name in files if name.lower().endswith(NOT_OURS)]
     if wrong:
         raise KitError(f"{folder}: {wrong[0]} looks like a part of a disc or a player's file, which must not go into a package")
-    parts = {**shared, **{name: path.read_bytes() for name, path in files.items() if path}}
-    parts["portable.ps1"] = installer().encode("utf-8-sig")
+    return {**shared, **{name: path.read_bytes() for name, path in files.items() if path}}
+
+
+def support(parts):
+    """The ZIP inside the Windows program: the same bytes for the same files, on every system"""
+    parts = {**parts, "portable.ps1": installer().encode("utf-8-sig")}
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         for name in sorted(parts):
@@ -178,6 +202,8 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--source", type=Path, default=ROOT)
     ap.add_argument("--icon", type=Path)
+    ap.add_argument("--system", choices=tuple(ICONS), default={"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux"))
+    ap.add_argument("--appimage", action="store_true", help="for Linux: an AppImage too. Downloads the tool of the AppImage project")
     o = ap.parse_args()
     if bool(o.game) == bool(o.profile):
         ap.error("name a game of profiles/, or give the file of another one with --profile")
@@ -191,10 +217,25 @@ def main():
             raise KitError(f"{o.game}.toml has no [start]. Players have this game already, so the names of its folder and its memory card have to be written down there")
         if o.icon and not o.icon.is_file():
             raise KitError(f"{o.icon}: there is no such file")
+        icon = o.icon.read_bytes() if o.icon else None
+        if icon and not icon.startswith(ICONS[o.system]):
+            raise KitError(f"{o.icon}: is no picture for {o.system}; that is .ico for windows, .png for linux, .icns for macos")
+        if o.system == "macos" and sys.platform != "darwin":
+            raise KitError("the app for macOS can only be made on a Mac")
+        if o.appimage and (o.system != "linux" or sys.platform != "linux" or not icon):
+            raise KitError("--appimage works on Linux only, and needs the program's picture with --icon")
         known = start_settings.settings(text_of(SCRIPTS / "start_settings.toml"))
         window = "".join("\t".join(row) + "\n" for row in start_settings.rows(o.source, known))
-        source, packed = launcher(profile, o.version, window), support(o.support and o.support.resolve(), profile, o.version, o.sdk)
+        parts = support_files(o.support and o.support.resolve(), profile, o.version, o.sdk)
         out = o.out.resolve()
+        if o.system != "windows":
+            parts.update({f"start/{name}": text_of(SCRIPTS / name).encode("utf-8") for name in UNIX}, **{"start.json": about_start(profile, o.version, window)})
+            out.mkdir(parents=True, exist_ok=True)
+            made = (unix_package.macos(parts, profile["start"], icon, out, number_of(profile, o.version)) if o.system == "macos" else
+                    unix_package.linux(parts, profile["start"], icon, out, o.appimage))
+            print("\n".join(map(str, made)))
+            return
+        source, packed = launcher(profile, o.version, window), support(parts)
         out.mkdir(parents=True, exist_ok=True)
         (out / "Launcher.cs").write_bytes(source.encode("ascii"))
         (out / "support.zip").write_bytes(packed)
@@ -204,7 +245,7 @@ def main():
         program = out / f"{profile['start']['folder']}-Windows-x64.exe"
         compile_program(out, program, o.icon.resolve() if o.icon else None)
         print(program)
-    except (KitError, ProfileError, start_settings.ListError, OSError, zipfile.BadZipFile) as error:
+    except (KitError, ProfileError, start_settings.ListError, OSError, RuntimeError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
         sys.exit(f"start program: {error}")
 
 
