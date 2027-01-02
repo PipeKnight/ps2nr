@@ -113,6 +113,8 @@ If the start program is ended by force, everything it started ends with it. When
 
 `%LOCALAPPDATA%\SomeGameRecomp.txt` says where the folder is, if it is not in the usual place.
 
+A game never goes into the folder of another one, and not into a folder inside it: moved or deleted together, its memory card would be gone. The program knows such a folder by its memory card, or by the first line of `About this folder.txt`, which is the game's title.
+
 ## Not in it yet
 
 - Build tools for a Linux or macOS system that has none. The shared setup runs there with the system's own compiler.

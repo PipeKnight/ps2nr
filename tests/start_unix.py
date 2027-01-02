@@ -312,6 +312,26 @@ def first_half(temp, package, right, wrong):
     except OSError as error:
         check("differs from the original" in str(error) and not (temp / "third").exists() and program.folder.find() == other and (other / "MadeupGame.ps2").exists(), "a copy that differs: nothing was moved", str(error))
     kit.digest = real
+    theirs, bare, cards = temp / "Other Game", temp / "Not Played", temp / "memcards"
+    for folder in theirs, bare / "cache", cards:
+        folder.mkdir(parents=True)
+    for file in theirs / "Other.ps2", theirs / "keys.ini", cards / "Mcd001.ps2":
+        file.write_text("")
+    (bare / game_folder.ABOUT).write_text("Other Game Recomp\n\nEverything")
+    for folder, what in ((theirs, "another game's folder"), (theirs / "states/deep", "a folder inside it"), (bare, "one that was only set up and has no memory card yet")):
+        try:
+            said = str(program.folder.choose(folder))
+        except game_folder.Unfit as error:
+            said = str(error)
+        check("another game" in said and not program.folder.ours(folder), f"refused: {what}", said)
+        try:
+            said = str(program.folder.move(other, folder))
+        except game_folder.Unfit as error:
+            said = str(error)
+        check("another game" in said and (other / "MadeupGame.ps2").exists(), f"nothing is moved there: {what}", said)
+    check(program.folder.choose(cards) == cards / "MadeupGameRecomp", "beside the memory cards of an emulator it gets a folder of its own")
+    (bare / game_folder.ABOUT).write_text(program.notes(), encoding="utf-8")
+    check(program.folder.choose(bare) == bare, "and a folder that names this game is its own")
     for bad, words in (("one a:b", "one of these"), ("one a;b", "one of these")):
         check(words in (program.folder.problem(temp / bad, 0) or ""), f"refused: a folder named {bad}")
     check("Too little space" in program.folder.problem(temp, 1 << 60), "refused: a drive without room")

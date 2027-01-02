@@ -42,7 +42,7 @@ def option(args, name):
 class StartProgram:
     def __init__(self, about, screen=None, home=None):
         self.about, self.title, self.version = about, about["title"], about["version"]
-        self.folder = game_folder.GameFolder(about["folder"], about["card"], about["space"][0] << 20, about["space"][1] << 20, beside(), home)
+        self.folder = game_folder.GameFolder(self.title, about["folder"], about["card"], about["space"][0] << 20, about["space"][1] << 20, beside(), home)
         self.game = {"title": about["game"], "discs": about["discs"]}
         self._screen = screen
 
@@ -236,7 +236,7 @@ class StartProgram:
             self.folder.remember(data)
         data.mkdir(parents=True, exist_ok=True)
         (data / "disc.txt").write_bytes(os.fsencode(image) + b"\n")
-        (data / "About this folder.txt").write_text(self.notes(), encoding="utf-8")
+        (data / game_folder.ABOUT).write_text(self.notes(), encoding="utf-8")
         if unkept := chosen.save(data / "start.txt", data / "keys.ini"):
             print(unkept, file=sys.stderr)
         print(f"The game's files are in {data}\nTo move them or to see the start window again, start this program with --settings.", flush=True)

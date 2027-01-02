@@ -362,7 +362,7 @@ public class StartProgram {
                 }
                 Directory.CreateDirectory(data);
                 File.WriteAllText(Path.Combine(data, "disc.txt"), disc);
-                File.WriteAllText(Path.Combine(data, "About this folder.txt"), About);
+                File.WriteAllText(Path.Combine(data, GameFolder.About), About);
                 string unkept = window.Save(Path.Combine(data, "start.txt"), Path.Combine(data, "keys.ini"));
                 if (unkept != null) Console.Error.WriteLine(unkept);
             }

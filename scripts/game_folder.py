@@ -11,6 +11,7 @@ import sys
 
 import setup_kit as kit
 
+ABOUT = "About this folder.txt"  # the start program writes it; its first line is the game's title
 UNFINISHED, LEFT = "unfinished move.txt", "moved away.txt"  # no folder with one of these is an installation
 
 
@@ -67,10 +68,11 @@ def usable(folder):
 
 
 class GameFolder:
-    """name: of the folder. card: the memory card's file. needed, kept: bytes for the setup, and what stays. beside: where a folder next to the program would lie"""
+    """title: of the game. name: of the folder. card: the memory card's file. needed, kept: bytes for the setup, and what stays. beside: where a folder next to the program would lie"""
 
-    def __init__(self, name, card, needed, kept, beside=None, home=None):
+    def __init__(self, title, name, card, needed, kept, beside=None, home=None):
         self.name, self.card, self.needed, self.kept = name, card, needed, kept
+        self.title = title
         home = Path(home or Path.home())
         given = os.environ.get("XDG_DATA_HOME", "")
         self.local = home / "Library/Application Support" if sys.platform == "darwin" else Path(given) if given.startswith("/") else home / ".local/share"
@@ -78,11 +80,34 @@ class GameFolder:
         self.note = self.local / f"{name}.txt"  # holds the chosen folder, for a program that was updated or moved
 
     def ours(self, folder):
-        if not folder.is_dir() or (folder / UNFINISHED).exists() or (folder / LEFT).exists():
+        if not folder.is_dir() or (folder / UNFINISHED).exists() or (folder / LEFT).exists() or self.others(folder):
             return False
         if not (folder / self.card).exists() and any(folder.glob("*.ps2")):  # another game's: files of the same names, but its own memory card
             return False
         return any((folder / mark).exists() for mark in (self.card, "cache", "keys.ini", "disc.txt"))
+
+    def others(self, folder):
+        """Whether this is the folder of another game of this kind: its text names another one, or it has only other memory cards beside what every such
+        game leaves. Loose memory cards alone, as an emulator keeps them, are no such folder."""
+        if not folder.is_dir() or (folder / UNFINISHED).exists() or (folder / self.card).exists():
+            return False
+        if (folder / ABOUT).is_file():
+            first = (folder / ABOUT).read_text(encoding="utf-8-sig", errors="replace").partition("\n")[0].strip()
+            if first and first != self.title:
+                return True
+        return any(folder.glob("*.ps2")) and any((folder / mark).exists() for mark in ("keys.ini", "disc.txt", "cache"))
+
+    def foreign(self, folder):
+        """Why a folder that is or lies in the one of another game cannot be used, or None. Moved or deleted together with it, this game's files would be gone."""
+        for at in (folder, *folder.parents):
+            try:
+                if at == folder and self.ours(at):
+                    return None
+                if self.others(at):
+                    return f"These are the files of another game: {at}"
+            except OSError:
+                pass  # a folder above that only others may read
+        return None
 
     def noted(self):
         try:
@@ -126,7 +151,7 @@ class GameFolder:
         """The checked folder for the first start, or Unfit"""
         folder = self.fitting(typed)
         known = self.ours(folder)
-        problem = self.problem(folder, 0 if known else self.needed) or (None if known or empty(folder) else f"There are already other files in {folder}")
+        problem = self.problem(folder, 0 if known else self.needed) or self.foreign(folder) or (None if known or empty(folder) else f"There are already other files in {folder}")
         if not problem and (wrong := usable(folder)):
             problem = f"{wrong} in {folder}"
         if problem:
@@ -145,7 +170,7 @@ class GameFolder:
     def move(self, old, typed, say=print):
         """Until the new folder is complete and remembered, the old one stays as it is, and an error takes the new one away again. Returns the new folder."""
         new = self.fitting(typed)
-        problem = self.unmovable(old, new) or self.problem(new, 0)
+        problem = self.unmovable(old, new) or self.problem(new, 0) or self.foreign(new)
         if not problem and (wrong := usable(new)):
             problem = f"{wrong} in {new}"
         if problem:

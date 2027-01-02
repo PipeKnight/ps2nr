@@ -116,8 +116,33 @@ public static class GameFolderTest {
         Check(folder.Find(true) == null, "the folder of another game of this kind is never taken");
         Ask(folder, null, form => {
             Get<TextBox>(form, "place").Text = Path.Combine(home, "Other Game");
-            Check(Get<Label>(form, "state").Text.Contains("Folder: " + Path.Combine(home, "Other Game", Name)), "nor chosen by mistake", Get<Label>(form, "state").Text);
+            Check(!Get<Button>(form, "use").Enabled && Get<Label>(form, "state").Text == "These are the files of another game: " + Path.Combine(home, "Other Game"), "nor chosen by mistake",
+                Get<Label>(form, "state").Text);
+            Get<TextBox>(form, "place").Text = Path.Combine(home, @"Other Game\states\deep");
+            Check(!Get<Button>(form, "use").Enabled && Get<Label>(form, "state").Text.Contains("another game"), "nor a folder inside it: deleted or moved with it, this game would be gone", Get<Label>(form, "state").Text);
         });
+        Write(Path.Combine(home, @"Not Played\About this folder.txt"), "Other Game Recomp\r\n\r\nEverything");
+        Write(Path.Combine(home, @"Not Played\cache\setup\x"), "");
+        folder.Remember(Path.Combine(home, "Not Played"));
+        Check(folder.Find(true) == null, "a game that was only set up has no memory card yet; its own text says whose it is");
+        Write(Path.Combine(home, @"Not Played\About this folder.txt"), "Some Game Recomp\r\n\r\nEverything");
+        Check(folder.Find(true) == Path.Combine(home, "Not Played"), "and this game finds its own folder by the same rule");
+        string error = Error(() => folder.Move(Path.Combine(home, "Not Played"), Path.Combine(home, "Other Game"), line => {}));
+        Check(error.Contains("another game") && File.Exists(Path.Combine(home, @"Not Played\cache\setup\x")) && Directory.GetFileSystemEntries(Path.Combine(home, "Other Game")).Length == 2, "nothing is moved into another game's folder", error);
+        Write(Path.Combine(home, @"Emulator\memcards\Mcd001.ps2"), "card");
+        Ask(folder, null, form => {
+            Get<TextBox>(form, "place").Text = Path.Combine(home, @"Emulator\memcards");
+            Check(Get<Button>(form, "use").Enabled && Get<Label>(form, "state").Text.Contains("Folder: " + Path.Combine(home, @"Emulator\memcards", Name)), "beside the memory cards of an emulator it gets a folder of its own",
+                Get<Label>(form, "state").Text);
+        });
+        // The suggestion, with the temporary files somewhere else for a moment
+        string temporary = Environment.GetEnvironmentVariable("TMP");
+        Directory.CreateDirectory(Path.Combine(home, "tmp"));
+        Environment.SetEnvironmentVariable("TMP", Path.Combine(home, "tmp"));
+        try {
+            Check(New().Suggested() == beside, "a program that stays where it is suggests the folder beside it", New().Suggested());
+            Check(New(1, Path.Combine(home, "Other Game")).Suggested() == usual, "but not inside another game's folder");
+        } finally { Environment.SetEnvironmentVariable("TMP", temporary); }
         File.Delete(note);
     }
 
