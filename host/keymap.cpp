@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <map>
 
 namespace keymap {
@@ -121,12 +122,12 @@ bool lookup(const std::string &text, int &input) {
 const char *action_name(int action) { return kInfo[action].name; }
 
 const char *look_name(int look) {
-    static const char *const names[kLookCount] = {"Crisp", "Crisp + smooth edges", "Soft", "Soft + smooth edges", "Sharp", "Sharp + smooth edges"};
+    static const char *const names[kLookCount] = {"Crisp", "Crisp + smooth edges", "Soft", "Soft + smooth edges", "Sharp", "Sharp + smooth edges", "FSR 1 (more work)"};
     return names[look < 0 || look >= kLookCount ? 0 : look];
 }
 
 const char *look_word(int look) {
-    static const char *const words[kLookCount] = {"crisp", "crisp_edges", "soft", "soft_edges", "sharp", "sharp_edges"};
+    static const char *const words[kLookCount] = {"crisp", "crisp_edges", "soft", "soft_edges", "sharp", "sharp_edges", "fsr1"};
     return words[look < 0 || look >= kLookCount ? 0 : look];
 }
 
@@ -589,7 +590,7 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             int found = -1;
             for (int i = 0; i < kLookCount; ++i)
                 if (v == squash(look_word(i)) || v == std::to_string(i)) found = i;
-            if (found < 0) bad("look is sharp edges, sharp, crisp, crisp edges, soft or soft edges, ignored");
+            if (found < 0) bad("look is sharp edges, sharp, crisp, crisp edges, soft, soft edges or fsr1, ignored");
             else config.look = found;
             continue;
         }
@@ -642,6 +643,14 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             else if (v == "smooth" || v == "on" || v == "1") config.bilinear = 1;
             else if (v == "sharp" || v == "2") config.bilinear = 2;
             else bad("bilinear is auto, off, smooth or sharp, ignored");
+            continue;
+        }
+        if (name == "fsrsharpening") {
+            static const char *const kWords[] = {"strong", "medium", "light", "off"};
+            const std::string v = squash(value);
+            const auto *found = std::find(std::begin(kWords), std::end(kWords), v);
+            if (found == std::end(kWords)) bad("fsr_sharpening is strong, medium, light or off, ignored");
+            else config.fsr_sharpening = static_cast<int>(found - std::begin(kWords));
             continue;
         }
         if (name == "volume") {
@@ -811,6 +820,8 @@ std::string default_file_text() {
         "#   crisp_edges   crisp, and the jagged stairs along edges are smoothed\n"
         "#   soft          a smooth blend, like an old TV\n"
         "#   soft_edges    soft, and the jagged stairs along edges are smoothed\n"
+        "#   fsr1          AMD's FSR 1: clearer edges in a large window, more work for the graphics chip. How much it sharpens:\n"
+        "#                 fsr_sharpening = strong, medium, light or off\n"
         "look = " + std::string(look_word(kDefaultLook)) + "\n"
         "\n# Two more switches for the classic renderer's picture; the quick menu (F1) writes them here. deinterlace: auto (the two\n"
         "# halves of an interlaced picture are blended), off, or blend (also blends neighbouring lines, against combs in films).\n"

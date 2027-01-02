@@ -178,7 +178,7 @@ Uint32 g_wheel_up_until = 0, g_wheel_down_until = 0;
 int g_last_dx = 0, g_last_dy = -1;  // the last direction the walk keys gave, for a roll without one
 
 // The picture look (F2): how the picture is enlarged and smoothed for the window (display only, the game and the saved pictures do not
-// change). The choice sits in keys.ini ('look = ...'); PS2_LOOK=0..5 or a look word overrides it for a run and is not written.
+// change). The choice sits in keys.ini ('look = ...'); PS2_LOOK=0..6 or a look word overrides it for a run and is not written.
 int g_look = keymap::kDefaultLook;
 bool g_look_forced = false;
 constexpr int kOverscanCount = 5;  // 0=off, 1=3%, 2=5%, 3=7%, 4=10%
@@ -190,7 +190,8 @@ bool look_filters() { return !(g_look & 4); }
 void apply_video_options() {
     ps2::set_video_options(static_cast<std::uint32_t>(g_look) |
                            (static_cast<std::uint32_t>(g_overscan) << 8) |
-                           (static_cast<std::uint32_t>(look_filters() ? g_keys.bilinear + 1 : 0) << 12));
+                           (static_cast<std::uint32_t>(look_filters() ? g_keys.bilinear + 1 : 0) << 12) |
+                           (static_cast<std::uint32_t>(g_look == keymap::kFsrLook ? g_keys.fsr_sharpening : 0) << 16));
 }
 
 // The title shows the speed; for a few seconds after F5, F8 or F9 a message is put in front of it.
@@ -3231,7 +3232,7 @@ bool open_window(bool fullscreen) {
     if (const std::string word = ps2::os::env("PS2_LOOK"); !word.empty()) {
         for (int i = 0; i < keymap::kLookCount; ++i)
             if (word == keymap::look_word(i) || word == std::to_string(i)) g_look = i, g_look_forced = true;
-        if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges or 0 to 5, ignored\n", word.c_str());
+        if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges, fsr1 or 0 to 6, ignored\n", word.c_str());
     }
     g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
     load_keys();

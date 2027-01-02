@@ -95,6 +95,13 @@ test = "ps2blitlookstest"
 with = "a graphics card"
 
 [[feature]]
+id = "display.fsr"
+name = "Picture look: FSR 1, sharper edges in a large window"
+found = ["runtime/src/gs/gpu/gpu.cpp", "kFsrShader"]
+test = "ps2fsrtest"
+with = "a graphics card"
+
+[[feature]]
 id = "display.filters"
 name = "Deinterlacing and texture filter"
 found = ["host/quickmenu.cpp", "Command::deinterlace"]

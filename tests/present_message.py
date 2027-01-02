@@ -2,7 +2,7 @@
 
 A made-up game that draws for ever runs in a real window on Direct3D 12, drawn by Microsoft's software device. PS2_TEST_PRESENT_MESSAGE=1 sends a
 message before every picture that the submit thread shows, as a driver may do. If the window's thread only waited for the helper, both would wait for
-ever. At least 20 of 100 pictures have to go that way, or nothing was tested."""
+ever. At least 20 of 100 pictures have to go that way, or nothing was tested. The last run shows its pictures with the look FSR 1 and its two passes."""
 import os
 from pathlib import Path
 import re
@@ -31,7 +31,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='present-message-', ignore_cleanup_errors=True) as temp:
         folder = Path(temp)
         for what, more in (('without the helpers', {'PS2_TILE_THREAD': '0', 'PS2_GPU_SUBMIT_THREAD': '0'}), ('with both', BOTH),
-                           ('with both, each job up to 3 ms late', dict(BOTH, PS2_TEST_SUBMIT_DELAY='3000'))):
+                           ('with both, each job up to 3 ms late', dict(BOTH, PS2_TEST_SUBMIT_DELAY='3000')), ('with both, enlarged by FSR 1', dict(BOTH, PS2_LOOK='fsr1'))):
             env = {k: v for k, v in os.environ.items() if not k.startswith(('PS2_', 'SDL_'))}
             env.update(SDL_AUDIODRIVER='dummy', PS2_PAD_NO_HARDWARE='1', PS2_KEYS=str(folder / 'keys.ini'), PS2_EE_LIVE='0', PS2_VU_LIVE='0', PS2_GPU_BACKEND='dx12',
                        PS2_GPU_SOFTWARE_ADAPTER='1', PS2_TEST_PRESENT_MESSAGE='1', PS2_PRESENT_SKIP='0', PS2_NO_LIMIT='1', PS2_AUTO_SCALE='0', PS2_SCALE='1', **more)
@@ -46,6 +46,7 @@ def main():
             handed = int((re.findall(r'^\[gpu\] (\d+) submits', said, re.M) or ['0'])[-1])
             answers = max(map(int, re.findall(r'the window answered the submit thread, (\d+)', said)), default=0)
             good = (code == 0 and ' on Direct3D 12' in said and f'stopped after {FRAMES} frames' in said and handed >= SHOWN
+                    and bool(re.search(r'^\[video\] FSR 1: \d+x\d+ to \d+x\d+', said, re.M)) == ('PS2_LOOK' in more) and '[gpu] error' not in said
                     and (answers >= SHOWN if more['PS2_GPU_SUBMIT_THREAD'] == '1' else answers == 0))
             failed += not good
             print('ok  ' if good else 'FAIL', f'{what}: exit code {code}, {handed} hand-overs, at least {answers} answers, {time.monotonic() - began:.0f} s',

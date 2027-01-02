@@ -66,6 +66,7 @@ struct Config {
     std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
     int picture_format = -1;   // the quick menu's picture format (display_settings::Format), -1 when the file has no line for it
     int deinterlace = 0;       // 0 auto (an interlaced picture's two fields blended), 1 off (the field alone), 2 blend (three lines of each picture)
+    int fsr_sharpening = 0;    // the look FSR 1: 0 strong (AMD's usual), 1 medium, 2 light, 3 off
     int bilinear = -1;         // the soft and crisp looks' filter: -1 auto (as the look says), 0 off (nearest), 1 smooth, 2 sharp
     display_settings::Values display;  // VSync, speed display, window size
     analog_feel::Lines analog;         // how the left stick and the triggers of a controller feel
@@ -79,7 +80,8 @@ struct Config {
 };
 
 // The picture looks the F2 key goes through. The number is also the video option bits (ps2/video.hpp): bit 0 smooth edges, bit 1 soft, bit 2 sharp (look 4: cubic enlargement + light sharpening; look 5 = sharp + smooth edges).
-constexpr int kLookCount = 6;
+constexpr int kLookCount = 7;
+constexpr int kFsrLook = 6;  // AMD's FSR 1 (fsr1.wgsl)
 constexpr int kDefaultLook = 5;
 const char *look_name(int look);           // "Soft + smooth edges", for the title and the key card
 const char *look_word(int look);           // the word written in keys.ini

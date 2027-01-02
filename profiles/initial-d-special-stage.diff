@@ -1,6 +1,6 @@
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
-@@ -25,7 +25,7 @@
+@@ -26,7 +26,7 @@
      {"dpad_down", ""},
      {"dpad_left", ""},
      {"dpad_right", ""},
@@ -9,7 +9,7 @@
      {"left_down", ""},
      {"left_left", ""},
      {"left_right", ""},
-@@ -52,6 +52,7 @@
+@@ -53,6 +53,7 @@
  };
  
  constexpr int kScancodes = SDL_NUM_SCANCODES;
@@ -17,7 +17,7 @@
  
  std::string squash(const std::string &text) {
      std::string out;
-@@ -458,7 +459,8 @@
+@@ -459,7 +460,8 @@
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
  
@@ -27,7 +27,7 @@
      Config c;
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
-@@ -466,8 +468,8 @@
+@@ -467,8 +469,8 @@
      set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
      set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
      set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
@@ -38,7 +38,7 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
-@@ -505,6 +507,28 @@
+@@ -506,6 +508,28 @@
      return c;
  }
  
@@ -67,7 +67,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -890,6 +914,7 @@
+@@ -901,6 +925,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -75,7 +75,7 @@
      return t;
  }
  
-@@ -913,9 +938,9 @@
+@@ -924,9 +949,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -88,7 +88,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -985,6 +1010,26 @@
+@@ -996,6 +1021,26 @@
      return true;
  }
  
@@ -356,7 +356,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -875,6 +875,13 @@
+@@ -876,6 +876,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -370,7 +370,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1040,6 +1047,30 @@
+@@ -1041,6 +1048,30 @@
      }
  }
  
@@ -401,7 +401,7 @@
  void poll_port(int port) {
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
-@@ -1119,11 +1150,11 @@
+@@ -1120,11 +1151,11 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -415,7 +415,7 @@
          }
          const bool pad_steers = lx == 0x80;  // no key steers
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
-@@ -1131,7 +1162,13 @@
+@@ -1132,7 +1163,13 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
@@ -430,7 +430,7 @@
      // In the background the system sends nothing new, but the last stick and trigger would stay as they were: the game would go on with them.
      // (A test script goes on without the window in front.)
      const bool unfocused = g_background && g_script.empty();
-@@ -2491,6 +2528,12 @@
+@@ -2492,6 +2529,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -460,7 +460,7 @@
  #include "tiles.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -3549,10 +3549,10 @@
+@@ -3550,10 +3550,10 @@
      const bool big = prims > kDecodePrims, cache = g_dec_on && !hw::enabled();
      if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
      ++g_dec_batch;
@@ -472,7 +472,7 @@
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
          if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu || self_only(i)) continue;
-@@ -5277,6 +5277,7 @@
+@@ -5417,6 +5417,7 @@
          g_card_wait_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from).count());
      }
  };
@@ -480,7 +480,7 @@
  void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
      CountWait count;
      post::drain();
-@@ -6259,6 +6260,7 @@
+@@ -6399,6 +6400,7 @@
      return os::env("PS2_GPU_SOFTWARE_ADAPTER") == "1" || std::getenv("PS2_GPU_FALLBACK") != nullptr;
  #endif
  }
@@ -580,7 +580,7 @@
  }
 --- a/host/keymap.hpp
 +++ b/host/keymap.hpp
-@@ -154,6 +154,10 @@
+@@ -156,6 +156,10 @@
  // The keys of the controller's buttons, roll and rage back to the defaults (the mouse and picture lines are not touched). `changed` as above.
  void restore_default_inputs(Config &config, std::vector<int> &changed);
  Config defaults();

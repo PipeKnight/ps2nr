@@ -835,7 +835,8 @@ Each pixel is handled by one thread, so the order stays right without any lockin
 (glow and blur effects do this), it reads a copy made first.
 
 The picture you see is read from that memory by another compute program, which works like the console's display circuit, and
-is then scaled to your window. The picture styles (F2) only touch that last step. At twice the resolution each PS2 pixel is
+is then scaled to your window. The picture styles (F2) only touch that last step. One of them, FSR 1, takes two passes for it: the first
+enlarges the picture along its edges, the second sharpens. It is off until you choose it. At twice the resolution each PS2 pixel is
 stored as 4 samples, at three times as 9. There is also a version of the same drawing in plain C++, used for checking and when
 no graphics API can be opened.
 
@@ -919,6 +920,9 @@ The idea of showing the whole picture instead of the field (`PS2_FULL_PICTURE`) 
 The rule for the mipmap addresses that the console works out itself comes from
 [measurements on a console](https://github.com/PCSX2/pcsx2/discussions/5604) by TellowKrinkle, F0bes and
 refractionpcsx2 (findings only, no code).
+The picture look FSR 1 is AMD's [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR/tree/a21ffb8f6c13233ba336352bdff293894c706575)
+(Copyright (c) 2021 Advanced Micro Devices, Inc., MIT licence), which I rewrote in WGSL for the picture of a PS2. AMD's own file serves as the
+reference of the test, unchanged, in `tests/fsr1`. The licence text is in both.
 wgpu-native, SDL2 and the build tools are downloaded from their own release pages, not shipped.
 PCSX2's patch files are downloaded to your PC when you ask for them, not shipped.
 

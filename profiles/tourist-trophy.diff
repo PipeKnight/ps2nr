@@ -17,7 +17,7 @@
      # cancelled alarms of the IOP leave nothing behind, no game needed: ninja ps2alarmtest
      add_executable(ps2alarmtest EXCLUDE_FROM_ALL tests/iop_alarms.cpp)
      target_include_directories(ps2alarmtest PRIVATE runtime/src)
-@@ -1242,6 +1252,9 @@
+@@ -1254,6 +1264,9 @@
      endif()
      # when uploads have become too slow for the usual way, no game data and no card: ninja ps2uploadtest
      add_executable(ps2uploadtest EXCLUDE_FROM_ALL tests/slow_uploads.cpp)
@@ -29,7 +29,7 @@
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
-@@ -466,8 +466,8 @@
+@@ -467,8 +467,8 @@
      set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
      set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
      set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
@@ -40,7 +40,7 @@
      set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
      set(R1, {SDL_SCANCODE_F});
      set(L2, {SDL_SCANCODE_Q});
-@@ -528,6 +528,7 @@
+@@ -529,6 +529,7 @@
  
  void parse(const std::string &text, Config &config, std::vector<std::string> &problems) {
      bool own_pad_line[ActionCount] = {};  // set by a pad_ line: an old pad_buttons line leaves it alone, wherever it stands
@@ -48,7 +48,7 @@
      std::map<std::string, int> actions;
      for (int a = 0; a < ActionCount; ++a) actions[kInfo[a].name] = a;
      // a few spellings people will try
-@@ -589,6 +590,12 @@
+@@ -590,6 +591,12 @@
              int found = -1;
              for (int i = 0; i < kLookCount; ++i)
                  if (v == squash(look_word(i)) || v == std::to_string(i)) found = i;
@@ -58,10 +58,10 @@
 +                if (!deinterlace_line) config.deinterlace = 1;
 +                continue;
 +            }
-             if (found < 0) bad("look is sharp edges, sharp, crisp, crisp edges, soft or soft edges, ignored");
+             if (found < 0) bad("look is sharp edges, sharp, crisp, crisp edges, soft, soft edges or fsr1, ignored");
              else config.look = found;
              continue;
-@@ -629,6 +636,8 @@
+@@ -630,6 +637,8 @@
          }
          if (name == "deinterlace") {
              const std::string v = squash(value);
@@ -273,7 +273,7 @@
  #include "ps2/intro.hpp"
  #include "ps2/os.hpp"
  #include "wheel.hpp"
-@@ -212,6 +214,9 @@
+@@ -213,6 +215,9 @@
  // nothing until its buttons are all let go (the Enter or Cross that chose "Resume" must not reach the game).
  quickmenu::Menu g_menu;
  std::atomic<bool> g_menu_hold{false};
@@ -283,7 +283,7 @@
  std::string g_key_note;  // the keys page's message line: what the last change did
  // The quick menu's Sound page. The settings themselves are g_keys' (keys.ini).
  std::vector<std::string> g_sound_devices;  // the PC's output devices, as SDL names them
-@@ -241,6 +246,8 @@
+@@ -242,6 +247,8 @@
  bool g_sharp_locked = false;
  // A short note drawn over the picture for a moment after the menu is closed ("Saved", "Loaded"): the menu asked for a quick save or load
  bool g_note_wanted = false;  // a save or load was asked by the menu: the next message about it is shown over the picture
@@ -292,7 +292,7 @@
  std::string g_note_text;  // not empty while the note is up
  std::string g_speed_text;  // the pictures a second of the last second (Show speed)
  bool g_sixty_now = false, g_sixty_next = false, g_sixty_locked = false;  // 60 pictures a second in a game made for 50 (PS2_HZ): this run's, and keys.ini's for the next start
-@@ -256,9 +263,6 @@
+@@ -257,9 +264,6 @@
      ps2::set_widescreen(format == display_settings::kStretched);
  }
  
@@ -302,7 +302,7 @@
  int g_menu_retries = 0;  // the first picture of a new swap chain can fail: ask again
  bool set_vsync(int kind);
  Uint32 g_note_until = 0;
-@@ -1339,7 +1343,7 @@
+@@ -1340,7 +1344,7 @@
      SDL_GetWindowSize(g_window, &now.w, &now.h);
      SDL_GetWindowPosition(g_window, &x, &y);
      const display_settings::Size room{screen.w - left - right, screen.h - top - bottom};
@@ -311,7 +311,7 @@
      SDL_SetWindowSize(g_window, size.w, size.h);
      const auto inside = [](int at, int low, int high) { return std::max(low, std::min(at, high)); };
      SDL_SetWindowPosition(g_window, inside(x + (now.w - size.w) / 2, screen.x + left, screen.x + screen.w - right - size.w),
-@@ -1484,6 +1488,7 @@
+@@ -1485,6 +1489,7 @@
      g_menu.set_key_rows(keymap::kChangeableCount);
      g_menu.set_input_mode(static_cast<int>(g_keys.input_mode));
      refresh_controllers();
@@ -319,7 +319,7 @@
      g_menu_hold.store(true, std::memory_order_release);
      g_menu_opened_ticks = SDL_GetTicks();
      SDL_SetRelativeMouseMode(SDL_FALSE);  // the pointer can click the entries
-@@ -1515,6 +1520,14 @@
+@@ -1516,6 +1521,14 @@
      g_menu_hold.store(false, std::memory_order_release);
  }
  
@@ -334,7 +334,7 @@
  void set_notice(const std::string &text) {
      g_notice_text = text;
      g_notice_until = SDL_GetTicks() + 5000;
-@@ -1793,14 +1806,10 @@
+@@ -1794,14 +1807,10 @@
      case Command::none: menu_paint(); return;  // (Quit asked once: the entry shows the question)
      case Command::resume: close_menu("Resume"); return;
      case Command::save:
@@ -351,7 +351,7 @@
          return;
      case Command::renderer:  // two of them: left, right and Enter all mean the other one
          close_menu("Renderer");
-@@ -1941,6 +1950,23 @@
+@@ -1942,6 +1951,23 @@
      }
      case Command::sound: list_sound_devices(); break;  // (the menu has switched to its Sound page)
      case Command::volume: set_volume(ps2sound::volume_step(g_keys.volume, step)); break;
@@ -375,7 +375,7 @@
      case Command::mute:
          g_keys.mute = !g_keys.mute;
          rewrite_keys_file([](const std::string &t) { return keymap::with_mute(t, g_keys.mute); }, "mute setting");
-@@ -2334,16 +2360,16 @@
+@@ -2335,16 +2361,16 @@
      }
  };
  
@@ -398,7 +398,7 @@
      int w = 0, h = 0, x = 0, y = 0;
      SDL_GetWindowSize(g_window, &w, &h);
      if (w != g_own_width || h != g_own_height) {
-@@ -2363,7 +2389,6 @@
+@@ -2364,7 +2390,6 @@
  }
  
  void poll() {
@@ -406,7 +406,7 @@
      window_stage("window thread: starting a pass of poll()");
      if (!g_script.empty()) play_pad_script();
      ps2::quick_watchdog();
-@@ -2485,28 +2510,33 @@
+@@ -2486,28 +2511,33 @@
          }
      }
      g_gain.set(wanted_gain());  // (the window may have come to the front or left it)
@@ -448,7 +448,7 @@
  }
  
  void present() {
-@@ -2605,7 +2635,22 @@
+@@ -2606,7 +2636,22 @@
      }
  }
  
@@ -471,7 +471,7 @@
      // The first blocking readback can land after five frames. Keep the first
      // samples queued until that present returns, then resume normal pacing.
      // Always release before the queue can reach the clock pacing ceiling.
-@@ -2648,11 +2693,19 @@
+@@ -2649,11 +2694,19 @@
          // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
          const double hold = audio_seconds();
          const double before = g_pipe->pacing_ms();
@@ -493,7 +493,7 @@
          return;
      }
      if (g_audio && !stuck) {
-@@ -2943,7 +2996,7 @@
+@@ -2944,7 +2997,7 @@
              poll();
              SDL_Delay(10);
          }
@@ -502,7 +502,7 @@
          if (g_pipe) g_pipe->note_wait(audio_seconds() - since);  // the wait is no slowness of the game: no stretched sound after it
          g_last = 0;
      }
-@@ -2955,7 +3008,7 @@
+@@ -2956,7 +3009,7 @@
      const double since = audio_seconds();
      if (g_pipe) g_pipe->hold_menu_audio(true);
      while (g_menu_hold.load(std::memory_order_acquire)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -511,7 +511,7 @@
      if (g_pipe) g_pipe->note_wait(audio_seconds() - since);  // the wait is no slowness of the game: no stretched sound after it
      g_last = 0;
  }
-@@ -3188,17 +3241,40 @@
+@@ -3189,17 +3242,40 @@
  // (exit code CFFFFFFF, no crash line in the log). So the work runs on a helper thread (with the emulation's big stack)
  // while this thread lets SDL take the window's messages. SDL_PumpEvents only queues the events: a close request waits in the queue for
  // run_window, which handles it as usual.
@@ -554,7 +554,7 @@
  }
  
  // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
-@@ -3286,8 +3362,6 @@
+@@ -3287,8 +3363,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -563,7 +563,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3317,12 +3391,11 @@
+@@ -3318,12 +3392,11 @@
      g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
      const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
      // Window dimensions and the guest's aspect ratio are independent.
@@ -578,7 +578,7 @@
      }
      if (!requested.empty()) {
          int w = 0, h = 0;
-@@ -3409,6 +3482,11 @@
+@@ -3410,6 +3483,11 @@
      if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
      ps2::set_quick_audio([](ps2::QuickAudio event) {
          if (event == ps2::QuickAudio::hold) {
@@ -590,7 +590,7 @@
              g_pipe->hold_menu_audio(true);
              return;
          }
-@@ -3549,18 +3627,13 @@
+@@ -3550,18 +3628,13 @@
  }
  
  int run_window(const std::function<int()> &emulate) {
@@ -613,7 +613,7 @@
      g_other_renderer = ps2::gs::backend_on();
      g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
      g_auto_scale.enabled = g_auto_scale.enabled && !g_other_renderer && g_scale_now == 2;
-@@ -3622,6 +3695,7 @@
+@@ -3623,6 +3696,7 @@
              waits().emulation_frame();
          }
      };
@@ -667,7 +667,7 @@
  #include "xxh3.hpp"
  #include "hwcache.hpp"
  #include "hwstat.hpp"
-@@ -4389,7 +4404,9 @@
+@@ -4390,7 +4405,9 @@
      emit_all();
  }
  
@@ -677,7 +677,7 @@
      std::fprintf(stderr, "[gpu] error %d: %.*s\n", static_cast<int>(type), static_cast<int>(message.length == WGPU_STRLEN ? std::strlen(message.data) : message.length), message.data);
  }
  
-@@ -4638,7 +4655,7 @@
+@@ -4639,7 +4656,7 @@
  #ifdef _WIN32
          test_message();
  #endif
@@ -686,17 +686,34 @@
          wgpuTextureViewRelease(j.view);
          wgpuTextureRelease(j.texture);
      }
-@@ -4832,7 +4849,8 @@
+@@ -4950,7 +4967,7 @@
+         rd.timestampWrites = timestamps;
+         WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
+         const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);  // the same place as in the window
+-        const float aspect = wide::aspect(g_options.widescreen);
++        const float aspect = wide::aspect(ps2::format::wide_picture(g_options.widescreen));
+         const float vw = std::min(w, h * aspect), vh = vw / aspect;
+         wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
+         wgpuRenderPassEncoderSetPipeline(rp, easu);
+@@ -4964,14 +4981,15 @@
  
  // The picture onto the window's texture: the blit (blit.wgsl) and the overlay panel, one render pass. With `pipeline` (PS2_BLIT_CHECK)
  // that present pass instead of g_blit, and no overlay.
 -void encode_present(WGPUCommandEncoder enc, WGPUTextureView view, const WGPUPassTimestampWrites *timestamps, WGPURenderPipeline pipeline = nullptr) {
 +// Without `picture` only the overlay on black.
 +void encode_present(WGPUCommandEncoder enc, WGPUTextureView view, const WGPUPassTimestampWrites *timestamps, WGPURenderPipeline pipeline = nullptr, bool picture = true) {
+     WGPUPassTimestampWrites first = WGPU_PASS_TIMESTAMP_WRITES_INIT, last = WGPU_PASS_TIMESTAMP_WRITES_INIT;  // two passes share the pair
+     if (timestamps) {
+         first.querySet = last.querySet = timestamps->querySet;
+         first.beginningOfPassWriteIndex = timestamps->beginningOfPassWriteIndex;
+         last.endOfPassWriteIndex = timestamps->endOfPassWriteIndex;
+     }
+-    const bool fsr = !pipeline && g_fsr.enlarge(enc, timestamps ? &first : nullptr);
++    const bool fsr = picture && !pipeline && g_fsr.enlarge(enc, timestamps ? &first : nullptr);
+     if (fsr && timestamps) timestamps = &last;
      WGPURenderPassColorAttachment color = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
      color.view = view;
-     color.loadOp = WGPULoadOp_Clear;
-@@ -4844,21 +4862,23 @@
+@@ -4984,21 +5002,23 @@
      rd.timestampWrites = timestamps;
      WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
      const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
@@ -714,18 +731,18 @@
          last_h = h;
          last_aspect = aspect;
      }
--    wgpuRenderPassEncoderSetPipeline(rp, pipeline ? pipeline : g_blit);
--    wgpuRenderPassEncoderSetBindGroup(rp, 0, g_blit_group, 0, nullptr);
+-    wgpuRenderPassEncoderSetPipeline(rp, pipeline ? pipeline : fsr ? g_fsr.rcas : g_blit);
+-    wgpuRenderPassEncoderSetBindGroup(rp, 0, fsr ? g_fsr.group : g_blit_group, 0, nullptr);
 -    wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
 +    if (picture) {
-+        wgpuRenderPassEncoderSetPipeline(rp, pipeline ? pipeline : g_blit);
-+        wgpuRenderPassEncoderSetBindGroup(rp, 0, g_blit_group, 0, nullptr);
++        wgpuRenderPassEncoderSetPipeline(rp, pipeline ? pipeline : fsr ? g_fsr.rcas : g_blit);
++        wgpuRenderPassEncoderSetBindGroup(rp, 0, fsr ? g_fsr.group : g_blit_group, 0, nullptr);
 +        wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
 +    }
      if (!pipeline && g_overlay.on && g_overlay.group && g_surface_width && g_surface_height) {
          // the panel's own rectangle, cut to the window (a window made smaller than the panel shows its top left part)
          const std::uint32_t ox = std::min(g_overlay.x, g_surface_width - 1), oy = std::min(g_overlay.y, g_surface_height - 1);
-@@ -5279,8 +5299,9 @@
+@@ -5419,8 +5439,9 @@
  };
  void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
      CountWait count;
@@ -736,7 +753,7 @@
      const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
      WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
      wgpuCommandEncoderCopyBufferToBuffer(enc, source, offset, g_readback, 0, bytes);
-@@ -5304,11 +5325,16 @@
+@@ -5444,11 +5465,16 @@
      const void *mapped = wgpuBufferGetConstMappedRange(g_readback, 0, bytes);
      if (mapped) std::memcpy(out, mapped, bytes);
      wgpuBufferUnmap(g_readback);
@@ -758,7 +775,7 @@
  }
  
  void wait_gpu() {
-@@ -6259,6 +6285,7 @@
+@@ -6399,6 +6425,7 @@
      return os::env("PS2_GPU_SOFTWARE_ADAPTER") == "1" || std::getenv("PS2_GPU_FALLBACK") != nullptr;
  #endif
  }
@@ -766,7 +783,7 @@
  // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
  // back, so the next API can be tried. A software adapter (Direct3D's WARP, lavapipe) is only taken when software_ok: see software_adapters().
  static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *name, bool software_ok, [[maybe_unused]] const std::string &dxc_dll) {
-@@ -6481,7 +6508,31 @@
+@@ -6621,7 +6648,31 @@
      }
  };
  
@@ -799,7 +816,7 @@
  
  static unsigned painter_scale(unsigned value) {
      if (value == 6 || value == 8) return value;
-@@ -6516,13 +6567,55 @@
+@@ -6656,13 +6707,55 @@
      const bool builtin = os::env("PS2_GS_SHADER").empty();
      const bool reject = scale > 4 && os::env("PS2_TEST_REJECT_PIPELINE") == "1";
      bool invalid = false;
@@ -858,7 +875,7 @@
  static void prewarm_scales() {
  #ifndef __EMSCRIPTEN__
      if (hw::enabled() || hwcache::g_on || g_bench.configured || !os::env("PS2_GS_SHADER").empty() ||
-@@ -6535,8 +6628,13 @@
+@@ -6675,8 +6768,13 @@
      const bool regular = !automatic && g_scale <= 4 && os::env("PS2_NO_VU_THREAD") != "1" &&
                           standard == "1" && ultra != "0";
      const bool high = !automatic && (ultra == "1" || (ultra.empty() && g_scale >= 6));
@@ -874,7 +891,7 @@
      for (unsigned scale : {1u, 2u, 3u, 4u, 6u, 8u}) {
          if (!(scale == 1 && native) && !(scale <= 4 ? regular : high)) continue;
          if (scale == g_scale || scale_invalid[scale] || !scale_fits(scale)) continue;
-@@ -6558,6 +6656,12 @@
+@@ -6698,6 +6796,12 @@
          std::fprintf(stderr, "[scale] %ux exceeds the device or renderer limits\n", scale);
          return false;
      }
@@ -887,7 +904,7 @@
      ScaleSet set;
      const auto fail = os::env("PS2_TEST_SCALE_FAIL");
      const std::string prefix = boot ? (scale == 1 ? "native:" : "boot:") : "live:";
-@@ -6574,18 +6678,7 @@
+@@ -6714,18 +6818,7 @@
          set.group = make_group(g_params, g_data, set.vram, set.scratch);
          if (!set.group || fail == prefix + "bindings") return false;
          if (!g_blit_layout || !g_blit_params) return true;
@@ -907,7 +924,7 @@
          return set.blit != nullptr;
      })) return false;
      // The shader may have changed on disk. Keep the previous feature flags
-@@ -6605,6 +6698,7 @@
+@@ -6745,6 +6838,7 @@
          g_self_tex_shader = self;
          return false;
      }
@@ -915,7 +932,7 @@
      const auto old = g_scale;
      set.activate(scale);
      if (cacheable && !boot && old != scale && set.programs[kRaster] && os::env("PS2_GPU_KEEP_PROGRAMS") != "0")
-@@ -6815,9 +6909,18 @@
+@@ -6955,9 +7049,18 @@
      g_pipeline_layout = wgpuDeviceCreatePipelineLayout(g_device, &pld);
  
      ensure_capacity(false);
@@ -935,7 +952,7 @@
          std::fprintf(stderr, "[scale] %ux unavailable at startup, using 1x\n", requested);
      }
      if (hw::enabled() && !g_bench.configured && os::env("PS2_GPU_HW_LIVE") != "0") {  // PS2_GPU_HW=1 without the bench draws the running game's plain shapes on the card
-@@ -6848,17 +6951,15 @@
+@@ -6988,17 +7091,15 @@
      // the driver's libraries are loaded now: on Linux the process ends before their teardown, which raced the driver's own background
      // shader compiles (a crash or a hang after "[ee] stopped")
      os::end_before_driver_teardown();
@@ -955,7 +972,7 @@
      // PS2_GS_SHADER=<file>: use this WGSL text instead of the built-in one (shader experiments without a rebuild)
      std::string shader_text;
      if (const std::string path = os::env("PS2_GS_SHADER"); !path.empty()) {
-@@ -6913,18 +7014,20 @@
+@@ -7053,18 +7154,20 @@
      const bool has_edges = shader_text.empty() || shader_text.find("override EDGE_CLAMP") != std::string::npos;
      const bool has_strips = shader_text.empty() || shader_text.find("override STRIPS") != std::string::npos;
      const bool has_split = shader_text.empty() || shader_text.find("override SPLIT") != std::string::npos;
@@ -988,7 +1005,7 @@
      }
      const int scale = static_cast<int>(wanted), tile = g_tile;
      const std::uint32_t sharp = g_sharp_2d;
-@@ -6957,6 +7060,7 @@
+@@ -7097,6 +7200,7 @@
          set(has_strips, "ROWS", strips ? 2.0 : static_cast<double>(tile));
          cd.compute.constantCount = count;
          cd.compute.constants = constants;
@@ -996,7 +1013,7 @@
          return wgpuDeviceCreateComputePipeline(g_device, &cd);
      };
      // Keep creation on this thread so the error scopes include the mip
-@@ -8437,18 +8541,7 @@
+@@ -8577,18 +8681,7 @@
      }
      wgpuPipelineLayoutRelease(pipeline_layout);
      g_blit_params = make_buffer(32, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst);
@@ -1016,7 +1033,7 @@
  #ifdef _WIN32
      if (g_blit && g_blit_group) prime_startup_uploads();
  #endif
-@@ -8785,7 +8878,7 @@
+@@ -8926,7 +9019,7 @@
          const std::uint32_t param = display_params(g_last_src, current);
          push_display(g_last_src, current, param);
          const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -1025,7 +1042,7 @@
          const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
          const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
          wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
-@@ -8801,9 +8894,7 @@
+@@ -8943,9 +9036,7 @@
  void apply_pending_scale() {
      const std::uint32_t wanted = painter_scale(ps2::video_scale());
      if (wanted == g_scale) return;
@@ -1036,7 +1053,7 @@
  }
  
  // A picture the game has not changed since the last present (nothing drawn, uploaded or copied, the same read circuits, the same
-@@ -8831,7 +8922,7 @@
+@@ -8973,7 +9064,7 @@
      const DisplayOverlay &o = src.overlay;
      const std::uint32_t words[30] = {src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby,
                                       static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height, g_surface_width, g_surface_height,
@@ -1045,7 +1062,7 @@
                                       static_cast<std::uint32_t>(ps2::deinterlace_mode())};
      std::memcpy(key, words, sizeof words);
  }
-@@ -8889,7 +8980,7 @@
+@@ -9031,7 +9122,7 @@
      const std::uint32_t param = display_params(src, current, full, full >= 0 && g_blend_fields ? previous : 0u);
      push_display(src, current, param);
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -1054,7 +1071,7 @@
      const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
      const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
      post::drain();  // the last picture is presented before this one's acquire
-@@ -8936,7 +9027,7 @@
+@@ -9079,7 +9170,7 @@
          ps2::hitch::enter_present_stage("presenting the picture (wgpuSurfacePresent)");
          {
              wt::Scope s(wt::kPresent);
@@ -1063,7 +1080,7 @@
          }
  #endif
          ps2::hitch::enter_present_stage(nullptr);
-@@ -9091,6 +9182,31 @@
+@@ -9234,6 +9325,31 @@
      g_overlay.on = g_overlay.group != nullptr;
  }
  
@@ -1095,7 +1112,7 @@
  bool present_again() {
      if (!g_surface) return false;
      post::drain();
-@@ -9099,7 +9215,7 @@
+@@ -9242,7 +9358,7 @@
      // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
      // window's size, the picture look and the Deinterlace choice of now
      const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
@@ -1104,7 +1121,7 @@
      const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
      const std::uint32_t tail[4] = {blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
      wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
-@@ -9263,16 +9379,28 @@
+@@ -9407,16 +9523,28 @@
  }
  
  bool display(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {

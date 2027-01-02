@@ -317,6 +317,7 @@ card  @seconds=900 PS2_SCALE=2 PS2_TEST_SCALE_FAIL=live:bindings ps2scaletransit
 card  @seconds=900 PS2_SCALE=2 PS2_TEST_SCALE_FAIL=live:shader ps2scaletransitiontest
 card  ps2texnamestest
 card  ps2blitlookstest {root}/runtime/src/gs/gpu/blit.wgsl
+card  @seconds=900 ps2fsrtest {root}/runtime/src/gs/gpu/fsr1.wgsl
 card  @seconds=900 tests/depth_trip.py --runtime {runtime}
 card  @seconds=900 PS2_LATE_DEPTH=test ps2latedepthtest
 card  @seconds=900 PS2_LATE_DEPTH=test PS2_SCALE=4 ps2latedepthtest

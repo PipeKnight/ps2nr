@@ -452,6 +452,10 @@ if(EMSCRIPTEN OR EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
     add_custom_command(OUTPUT "${PS2_BLIT_WGSL}"
         COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/runtime/src/gs/gpu/blit.wgsl -DOUT=${PS2_BLIT_WGSL} -DNAME=kBlitShader -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
         DEPENDS runtime/src/gs/gpu/blit.wgsl cmake/embed.cmake VERBATIM)
+    set(PS2_FSR_WGSL "${CMAKE_BINARY_DIR}/fsr_wgsl.cpp")
+    add_custom_command(OUTPUT "${PS2_FSR_WGSL}"
+        COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/runtime/src/gs/gpu/fsr1.wgsl -DOUT=${PS2_FSR_WGSL} -DNAME=kFsrShader -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+        DEPENDS runtime/src/gs/gpu/fsr1.wgsl cmake/embed.cmake VERBATIM)
     # The experimental hardware drawing path (hwdraw*, hwcache*, hwstat*): off unless PS2_GPU_HW=1 is set. The browser build
     # compiles the three files as empty stubs and embeds none of its shaders.
     set(PS2_HW_SOURCES runtime/src/gs/gpu/hwdraw.cpp runtime/src/gs/gpu/hwstat.cpp runtime/src/gs/gpu/hwcache.cpp)
@@ -471,7 +475,7 @@ if(EMSCRIPTEN OR EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
         list(APPEND PS2_HW_SOURCES "${PS2_HW_WGSL}" "${PS2_HW_SYNC_WGSL}" "${PS2_CACHE_WGSL}")
     endif()
     if(NOT PS2_PREBUILT)
-        target_sources(ps2runtime PRIVATE runtime/src/gs/gpu/gpu.cpp runtime/src/gs/gpu/pcsx2tex.cpp runtime/src/gs/gpu/tiles.cpp runtime/src/gs/gpu/d3d11_probe.cpp "${PS2_GS_WGSL}" "${PS2_BLIT_WGSL}" ${PS2_HW_SOURCES})
+        target_sources(ps2runtime PRIVATE runtime/src/gs/gpu/gpu.cpp runtime/src/gs/gpu/pcsx2tex.cpp runtime/src/gs/gpu/tiles.cpp runtime/src/gs/gpu/d3d11_probe.cpp "${PS2_GS_WGSL}" "${PS2_BLIT_WGSL}" "${PS2_FSR_WGSL}" ${PS2_HW_SOURCES})
     endif()
     target_compile_definitions(ps2runtime ${PS2_API} PS2_GPU)
     if(EMSCRIPTEN)
@@ -561,6 +565,14 @@ if(NOT EMSCRIPTEN AND EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
     if(APPLE)
         target_link_libraries(ps2blitlookstest PRIVATE "-framework Metal" "-framework QuartzCore" "-framework Foundation" "-framework CoreFoundation" "-framework IOKit" "-framework IOSurface" objc)
     endif()
+    # the picture look FSR 1 (fsr1.wgsl) against AMD's own text, which amd.cmake turns into C++: ninja ps2fsrtest
+    add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/fsr1/ffx_fsr1_cpp.h"
+        COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/tests/fsr1/ffx_fsr1.h -DOUT=${CMAKE_BINARY_DIR}/fsr1/ffx_fsr1_cpp.h -P ${CMAKE_SOURCE_DIR}/tests/fsr1/amd.cmake
+        DEPENDS tests/fsr1/ffx_fsr1.h tests/fsr1/amd.cmake VERBATIM)
+    add_executable(ps2fsrtest EXCLUDE_FROM_ALL tests/fsr1.cpp tests/fsr1_amd.cpp "${CMAKE_BINARY_DIR}/fsr1/ffx_fsr1_cpp.h")
+    target_include_directories(ps2fsrtest PRIVATE "${PS2_WGPU_DIR}/include" "${CMAKE_BINARY_DIR}/fsr1")
+    get_target_property(PS2_BLIT_TEST_LIBRARIES ps2blitlookstest LINK_LIBRARIES)
+    target_link_libraries(ps2fsrtest PRIVATE ${PS2_BLIT_TEST_LIBRARIES})
 endif()
 
 if(NOT EMSCRIPTEN)

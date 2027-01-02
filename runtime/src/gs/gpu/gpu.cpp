@@ -58,6 +58,7 @@
 
 extern const char kGsShader[];
 extern const char kBlitShader[];
+extern const char kFsrShader[];
 
 namespace ps2::gs {
 void swizzle_tables(std::vector<std::uint32_t> &out);
@@ -4830,9 +4831,148 @@ void ensure_capacity(bool bind = true) {
     if (bind && (changed || !g_group)) rebuild_group();
 }
 
+// The picture look FSR 1 (fsr1.wgsl): the picture is enlarged along its edges into a texture of the window's size, and the present pass sharpens that
+// into the window. Nothing of it exists until the look is chosen. A picture that is larger than the window keeps blit.wgsl's averaging, and so does
+// every other case in which this cannot draw.
+struct Fsr {
+    static constexpr std::uint32_t kLook = 6;  // keymap.hpp
+    WGPURenderPipeline easu = nullptr, rcas = nullptr;
+    WGPUBindGroupLayout layout = nullptr;  // the second pass: the parameters and the enlarged picture
+    WGPUBindGroup group = nullptr;
+    WGPUTexture texture = nullptr;
+    WGPUTextureView view = nullptr;
+    std::uint32_t width = 0, height = 0;  // of the texture
+    bool tried = false;                   // the pipelines were asked for, whether or not they came
+    std::uint32_t shown[8] = {};          // the parameters of the picture that is presented next (blit.wgsl's Blit)
+
+    void forget_target() {
+        if (group) wgpuBindGroupRelease(group);
+        if (view) wgpuTextureViewRelease(view);
+        if (texture) wgpuTextureRelease(texture);
+        group = nullptr, view = nullptr, texture = nullptr;
+    }
+    void forget() {  // with the window
+        forget_target();
+        if (easu) wgpuRenderPipelineRelease(easu);
+        if (rcas) wgpuRenderPipelineRelease(rcas);
+        if (layout) wgpuBindGroupLayoutRelease(layout);
+        easu = rcas = nullptr, layout = nullptr, tried = false;
+    }
+    bool wanted() const {
+        const std::uint32_t w = shown[0], h = shown[1], out_w = shown[5], out_h = shown[6];
+        return (shown[7] & 7u) == kLook && w && h && out_w && out_h && w <= out_w + out_w / 16 && h <= out_h + out_h / 16;
+    }
+    bool make_pipelines() {
+        if (tried) return easu && rcas;
+        tried = true;
+        const auto started = std::chrono::steady_clock::now();
+        WGPUShaderSourceWGSL source = WGPU_SHADER_SOURCE_WGSL_INIT;
+        source.code = ::ps2::gs::gpu::view(kFsrShader);
+        WGPUShaderModuleDescriptor md = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+        md.nextInChain = &source.chain;
+        WGPUShaderModule module = wgpuDeviceCreateShaderModule(g_device, &md);
+        WGPUBindGroupLayoutEntry le[2] = {WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT, WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT};
+        le[0].binding = 1;
+        le[0].visibility = WGPUShaderStage_Fragment;
+        le[0].buffer.type = WGPUBufferBindingType_Uniform;
+        le[1].binding = 2;
+        le[1].visibility = WGPUShaderStage_Fragment;
+        le[1].texture.sampleType = WGPUTextureSampleType_Float;
+        le[1].texture.viewDimension = WGPUTextureViewDimension_2D;
+        WGPUBindGroupLayoutDescriptor ld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+        ld.entryCount = 2;
+        ld.entries = le;
+        layout = wgpuDeviceCreateBindGroupLayout(g_device, &ld);
+        const auto make = [&](const char *entry, WGPUBindGroupLayout groups, WGPUTextureFormat format) {
+            WGPUPipelineLayoutDescriptor pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+            pld.bindGroupLayoutCount = 1;
+            pld.bindGroupLayouts = &groups;
+            WGPUPipelineLayout pipeline_layout = wgpuDeviceCreatePipelineLayout(g_device, &pld);
+            WGPUColorTargetState color = WGPU_COLOR_TARGET_STATE_INIT;
+            color.format = format;
+            WGPUFragmentState fragment = WGPU_FRAGMENT_STATE_INIT;
+            fragment.module = module;
+            fragment.entryPoint = ::ps2::gs::gpu::view(entry);
+            fragment.targetCount = 1;
+            fragment.targets = &color;
+            WGPURenderPipelineDescriptor rd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+            rd.layout = pipeline_layout;
+            rd.vertex.module = module;
+            rd.vertex.entryPoint = ::ps2::gs::gpu::view("vs");
+            rd.fragment = &fragment;
+            WGPURenderPipeline made = wgpuDeviceCreateRenderPipeline(g_device, &rd);
+            wgpuPipelineLayoutRelease(pipeline_layout);
+            return made;
+        };
+        easu = make("easu", g_blit_layout, WGPUTextureFormat_RGBA8Unorm);
+        rcas = make("rcas", layout, g_surface_format);
+        wgpuShaderModuleRelease(module);
+        std::fprintf(stderr, "[video] FSR 1 %s in %.0f ms\n", easu && rcas ? "prepared" : "not available, the Sharp look stays:",
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+        return easu && rcas;
+    }
+    bool make_target() {
+        if (group && width == g_surface_width && height == g_surface_height) return true;
+        forget_target();
+        width = g_surface_width, height = g_surface_height;
+        WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+        td.size = {width, height, 1};
+        td.format = WGPUTextureFormat_RGBA8Unorm;
+        td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
+        texture = wgpuDeviceCreateTexture(g_device, &td);
+        if (!texture) return false;
+        view = wgpuTextureCreateView(texture, nullptr);
+        WGPUBindGroupEntry be[2] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT};
+        be[0].binding = 1;
+        be[0].buffer = g_blit_params;
+        be[0].size = WGPU_WHOLE_SIZE;
+        be[1].binding = 2;
+        be[1].textureView = view;
+        WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+        bd.layout = layout;
+        bd.entryCount = 2;
+        bd.entries = be;
+        group = wgpuDeviceCreateBindGroup(g_device, &bd);
+        std::fprintf(stderr, "[video] FSR 1: %ux%u to %ux%u\n", shown[0], shown[1], shown[5], shown[6]);
+        return group != nullptr;
+    }
+    // The first pass. False: this picture goes the usual way.
+    bool enlarge(WGPUCommandEncoder enc, const WGPUPassTimestampWrites *timestamps) {
+        if (!wanted() || !g_surface_width || !g_surface_height || !make_pipelines() || !make_target()) return false;
+        WGPURenderPassColorAttachment color = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+        color.view = view;
+        color.loadOp = WGPULoadOp_Clear;
+        color.storeOp = WGPUStoreOp_Store;
+        color.clearValue = WGPUColor{0.0, 0.0, 0.0, 1.0};
+        WGPURenderPassDescriptor rd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+        rd.colorAttachmentCount = 1;
+        rd.colorAttachments = &color;
+        rd.timestampWrites = timestamps;
+        WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
+        const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);  // the same place as in the window
+        const float aspect = wide::aspect(g_options.widescreen);
+        const float vw = std::min(w, h * aspect), vh = vw / aspect;
+        wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
+        wgpuRenderPassEncoderSetPipeline(rp, easu);
+        wgpuRenderPassEncoderSetBindGroup(rp, 0, g_blit_group, 0, nullptr);
+        wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
+        wgpuRenderPassEncoderEnd(rp);
+        wgpuRenderPassEncoderRelease(rp);
+        return true;
+    }
+} g_fsr;
+
 // The picture onto the window's texture: the blit (blit.wgsl) and the overlay panel, one render pass. With `pipeline` (PS2_BLIT_CHECK)
 // that present pass instead of g_blit, and no overlay.
 void encode_present(WGPUCommandEncoder enc, WGPUTextureView view, const WGPUPassTimestampWrites *timestamps, WGPURenderPipeline pipeline = nullptr) {
+    WGPUPassTimestampWrites first = WGPU_PASS_TIMESTAMP_WRITES_INIT, last = WGPU_PASS_TIMESTAMP_WRITES_INIT;  // two passes share the pair
+    if (timestamps) {
+        first.querySet = last.querySet = timestamps->querySet;
+        first.beginningOfPassWriteIndex = timestamps->beginningOfPassWriteIndex;
+        last.endOfPassWriteIndex = timestamps->endOfPassWriteIndex;
+    }
+    const bool fsr = !pipeline && g_fsr.enlarge(enc, timestamps ? &first : nullptr);
+    if (fsr && timestamps) timestamps = &last;
     WGPURenderPassColorAttachment color = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     color.view = view;
     color.loadOp = WGPULoadOp_Clear;
@@ -4856,8 +4996,8 @@ void encode_present(WGPUCommandEncoder enc, WGPUTextureView view, const WGPUPass
         last_h = h;
         last_aspect = aspect;
     }
-    wgpuRenderPassEncoderSetPipeline(rp, pipeline ? pipeline : g_blit);
-    wgpuRenderPassEncoderSetBindGroup(rp, 0, g_blit_group, 0, nullptr);
+    wgpuRenderPassEncoderSetPipeline(rp, pipeline ? pipeline : fsr ? g_fsr.rcas : g_blit);
+    wgpuRenderPassEncoderSetBindGroup(rp, 0, fsr ? g_fsr.group : g_blit_group, 0, nullptr);
     wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
     if (!pipeline && g_overlay.on && g_overlay.group && g_surface_width && g_surface_height) {
         // the panel's own rectangle, cut to the window (a window made smaller than the panel shows its top left part)
@@ -8475,6 +8615,7 @@ void detach_surface() {
     release(g_blit_group, wgpuBindGroupRelease);
     release(g_blit_params, wgpuBufferRelease);
     release(g_blit, wgpuRenderPipelineRelease);
+    g_fsr.forget();
     wgpuSurfaceUnconfigure(g_surface);
     release(g_surface, wgpuSurfaceRelease);
 #ifndef __EMSCRIPTEN__
@@ -8789,6 +8930,7 @@ void set_scale(std::uint32_t new_scale) {
         const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
         const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
         wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
+        std::memcpy(g_fsr.shown, blit, sizeof g_fsr.shown);
         ++g_field;
         g_have_previous = true;
         submit();
@@ -8895,6 +9037,7 @@ bool present(const DisplaySource &src) {
     post::drain();  // the last picture is presented before this one's acquire
     std::memcpy(post::g_blit, blit, sizeof blit);  // written by the next submit (its job with the submit thread), before the frame's other writes
     post::g_blit_pending = true;
+    std::memcpy(g_fsr.shown, blit, sizeof g_fsr.shown);
     ++g_field;
     g_have_previous = true;
     g_last_width = src.width;
@@ -9103,6 +9246,7 @@ bool present_again() {
     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
     const std::uint32_t tail[4] = {blend_word(), static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
     wgpuQueueWriteBuffer(g_queue, g_blit_params, 16, tail, sizeof tail);
+    std::memcpy(g_fsr.shown + 4, tail, sizeof tail);
     WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
     wgpuSurfaceGetCurrentTexture(g_surface, &st);
     if (st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal && st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal) {

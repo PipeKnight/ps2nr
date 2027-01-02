@@ -38,7 +38,7 @@ The first three milestones establish a reproducible baseline, share code between
 | 2 | Not started | Observe-only GPU timing |
 | 3 | Begun. In F1 and `keys.ini`: VSync, less input lag, window size, pictures a second, mix headroom. Full screen without a window manager. A second start is refused, every button is shown inside the menu, and the whole menu works with a controller. | The picture format in a real game, then the setup kit: one shared setup behind the start program |
 | 4 to 7 | Not started | |
-| 8 | Not started. The engine can already load texture packs and write textures out. | FSR 1 as a picture look, when it fits between the steps above |
+| 8 | Started. FSR 1 is a picture look, off by default; its comparison in real games and its times are open. The engine can already load texture packs and write textures out. | Pictures and times of FSR 1, then B and C |
 
 **Order of work.** Tests on GitHub, then Milestone 1. Settings, sound and saves of Milestone 3 come next, before the larger part of Milestone 2, because the pilot games need them. Milestone 8 serves every game and waits for them too, except for pieces that fit in cheaply between.
 
@@ -271,8 +271,8 @@ A weak computer should look better at 1×, a strong one should have something to
 
 **A. FSR 1 as a picture look**
 
-1. Write the enlargement (EASU) and the sharpening (RCAS) in WGSL from [AMD's own MIT source](https://github.com/GPUOpen-Effects/FidelityFX-FSR/tree/a21ffb8f6c13233ba336352bdff293894c706575), with its copyright and licence text. Compare it with AMD's code compiled for the processor on the same test pictures.
-2. Make it one more picture look, with the strength of the sharpening as a choice. Keep it apart from `blit.wgsl`, which seven profiles change. Enlarge across and down by different factors, because the pixels of a PS2 picture are not square. A picture that is already larger than the window keeps the present averaging.
+1. Write the enlargement (EASU) and the sharpening (RCAS) in WGSL from [AMD's own MIT source](https://github.com/GPUOpen-Effects/FidelityFX-FSR/tree/a21ffb8f6c13233ba336352bdff293894c706575), with its copyright and licence text. Compare it with AMD's code compiled for the processor on the same test pictures. *Written: `fsr1.wgsl`, `ps2fsrtest`.*
+2. Make it one more picture look, with the strength of the sharpening as a choice. Keep it apart from `blit.wgsl`, which seven profiles change. Enlarge across and down by different factors, because the pixels of a PS2 picture are not square. A picture that is already larger than the window keeps the present averaging. *Written: `look = fsr1` and `fsr_sharpening` in `keys.ini`; the strength has no entry in F1 yet.*
 3. Compare it with the present Sharp look at 1×, 2× and 3× on 1080p, 1440p and 4K, in a race, on text and on dithered 16-bit colours. AMD designed FSR 1 for smooth input and up to 2× each way; a PS2 picture at 1× is neither. Where Sharp looks better, say so in F1 and keep it as the default.
 4. Measure the time on the graphics card, an integrated one included, and the whole game on two slow cores.
 
