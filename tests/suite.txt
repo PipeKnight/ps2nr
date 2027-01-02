@@ -244,6 +244,7 @@ push  tests/start_settings.py
 push  @seconds=900 tests/start_kit.py
 push  tests/start_unix.py
 push  @linux tests/linux_tools.py
+push  tests/texture_survey.py
 push  @windows tests/start_window.ps1
 push  @windows tests/game_folder.ps1
 push  @windows tests/disc_image.ps1
@@ -371,5 +372,6 @@ own   ps2bigstacktest_small            # has to crash: the counter-proof of ps2b
 tool  ps2floatfuzz                     # tests/float_fuzz.py builds what it compares
 tool  ps2hwalpha                       # asks the graphics adapter how it blends
 tool  ps2hwprobe                       # the same for its precision
+tool  ps2lookpictures                  # the picture looks on a picture of a game
 tool  tests/made_up_game.py            # a game for the group host
 tool  tests/chd_fixtures.py            # data of tests/chd_check.py

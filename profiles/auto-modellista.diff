@@ -11,7 +11,7 @@
      add_executable(ps2savetest EXCLUDE_FROM_ALL tests/save_files.cpp)
      target_include_directories(ps2savetest PRIVATE runtime/src)
      target_link_libraries(ps2savetest PRIVATE ps2runtime)
-@@ -1252,8 +1256,6 @@
+@@ -1256,8 +1260,6 @@
      if(WIN32)
          target_link_libraries(ps2vifdefertest PRIVATE synchronization)
      endif()
@@ -20,7 +20,7 @@
      # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
      add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
      target_link_libraries(ps2mmitest PRIVATE ps2runtime)
-@@ -1270,7 +1272,12 @@
+@@ -1274,7 +1276,12 @@
      # a unit that crashed the compiler is built with lower optimisation (scripts/build_units.sh); no list, no change
      include("${CMAKE_SOURCE_DIR}/cmake/lowopt.cmake")
      ps2_lowopt_apply(ps2game)
@@ -34,7 +34,7 @@
      target_link_libraries(ps2game PUBLIC ps2runtime)
      target_compile_options(ps2game PRIVATE -Wno-unused-label -Wno-unused-variable)
  
-@@ -1428,6 +1435,45 @@
+@@ -1432,6 +1439,45 @@
      endif()
  endif()
  

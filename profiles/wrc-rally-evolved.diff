@@ -2230,7 +2230,7 @@
          # the names of dumped and replaced textures (PS2_TEX_DUMP, PS2_TEX_OVERRIDES), no game data: ninja ps2texnamestest
          add_executable(ps2texnamestest EXCLUDE_FROM_ALL tests/tex_names.cpp)
          target_include_directories(ps2texnamestest PRIVATE runtime/src)
-@@ -638,6 +641,8 @@
+@@ -642,6 +645,8 @@
      endif()
      # the PS2's float arithmetic: a slow reference model against the recorded hardware results, and ps2/fpu.hpp against the model,
      # no game needed: ninja ps2floatfuzz. tests/float_fuzz.py adds both interpreters and the generated code

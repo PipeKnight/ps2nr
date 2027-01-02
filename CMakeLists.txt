@@ -573,6 +573,10 @@ if(NOT EMSCRIPTEN AND EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
     target_include_directories(ps2fsrtest PRIVATE "${PS2_WGPU_DIR}/include" "${CMAKE_BINARY_DIR}/fsr1")
     get_target_property(PS2_BLIT_TEST_LIBRARIES ps2blitlookstest LINK_LIBRARIES)
     target_link_libraries(ps2fsrtest PRIVATE ${PS2_BLIT_TEST_LIBRARIES})
+    # what the picture looks make of a picture of a game, to look at and to measure: ninja ps2lookpictures
+    add_executable(ps2lookpictures EXCLUDE_FROM_ALL tests/look_pictures.cpp)
+    target_include_directories(ps2lookpictures PRIVATE "${PS2_WGPU_DIR}/include")
+    target_link_libraries(ps2lookpictures PRIVATE ${PS2_BLIT_TEST_LIBRARIES})
 endif()
 
 if(NOT EMSCRIPTEN)
