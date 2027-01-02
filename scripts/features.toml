@@ -82,7 +82,7 @@ test = "tests/full_screen.py"
 
 [[feature]]
 id = "display.awake"
-name = "No pointer over the game; the screen stays awake, and may sleep while the window is minimized"
+name = "No pointer over the game; the screen stays awake, and may sleep while the window is minimized or the menu is left alone"
 found = ["host/window.cpp", "screen_awake::follow"]
 test = "tests/pointer_and_sleep.py"
 

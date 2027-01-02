@@ -2176,7 +2176,7 @@
      window_stage("window thread: starting a pass of poll()");
      if (!g_script.empty()) play_pad_script();
      ps2::quick_watchdog();
-@@ -2427,8 +2640,7 @@
+@@ -2428,8 +2641,7 @@
              else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
              else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
          }
@@ -2186,7 +2186,7 @@
          if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
              int w = 0, h = 0;
              SDL_GetWindowSizeInPixels(g_window, &w, &h);
-@@ -2510,22 +2722,23 @@
+@@ -2511,22 +2723,23 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -2218,7 +2218,7 @@
  }
  
  void present() {
-@@ -2777,28 +2990,33 @@
+@@ -2778,28 +2991,33 @@
          if (g_auto_scale.needs_audio_reserve() && g_pipe) g_pipe->cover_scale_change(audio_seconds());
          if (lower) {
              g_auto_lowered = true;
@@ -2262,7 +2262,7 @@
      }
      g_other_renderer = other;
      if (!start) {
-@@ -2817,6 +3035,22 @@
+@@ -2818,6 +3036,22 @@
      const double seconds = static_cast<double>(now - start) / static_cast<double>(SDL_GetPerformanceFrequency());
      if (seconds < 1.0) return;
      const int target_hz = ps2::pictures_a_second() == 50.0 ? 50 : 60;
@@ -2285,7 +2285,7 @@
      if (!mixed) {
          const auto size = ps2::render_extent::read();
          if (!size.empty() && size.front() == '0' + cur_scale) {
-@@ -3253,26 +3487,30 @@
+@@ -3254,26 +3488,30 @@
          if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges, fsr1 or 0 to 6, ignored\n", word.c_str());
      }
      g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
@@ -2335,7 +2335,7 @@
      // The inner resolution: PS2_SCALE when it is set, else the 'scale' line of keys.ini (the quick menu writes it), else 1. It is read
      // when the graphics start (run_window, after this), so setting it here is in time.
      g_scale_locked = !ps2::os::env("PS2_SCALE").empty();
-@@ -3290,12 +3528,7 @@
+@@ -3291,12 +3529,7 @@
              std::fprintf(stderr, "[video] %s asks for the pcsx2 renderer, which is not in this program: the classic one draws\n", g_keys_path.c_str());
          }
      }
@@ -2349,7 +2349,7 @@
      g_size_locked = !ps2::os::env("PS2_WINDOW_SIZE").empty();
      SDL_Rect screen{};
      if (SDL_GetDisplayUsableBounds(0, &screen) != 0) screen = {};
-@@ -3305,10 +3538,7 @@
+@@ -3306,10 +3539,7 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -2361,7 +2361,7 @@
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
      g_scale_next = g_scale_now;
      ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
-@@ -3322,27 +3552,21 @@
+@@ -3323,27 +3553,21 @@
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
@@ -2394,7 +2394,7 @@
      if (!requested.empty()) {
          int w = 0, h = 0;
          char tail = 0;
-@@ -3357,9 +3581,10 @@
+@@ -3358,9 +3582,10 @@
      g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
      if (g_window) {
          if (guard) ::fullscreen::set(g_window, true);
@@ -2406,7 +2406,7 @@
          std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
                       fullscreen ? "desktop fullscreen" : "windowed");
      }
-@@ -3583,6 +3808,7 @@
+@@ -3584,6 +3809,7 @@
      g_other_renderer = ps2::gs::backend_on();
      g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
      g_auto_scale.enabled = g_auto_scale.enabled && !g_other_renderer && g_scale_now == 2;
@@ -2414,7 +2414,7 @@
      std::fprintf(stderr, "[window] %s\n", !g_gpu_present ? "presenting through SDL" : ps2::gs::backend_on() ? "presented by PCSX2's renderer" : "presenting through WebGPU");
      if (g_other_renderer && ps2::gs::backend_automatic()) {  // said once, in the title bar, for as long as the start note
          g_notice_text = "No graphics chip for the classic renderer here: PCSX2's draws. F1 = menu";
-@@ -3613,6 +3839,10 @@
+@@ -3614,6 +3840,10 @@
  #ifdef __APPLE__
          destroy_metal_view();
  #endif
@@ -2425,7 +2425,7 @@
          return finish_window_run(result);
      }
      ps2::g_options.on_vblank = [] {
-@@ -3694,6 +3924,7 @@
+@@ -3695,6 +3925,7 @@
      wheel_force::stop();
      wheel::close();
      SDL_Quit();

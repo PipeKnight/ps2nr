@@ -2386,10 +2386,11 @@ void poll() {
     if (!g_script.empty()) play_pad_script();
     ps2::quick_watchdog();
     SDL_Event e;
+    screen_awake::follow(g_window, g_menu.is_open());
     while (timed_poll_event(e)) {
+        screen_awake::heard(e);
         window_stage("handling a window event");
         const EventTimer event_timer{e.type};
-        if (e.type == SDL_WINDOWEVENT) screen_awake::follow(g_window);
         if (qa_width && e.type == SDL_WINDOWEVENT) {
             if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED) {
                 int w = 0, h = 0;

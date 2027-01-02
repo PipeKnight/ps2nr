@@ -376,7 +376,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -2510,6 +2517,12 @@
+@@ -2511,6 +2518,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {

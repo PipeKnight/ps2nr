@@ -406,7 +406,7 @@
      window_stage("window thread: starting a pass of poll()");
      if (!g_script.empty()) play_pad_script();
      ps2::quick_watchdog();
-@@ -2504,28 +2529,33 @@
+@@ -2505,28 +2530,33 @@
          }
      }
      g_gain.set(wanted_gain());  // (the window may have come to the front or left it)
@@ -448,7 +448,7 @@
  }
  
  void present() {
-@@ -2624,7 +2654,22 @@
+@@ -2625,7 +2655,22 @@
      }
  }
  
@@ -471,7 +471,7 @@
      // The first blocking readback can land after five frames. Keep the first
      // samples queued until that present returns, then resume normal pacing.
      // Always release before the queue can reach the clock pacing ceiling.
-@@ -2667,11 +2712,19 @@
+@@ -2668,11 +2713,19 @@
          // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
          const double hold = audio_seconds();
          const double before = g_pipe->pacing_ms();
@@ -493,7 +493,7 @@
          return;
      }
      if (g_audio && !stuck) {
-@@ -2962,7 +3015,7 @@
+@@ -2963,7 +3016,7 @@
              poll();
              SDL_Delay(10);
          }
@@ -502,7 +502,7 @@
          if (g_pipe) g_pipe->note_wait(audio_seconds() - since);  // the wait is no slowness of the game: no stretched sound after it
          g_last = 0;
      }
-@@ -2974,7 +3027,7 @@
+@@ -2975,7 +3028,7 @@
      const double since = audio_seconds();
      if (g_pipe) g_pipe->hold_menu_audio(true);
      while (g_menu_hold.load(std::memory_order_acquire)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -511,7 +511,7 @@
      if (g_pipe) g_pipe->note_wait(audio_seconds() - since);  // the wait is no slowness of the game: no stretched sound after it
      g_last = 0;
  }
-@@ -3207,17 +3260,40 @@
+@@ -3208,17 +3261,40 @@
  // (exit code CFFFFFFF, no crash line in the log). So the work runs on a helper thread (with the emulation's big stack)
  // while this thread lets SDL take the window's messages. SDL_PumpEvents only queues the events: a close request waits in the queue for
  // run_window, which handles it as usual.
@@ -554,7 +554,7 @@
  }
  
  // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
-@@ -3305,8 +3381,6 @@
+@@ -3306,8 +3382,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -563,7 +563,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3336,12 +3410,11 @@
+@@ -3337,12 +3411,11 @@
      g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
      const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
      // Window dimensions and the guest's aspect ratio are independent.
@@ -578,7 +578,7 @@
      }
      if (!requested.empty()) {
          int w = 0, h = 0;
-@@ -3428,6 +3501,11 @@
+@@ -3429,6 +3502,11 @@
      if (g_audio || ps2::os::env("PS2_DUMP_AUDIO").empty()) ps2::set_audio_sink(queue_audio);
      ps2::set_quick_audio([](ps2::QuickAudio event) {
          if (event == ps2::QuickAudio::hold) {
@@ -590,7 +590,7 @@
              g_pipe->hold_menu_audio(true);
              return;
          }
-@@ -3568,18 +3646,13 @@
+@@ -3569,18 +3647,13 @@
  }
  
  int run_window(const std::function<int()> &emulate) {
@@ -613,7 +613,7 @@
      g_other_renderer = ps2::gs::backend_on();
      g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
      g_auto_scale.enabled = g_auto_scale.enabled && !g_other_renderer && g_scale_now == 2;
-@@ -3641,6 +3714,7 @@
+@@ -3642,6 +3715,7 @@
              waits().emulation_frame();
          }
      };

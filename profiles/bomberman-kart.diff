@@ -637,7 +637,7 @@
          std::fprintf(stderr, "[window] the player is told: %s\n", start_hint::kText);
          g_note_text = start_hint::kText;
          g_note_until = SDL_GetTicks() + start_hint::kMilliseconds;
-@@ -2510,6 +2565,12 @@
+@@ -2511,6 +2566,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -650,7 +650,7 @@
      if (w != g_tex_w || h != g_tex_h) {
          if (g_texture) SDL_DestroyTexture(g_texture);
          g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
-@@ -3254,6 +3315,14 @@
+@@ -3255,6 +3316,14 @@
      }
      g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
      load_keys();

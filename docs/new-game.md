@@ -123,7 +123,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | Accelerator and brake on the triggers, face buttons stay free (racing games) | Working | `ps2padtest` |
 | Trigger travel matched to the game (racing games) | Needs a game adapter: the pressure at which its pedals begin and end |  |
 | Window and full screen | Working | `tests/full_screen.py` |
-| No pointer over the game; the screen stays awake, and may sleep while the window is minimized | Working | `tests/pointer_and_sleep.py` |
+| No pointer over the game; the screen stays awake, and may sleep while the window is minimized or the menu is left alone | Working | `tests/pointer_and_sleep.py` |
 | Higher internal resolution | Working: with a graphics card | `tests/scale_cover.py` |
 | Picture look: crisp, soft or sharp | Working: with a graphics card | `ps2blitlookstest` |
 | Interlaced pictures without double edges where something moves | Working: with a graphics card | `ps2fieldwindowtest` |

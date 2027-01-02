@@ -1,11 +1,15 @@
-// The screen stays awake while the game is in sight, and may sleep while its window is minimized.
+// The screen stays awake while the game is played. It may sleep while the window is minimized, and while the game waits in the quick menu and nobody has
+// touched anything for five minutes.
 //
-// SDL keeps the screen awake from its start to its end, also for a minimized window. Without a sound or a picture the player would not know why the
-// computer never rests. A player who sets SDL's own SDL_VIDEO_ALLOW_SCREENSAVER=1 is left alone. Test: tests/pointer_and_sleep.py.
+// SDL keeps the screen awake from its start to its end. Why five minutes in the menu: a system counts from the last key or mouse movement, and a player with a
+// controller may have had none for an hour. Let go at once, the screen could turn dark in the moment the menu opens. After that the player's own time counts.
+// A player who sets SDL's own SDL_VIDEO_ALLOW_SCREENSAVER=1 is left alone. PS2_TEST_MENU_REST=<milliseconds> replaces the five minutes. Test: tests/pointer_and_sleep.py.
 #pragma once
 
 #include <SDL.h>
 #include <SDL_syswm.h>
+
+#include <cstdlib>
 
 namespace screen_awake {
 
@@ -24,11 +28,32 @@ inline void let_go_of_x11(SDL_Window *window) {
 #endif
 }
 
-// after every event of the window
-inline void follow(SDL_Window *window) {
+inline Uint32 g_touched = 0;  // when the player last did something (SDL_GetTicks)
+
+// every event
+inline void heard(const SDL_Event &e) {
+    switch (e.type) {
+    case SDL_CONTROLLERAXISMOTION:
+        if (e.caxis.value > -12000 && e.caxis.value < 12000) return;  // a stick at rest is not always still
+        break;
+    case SDL_KEYDOWN: case SDL_FINGERDOWN: case SDL_MOUSEMOTION: case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEWHEEL: case SDL_CONTROLLERBUTTONDOWN: case SDL_JOYBUTTONDOWN: case SDL_JOYHATMOTION: break;
+    default: return;
+    }
+    g_touched = SDL_GetTicks();
+}
+
+// with every look at the events; `waits`: the game stands still in the quick menu
+inline void follow(SDL_Window *window, bool waits) {
     static const bool ours = !SDL_GetHintBoolean(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, SDL_FALSE);
+    static const Uint32 patience = [] {
+        const char *set = std::getenv("PS2_TEST_MENU_REST");
+        return set ? static_cast<Uint32>(std::strtoul(set, nullptr, 10)) : 5u * 60u * 1000u;
+    }();
+    static bool waited = false;
     if (!window || !ours) return;
-    const bool rest = (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0;
+    if (waits && !waited) g_touched = SDL_GetTicks();
+    waited = waits;
+    const bool rest = (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) || (waits && SDL_GetTicks() - g_touched >= patience);
     if (rest == (SDL_IsScreenSaverEnabled() == SDL_TRUE)) return;
     if (rest) {
         SDL_EnableScreenSaver();

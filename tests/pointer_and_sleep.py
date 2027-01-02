@@ -3,7 +3,7 @@
     python tests/pointer_and_sleep.py <ps2audiomenutest>
 
 The player's window (host/window.cpp) starts as a window and in full screen. At the start, after another program came to the front and went, after F11 twice,
-with the menu F1 open and closed, minimized and back again, this test asks the system itself: on Windows GetCursorInfo and `powercfg /requests`, on X11 the
+with the menu F1 open, left alone and closed, minimized and back again, this test asks the system itself: on Windows GetCursorInfo and `powercfg /requests`, on X11 the
 picture of the pointer and whether the server's own screen saver, set to one second, comes on. In the menu the pointer has to be there, so the
 test can see one. Linux needs Xvfb and openbox, Windows an administrator for powercfg."""
 import ctypes
@@ -88,7 +88,7 @@ class X11:
         self.x.XSetScreenSaver(self.d, 1, 0, 0, 1)
         self.x.XForceScreenSaver(self.d, 0)
         self.x.XSync(self.d, 0)
-        came = until(on, True, 3 if wanted else 10)
+        came = until(on, True, 3 if wanted else 20)
         self.x.XSetScreenSaver(self.d, 0, 0, 0, 1)
         self.x.XForceScreenSaver(self.d, 0)
         self.x.XSync(self.d, 0)
@@ -125,7 +125,7 @@ class Windows:
             part = re.search(r"^DISPLAY:\n(.*?)^\w+:\n", text, re.M | re.S)
             return os.path.basename(program).lower() in part[1].lower() if not done.returncode and part else f"powercfg: {text[-300:]}"
 
-        return until(asked, wanted, 5)
+        return until(asked, wanted, 20)
 
     def close(self):
         pass
@@ -137,7 +137,7 @@ class Game:
     def __init__(self, system, mode, commands):
         self.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("PS2_", "SDL_", "WAYLAND_", "DBUS_"))}
-        env.update(system.env, SDL_AUDIODRIVER="dummy", PS2_PAD_NO_HARDWARE="1", PS2_KEYS=os.path.join(self.folder.name, "keys.ini"), HOME=self.folder.name)
+        env.update(system.env, SDL_AUDIODRIVER="dummy", PS2_PAD_NO_HARDWARE="1", PS2_TEST_MENU_REST="9000", PS2_KEYS=os.path.join(self.folder.name, "keys.ini"), HOME=self.folder.name)
         self.log = []
         self.process = subprocess.Popen([program, mode, *commands], env=env, cwd=self.folder.name, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
         self.reader = threading.Thread(target=lambda: self.log.extend(iter(self.process.stderr.readline, "")), daemon=True)
@@ -162,8 +162,8 @@ class Game:
 
 # name, commands before it, what is seen: the pointer and whether the screen is kept awake (None: not asked there)
 STEPS = [("start", [], False, True), ("covered", [], None, None), ("front", ["focus"], False, None), ("other-size", ["key:F11"], False, True), ("same-size", ["key:F11"], False, None),
-         ("menu", ["key:F1"], True, True), ("closed", ["key:Escape"], False, None), ("minimized", ["minimize"], None, False), ("back", ["restore"], False, True)]
-WORDS = {"start": "at the start", "covered": "", "front": "after another program was in front", "other-size": "after F11", "same-size": "after F11 again", "menu": "in the menu F1",
+         ("menu", ["key:F1"], True, True), ("waiting", [], None, False), ("closed", ["key:Escape"], False, True), ("minimized", ["minimize"], None, False), ("back", ["restore"], False, True)]
+WORDS = {"start": "at the start", "covered": "", "front": "after another program was in front", "other-size": "after F11", "same-size": "after F11 again", "menu": "in the menu F1", "waiting": "in the menu, left alone for nine seconds",
          "closed": "after the menu", "minimized": "minimized", "back": "after that"}
 
 

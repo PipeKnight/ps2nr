@@ -1749,7 +1749,7 @@
      window_stage("window thread: starting a pass of poll()");
      if (!g_script.empty()) play_pad_script();
      ps2::quick_watchdog();
-@@ -2509,6 +2716,14 @@
+@@ -2510,6 +2717,14 @@
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
  }
  
@@ -1764,7 +1764,7 @@
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
      if (w != g_tex_w || h != g_tex_h) {
          if (g_texture) SDL_DestroyTexture(g_texture);
-@@ -2521,11 +2736,22 @@
+@@ -2522,11 +2737,22 @@
      int logical_w = 0, logical_h = 0;
      SDL_RenderGetLogicalSize(g_renderer, &logical_w, &logical_h);
      if (logical_w != static_cast<int>(w) || logical_h != shaped) SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), shaped);
@@ -1787,7 +1787,7 @@
  }
  
  void present() {
-@@ -2534,7 +2760,14 @@
+@@ -2535,7 +2761,14 @@
          return;
      }
      std::uint32_t w = 0, h = 0;
@@ -1803,7 +1803,7 @@
  }
  
  double audio_seconds() { return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency()); }
-@@ -2625,6 +2858,11 @@
+@@ -2626,6 +2859,11 @@
  }
  
  void pace() {
@@ -1815,7 +1815,7 @@
      // The first blocking readback can land after five frames. Keep the first
      // samples queued until that present returns, then resume normal pacing.
      // Always release before the queue can reach the clock pacing ceiling.
-@@ -2789,7 +3027,8 @@
+@@ -2790,7 +3028,8 @@
  #endif
          if (actual == cur_scale) {
              if (actual == g_requested_scale) {
@@ -1825,7 +1825,7 @@
              } else {
                  set_notice("Resolution unavailable; kept " + std::to_string(actual) + "x");
              }
-@@ -2798,6 +3037,7 @@
+@@ -2799,6 +3038,7 @@
      }
      if (cur_scale != g_scale_now) {
          g_scale_now = g_scale_next = cur_scale;
@@ -1833,7 +1833,7 @@
          g_auto_lowered = false;
      }
      g_other_renderer = other;
-@@ -3167,7 +3407,9 @@
+@@ -3168,7 +3408,9 @@
  }
  
  // at the end of a window run: how much sound the game made, how it was played, and how much silence there was
@@ -1844,7 +1844,7 @@
      ps2host::mic_stop();
      if (g_sound_played && g_pipe) {
          if (const SDL_AudioDeviceID id = g_audio.exchange(0)) SDL_CloseAudioDevice(id);  // the device thread stops here
-@@ -3247,11 +3489,7 @@
+@@ -3248,11 +3490,7 @@
          wheel::load(ps2::os::path(g_keys_path).parent_path() / "wheel.ini");
          wheel::scan();
      }
@@ -1857,7 +1857,7 @@
      g_lag_locked = !ps2::os::env("PS2_PICTURE_QUEUE").empty();  // before the keys are read: they set the queue unless it is locked
      load_keys();
      // The picture format from outside counts for this run and locks the line in the menu. With PS2_PICTURE_FORMAT_KEEP=1 (a start window) it is the
-@@ -3278,6 +3516,7 @@
+@@ -3279,6 +3517,7 @@
      g_scale_locked = !ps2::os::env("PS2_SCALE").empty();
      if (!g_scale_locked && g_keys.scale >= 1) {
          ps2::os::set_env("PS2_SCALE", std::to_string(g_keys.scale));
@@ -1865,7 +1865,7 @@
          std::fprintf(stderr, "[video] resolution %dx from %s (scale = %d)\n", g_keys.scale, g_keys_path.c_str(), g_keys.scale);
      }
      // Who draws, the same way: PS2_GS when it is set, else the 'renderer' line of keys.ini, else the painter.
-@@ -3322,7 +3561,7 @@
+@@ -3323,7 +3562,7 @@
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
@@ -1874,7 +1874,7 @@
          fullscreen = true;
          std::fprintf(stderr, "[video] full screen from %s\n", g_keys_path.c_str());
      }
-@@ -3457,6 +3696,61 @@
+@@ -3458,6 +3697,61 @@
      return true;
  }
  
@@ -1936,7 +1936,7 @@
  #ifdef __linux__
  // A window run whose game stops (no new frame) used to stay silent: the owner closed the window, nothing answered, the compositor's
  // "not responding" window killed the process, and the log ended without a word about where the threads were. This watches the frame
-@@ -3687,13 +3981,13 @@
+@@ -3688,13 +3982,13 @@
      emulation.join();
      ps2::gs::close_backend();
      ps2::flush_memory_card();
