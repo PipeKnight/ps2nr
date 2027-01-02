@@ -144,7 +144,7 @@ def translate(build, elf):
     shutil.rmtree(fresh)
 
 
-def compile_game(build, base, disc, compiler, o, bar):
+def compile_game(build, base, disc, compiler, cpu, o, bar):
     bar(0.02, "Unpacking the engine")
     unpack_engine(build)
     third = build / "src/third_party"
@@ -159,7 +159,7 @@ def compile_game(build, base, disc, compiler, o, bar):
     env = dict(os.environ, NINJA_STATUS="[%f/%t] ")
     there = (build / "generated").is_dir() and any((build / "generated").glob("*.cpp"))
     configure = ["cmake", "-S", build / "src", "-B", build / "build", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_CXX_COMPILER={compiler}",
-                 f"-DCMAKE_CXX_FLAGS={' '.join(filter(None, (os.environ.get('CXXFLAGS', ''), FLAGS[o.cpu])))}", "-DPS2_REQUIRE_SDL2=ON"]
+                 f"-DCMAKE_CXX_FLAGS={' '.join(filter(None, (os.environ.get('CXXFLAGS', ''), FLAGS[cpu])))}", "-DPS2_REQUIRE_SDL2=ON"]
     make = ["cmake", "--build", build / "build", "-j", str(o.jobs), "--target"]
     bar(0.10, "Building the translator")
     if not (build / "build/build.ninja").is_file():
@@ -292,9 +292,17 @@ def clean(game, build, command, compiler, bar=lambda part, text: None):
 def prepare(o, game, bar):
     """The finished game: its folder, the command that starts it, its compiler"""
     disc, base = Disc(o.disc, game), o.setup_dir
-    if o.cpu == "auto" and (compiler := shutil.which(os.environ.get("CXX") or "clang++")):
-        o.cpu = best_cpu(compiler)
-    build, compiler = build_folder(base, disc, o.cpu)
+
+    def place():
+        compiler = shutil.which(os.environ.get("CXX") or "clang++")
+        cpu = best_cpu(compiler) if o.cpu == "auto" and compiler else o.cpu
+        return cpu, *build_folder(base, disc, cpu)
+
+    linux = sys.platform == "linux"
+    if linux:
+        import linux_tools  # only the package for Linux has it
+        linux_tools.use(base)
+    cpu, build, compiler = place()
     if build and kit.finished(build, RUNNER, f"game/{disc.program}"):
         print("Using the finished game", flush=True)
         command = command_of(build, disc, disc.plain(base, bar))
@@ -305,9 +313,15 @@ def prepare(o, game, bar):
         raise RuntimeError("The game is not set up yet, or its files were changed. Start it once without --direct")
     if os.environ.get(game["variable"] + "_TOOLS") == "tidied":
         raise kit.ToolsGone
+    if linux:
+        linux_tools.provide(base, lambda part, text: bar(0.02 * part, text))
+        cpu, build, compiler = place()
     missing = [name for name, there in (("Clang (clang++)", compiler), ("CMake", shutil.which("cmake")), ("Ninja", shutil.which("ninja"))) if not there]
+    if sys.platform == "darwin" and not shutil.which("sdl2-config") and not Path("/Library/Frameworks/SDL2.framework").exists():
+        missing.append("SDL2")
     if missing:
-        raise RuntimeError(f"This system lacks {', '.join(missing)}. The setup needs them to compile the game")
+        how = ". With Homebrew (brew.sh) the command is: brew install cmake ninja sdl2" if sys.platform == "darwin" else ""
+        raise RuntimeError(f"This system lacks {', '.join(missing)}. The setup needs them to compile the game{how}")
     bar(0.0, f"Setting up {game['title']}, {disc.edition['serial']}")
     build.mkdir(exist_ok=True)
     kit.begin(build)
@@ -315,7 +329,7 @@ def prepare(o, game, bar):
     for rest in build.glob("unseen-*"):
         shutil.rmtree(rest, ignore_errors=True)
     image = disc.plain(base, bar)
-    compile_game(build, base, disc, compiler, o, bar)
+    compile_game(build, base, disc, compiler, cpu, o, bar)
     command = command_of(build, disc, image)
     bar(0.75, "Starting the game once, unseen")
     if disc.edition["vectors"] == "boot":

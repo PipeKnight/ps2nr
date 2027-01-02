@@ -60,6 +60,16 @@ def fetch(url, expected, downloads, say):
             return target
         target.unlink()
     curl, error = shutil.which("curl"), ""
+    if not curl and sys.platform == "linux":
+        import linux_tools  # has a download without it
+        came = 0
+
+        def arrived(count):
+            nonlocal came
+            came += count
+            say(came >> 20)
+        linux_tools.download(url, expected, target, arrived)
+        return target
     if not curl:
         raise RuntimeError("This system lacks curl, which the setup needs for its downloads")
     for attempt in range(5):

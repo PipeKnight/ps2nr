@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = Path(__file__).resolve().parent
 SETUP = ("desktop.py", "game_disc.py", "setup_kit.py", "together.py", "patience.py", "libraries.py", "disc.py")
 UNIX = ("start_unix.py", "start_choices.py", "dialogs.py", "game_folder.py", "game_disc.py", "disc.py", "setup_kit.py", "together.py")
+LINUX = ("linux_tools.py", "linux-sdk.explicit")  # the build tools for a system without any
 ICONS = {"windows": b"\0\0\1\0", "linux": b"\x89PNG", "macos": b"icns"}
 KIT = ("StartProgram.cs", "StartWindow.cs", "GameFolder.cs", "DiscImage.cs")
 REGIONS = {"SLUS": "USA", "SCUS": "USA", "SLES": "Europe", "SCES": "Europe", "SLPS": "Japan", "SLPM": "Japan", "SCPS": "Japan",
@@ -229,6 +230,8 @@ def main():
         parts = support_files(o.support and o.support.resolve(), profile, o.version, o.sdk)
         out = o.out.resolve()
         if o.system != "windows":
+            if o.system == "linux" and o.sdk:
+                parts = {**{f"tools/{name}": text_of(SCRIPTS / name).encode("utf-8") for name in LINUX}, **parts}
             parts.update({f"start/{name}": text_of(SCRIPTS / name).encode("utf-8") for name in UNIX}, **{"start.json": about_start(profile, o.version, window)})
             out.mkdir(parents=True, exist_ok=True)
             made = (unix_package.macos(parts, profile["start"], icon, out, number_of(profile, o.version)) if o.system == "macos" else

@@ -36,7 +36,7 @@ Two numbers go into every report: how many features work without an adapter, and
 
 **Status.** Step 1 works: `python scripts/export_backend.py GAME FULL_COMMIT OUTPUT.zip --profile GAME.toml` exports the engine from such a file, and `scripts/game_profile.py` checks it. Steps 3 and 4 have begun: every export carries its capability report, each line says which test proves it, and a line without a test says why. The runner does not yet look at the computer it runs on, so "with a graphics card" is a condition and no finding. Step 2 works for the disc itself: `ps2run --check-disc IMAGE` answers in one line, with the exit code 0 or 1 for a setup, and a start from the image writes the same sentence into the log. It names the disc and refuses nothing by itself. It compares the names, the version and the length, and does not read the whole image, so a damaged file inside is not found. That an untried edition gets no hooks by address still rests on the code of each game. Step 7 works for the first adapter, the wide camera: `ps2widecameratest` shows memory without a known camera to every game and checks that nothing is written and the picture stays 4:3. Step 5 is not automated yet and follows with the shared settings (Milestone 3). Step 6 has its first half: [tests/whole_setup.py](../tests/whole_setup.py) takes a made-up game from a profile of a few lines to a finished game on three systems, in a folder with spaces, brackets and an umlaut. It closes the setup in the middle of the compiler, goes on, and starts it twice at once. The Windows program in front of it is tested by itself, not yet together with the whole build, and the setup is closed at one place, not at every step. Step 8 has not been run.
 
-**What a new game still has to bring.** This is the distance to the goal. Everything that is not in this table comes from the engine: menu, settings, controllers, sound, memory cards, quick saves, setup and start program. Of the 51 features in the list at the end of this page, 43 work without an adapter, 5 need one and 3 do not exist yet.
+**What a new game still has to bring.** This is the distance to the goal. Everything that is not in this table comes from the engine: menu, settings, controllers, sound, memory cards, quick saves, setup and start program. Of the 52 features in the list at the end of this page, 44 work without an adapter, 5 need one and 3 do not exist yet.
 
 | What | How much work | When it is needed |
 |---|---|---|
@@ -48,7 +48,7 @@ Two numbers go into every report: how many features work without an adapter, and
 | Code that the game loads later, as modules, second programs or parts that replace each other | `scripts/port.sh` translates it, the shared setup does not yet | Some games. Until then it is translated while the game runs |
 | Repairs of the engine that only this game needs | `profiles/GAME.diff` | Unknown before the trial. The profiles in ps2nr change between about 360 and 3,500 lines of the engine, and a part of that is adapters |
 | Adapters: wide camera, 60 pictures in a game made for 50, trigger travel, skipping the films, more pictures than the game draws | A few lines to some hundred each | Never to play. Each one only switches its own feature on |
-| Build tools on Linux and macOS | Clang, CMake, Ninja and SDL2 have to be on the player's system. My released ports fetch them on Linux, the shared setup does not yet | For a player who has none, as on SteamOS |
+| Build tools on macOS | Apple's command line tools, CMake, Ninja and SDL2 have to be there. The setup says how to install them | For a player on a Mac. On Windows and Linux the setup fetches what is missing |
 | Work around a release: README, pages in the launchers, build jobs | Each port still has its own | For a release |
 
 Nobody has taken a real game this way yet. So the table says what is known to be missing, and the first trial will add to it.
@@ -158,7 +158,8 @@ This is the report for a racing game without a profile. A test keeps this table 
 | One folder for everything on Windows, which the player chooses and can move | Working: with a package that builds `scripts/GameFolder.cs` into its start program | `tests/game_folder.ps1` |
 | A wrong disc image is named before the setup begins, on Windows | Working: with a package that builds `scripts/DiscImage.cs` into its start program | `tests/disc_image.ps1` |
 | Start program on Windows: a second start, a failed setup and its end are handled | Working: with a package that builds `scripts/StartProgram.cs` into its EXE | `tests/start_program.ps1` |
-| Start program on Linux and macOS: disc image, settings and folder in the desktop's own dialogs, as tar.gz, AppImage and app | Working: with a package that `scripts/start_program.py` makes, on a system with the build tools | `tests/start_unix.py` |
+| Start program on Linux and macOS: disc image, settings and folder in the desktop's own dialogs, as tar.gz, AppImage and app | Working: with a package that `scripts/start_program.py` makes | `tests/start_unix.py` |
+| Build tools for a Linux system that has none, without administrator rights | Working: with a package that `scripts/start_program.py --sdk` makes, on a PC with an Intel or AMD processor | `tests/bare_linux.py` |
 | Setup from the disc image to the finished game, with nothing but a profile; closed, it goes on where it was | Working: with a package that `scripts/start_program.py --sdk` makes | `tests/whole_setup.py` |
 <!-- end -->
 

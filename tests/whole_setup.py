@@ -83,26 +83,23 @@ def run(*command, **options):
     return done.returncode, done.stdout
 
 
-def main():
-    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # a log of Windows has its own code page otherwise, without most letters
-    began = time.monotonic()
+def packages(appimage=False):
+    """The package for this system, unpacked in WORK, which is made anew"""
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
-
-    # the package
     (WORK / "made-up.toml").write_text(PROFILE, encoding="utf-8")
     revision = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
     code, out = run(sys.executable, "-B", ROOT / "scripts/export_backend.py", "made-up", revision, WORK / "engine.zip", "--profile", WORK / "made-up.toml")
     check(code == 0, "the engine is exported for the profile", out)
     more = ()
-    if sys.platform == "linux":
+    if appimage:
         (WORK / "icon.png").write_bytes(picture())
         more = ("--appimage", "--icon", WORK / "icon.png")
     code, out = run(sys.executable, "-B", ROOT / "scripts/start_program.py", "--profile", WORK / "made-up.toml", "--version", "1.0.0", "--sdk", WORK / "engine.zip", "--out", WORK / "out", *more)
     check(code == 0, "the package is made from the profile and the engine alone", out)
     package = WORK / "package"
     if failed:
-        return
+        return package
     if os.name == "nt":
         with zipfile.ZipFile(WORK / "out/support.zip") as archive:
             archive.extractall(package)
@@ -113,6 +110,15 @@ def main():
     else:
         with tarfile.open(WORK / "out/MadeupGameRecomp-Linux-x64.tar.gz") as archive:
             archive.extractall(package, filter="tar")
+    return package
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # a log of Windows has its own code page otherwise, without most letters
+    began = time.monotonic()
+    package = packages(appimage=sys.platform == "linux")
+    if failed:
+        return
 
     data, base = WORK / "player's data", WORK / "player's data/cache/setup"
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PS2_", "MADE_UP"))}

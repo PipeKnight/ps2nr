@@ -322,7 +322,14 @@ id = "setup.program-unix"
 name = "Start program on Linux and macOS: disc image, settings and folder in the desktop's own dialogs, as tar.gz, AppImage and app"
 found = ["scripts/start_unix.py", "class StartProgram"]
 test = "tests/start_unix.py"
-with = "a package that `scripts/start_program.py` makes, on a system with the build tools"
+with = "a package that `scripts/start_program.py` makes"
+
+[[feature]]
+id = "setup.tools-linux"
+name = "Build tools for a Linux system that has none, without administrator rights"
+found = ["scripts/linux_tools.py", "def provide("]
+test = "tests/bare_linux.py"
+with = "a package that `scripts/start_program.py --sdk` makes, on a PC with an Intel or AMD processor"
 
 [[feature]]
 id = "setup.kit"

@@ -4,6 +4,7 @@ It asks for the disc image, the settings and the folder, remembers them, and han
 stand in start.json, which scripts/start_program.py writes from the profile. AppRun starts this program, which lies in a folder of its own
 (start/), so that a game's own setup in tools/ can have files of the same names. docs/start-program.md says what the parts expect
 of each other. It works with every Python from 3.9 on: that one comes with Apple's tools."""
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -145,9 +146,9 @@ class StartProgram:
     def place(self):
         """The folder for the game's files at the first start, or None"""
         typed, said, gone = self.folder.usual, None, self.folder.noted()
-        space = self.about["space"]
+        self.count_tools()
         while True:
-            words = (f"Where should the game's files go?\n\nThe compiled game takes about {game_folder.size(space[1] << 20)}, and the setup needs {game_folder.size(space[0] << 20)} free. "
+            words = (f"Where should the game's files go?\n\nThe compiled game takes about {game_folder.size(self.folder.kept)}, and the setup needs {game_folder.size(self.folder.needed)} free. "
                      "Memory card, keys, quick saves and logs go into the same folder. Deleting it removes the game.")
             if gone:
                 words += f"\nThe folder used so far is not there: {gone}"
@@ -166,6 +167,18 @@ class StartProgram:
                 said = None
             except game_folder.Unfit as error:
                 said = str(error)
+
+    def count_tools(self):
+        """A Linux system without build tools gets a set of its own, which needs room too"""
+        file = ROOT / "tools/linux_tools.py"
+        if sys.platform != "linux" or not file.is_file():
+            return
+        spec = importlib.util.spec_from_file_location("linux_tools", file)
+        tools = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tools)
+        if tools.system_tools():
+            self.folder.needed += tools.SPACE
+            self.folder.kept += tools.STAYS
 
     def ask_to_move(self, data):
         fresh = self.screen.folder("New folder for the game's files", data.parent)

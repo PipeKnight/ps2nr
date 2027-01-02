@@ -39,7 +39,7 @@ The same command makes the packages for the system it runs on, or for another on
 - While the setup runs, a window shows how far it is. On a Mac that is one of the Terminal.
 - The usual folder is `~/.local/share/SomeGameRecomp`, or `~/Library/Application Support/SomeGameRecomp`. The first start asks for it.
 - `SOME_GAME_DATA` in the environment does the same as `--data-dir`.
-- There is no `portable.ps1`. The setup uses Clang, CMake, Ninja and SDL2 of the system.
+- There is no `portable.ps1`. The setup uses Clang, CMake, Ninja and SDL2 of the system. If one of them is missing on a Linux PC, it downloads a set of its own, about 320 MB from conda-forge, and needs no administrator rights ([scripts/linux_tools.py](../scripts/linux_tools.py)). The set lies in the game's folder, or in `~/.local/share/game-build-tools` when that folder has a character in its name that CMake cannot work with. [tests/bare_linux.py](../tests/bare_linux.py) does all of it in an empty system. On a Mac the setup says what to install.
 
 ## Options
 
@@ -117,7 +117,7 @@ A game never goes into the folder of another one, and not into a folder inside i
 
 ## Not in it yet
 
-- Build tools for a Linux or macOS system that has none. The shared setup runs there with the system's own compiler.
+- CMake, Ninja and SDL2 for a Mac that has none, and the tools for Linux on other processors than Intel's and AMD's.
 - Nobody has looked at the dialogs on a real desktop yet. The tests use programs in their place.
 - The shared setup does not delete the build tools on Windows when it is done, as my released ports do.
 - It translates the boot program only, not code that a game loads later.

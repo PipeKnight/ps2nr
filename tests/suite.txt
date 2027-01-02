@@ -238,6 +238,7 @@ push  tests/setup_libraries.py
 push  tests/start_settings.py
 push  @seconds=900 tests/start_kit.py
 push  tests/start_unix.py
+push  @linux tests/linux_tools.py
 push  @windows tests/start_window.ps1
 push  @windows tests/game_folder.ps1
 push  @windows tests/disc_image.ps1
@@ -351,6 +352,7 @@ own   tests/ee_tier1_suite.py          # after scripts/autotests.py
 own   tests/vu_efu.py                  # after scripts/autotests.py vu/lower/efu
 own   ps2sanitizertest                 # makes faults on purpose; tests/suite.py --sanitized runs it first
 own   tests/disc_layer1_cases.py       # after scripts/autotests.py cpu/ee/alu
+own   tests/bare_linux.py              # in a container without build tools (ci.yml, bare-linux)
 own   tests/win_imports.py             # reads a Windows ps2run.exe
 own   ps2snapshottest                  # tests/run_ahead.py drives it
 own   ps2audiomenutest                 # tests/audio_menu.py drives it
