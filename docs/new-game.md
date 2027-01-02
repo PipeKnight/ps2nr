@@ -36,7 +36,7 @@ Two numbers go into every report: how many features work without an adapter, and
 
 **Status.** Step 1 works: `python scripts/export_backend.py GAME FULL_COMMIT OUTPUT.zip --profile GAME.toml` exports the engine from such a file, and `scripts/game_profile.py` checks it. Steps 3 and 4 have begun: every export carries its capability report, each line says which test proves it, and a line without a test says why. The runner does not yet look at the computer it runs on, so "with a graphics card" is a condition and no finding. Step 2 works for the disc itself: `ps2run --check-disc IMAGE` answers in one line, with the exit code 0 or 1 for a setup, and a start from the image writes the same sentence into the log. It names the disc and refuses nothing by itself. It compares the names, the version and the length, and does not read the whole image, so a damaged file inside is not found. That an untried edition gets no hooks by address still rests on the code of each game. Step 7 works for the first adapter, the wide camera: `ps2widecameratest` shows memory without a known camera to every game and checks that nothing is written and the picture stays 4:3. Step 5 is not automated yet and follows with the shared settings (Milestone 3). Step 6 has its first half: [tests/whole_setup.py](../tests/whole_setup.py) takes a made-up game from a profile of a few lines to a finished game on three systems, in a folder with spaces, brackets and an umlaut. It closes the setup in the middle of the compiler, goes on, and starts it twice at once. The Windows program in front of it is tested by itself, not yet together with the whole build, and the setup is closed at one place, not at every step. Step 8 has not been run.
 
-**What a new game still has to bring.** This is the distance to the goal. Everything that is not in this table comes from the engine: menu, settings, controllers, sound, memory cards, quick saves, setup and start program. Of the 52 features in the list at the end of this page, 44 work without an adapter, 5 need one and 3 do not exist yet.
+**What a new game still has to bring.** This is the distance to the goal. Everything that is not in this table comes from the engine: menu, settings, controllers, sound, memory cards, quick saves, setup and start program. Of the 53 features in the list at the end of this page, 45 work without an adapter, 5 need one and 3 do not exist yet.
 
 | What | How much work | When it is needed |
 |---|---|---|
@@ -46,7 +46,7 @@ Two numbers go into every report: how many features work without an adapter, and
 | `entries.txt`: code that the translator does not find in the boot program | `scripts/port.sh` collects it while it plays | Often. Without it this code is translated while the game runs, which can stutter |
 | A route through the game (`vectors = "drive"` and `[[setup.drive]]`) | The button presses from the start to a race or a fight, as lines of the profile | When the game packs its vector programs. Of the 23 boot programs I looked at, 5 |
 | A finder of its own (`vectors = "own"`), and with it a `tools/desktop.py` of its own | Code for this game | When a route does not reach enough |
-| Code that the game loads later, as modules, second programs or parts that replace each other | `scripts/port.sh` translates it. The shared setup keeps what it meets on a route, and nothing else yet | Some games. The rest is translated while the game runs |
+| Code that the game loads later | Nothing for relocatable modules (SNR2, xff2): the setup takes them from the disc. For programs that the boot program starts, their names: `programs = ["MAIN.ELF"]` in `[setup]`. For parts that are unpacked in memory and replace each other, a route | Some games. What is missing is translated while the game runs |
 | Repairs of the engine that only this game needs | `profiles/GAME.diff` | Unknown before the trial. The profiles in ps2nr change between about 360 and 3,500 lines of the engine, and a part of that is adapters |
 | Adapters: wide camera, 60 pictures in a game made for 50, trigger travel, skipping the films, more pictures than the game draws | A few lines to some hundred each | Never to play. Each one only switches its own feature on |
 | Build tools on macOS | Apple's command line tools, CMake, Ninja and SDL2 have to be there. The setup says how to install them | For a player on a Mac. On Windows and Linux the setup fetches what is missing |
@@ -63,7 +63,7 @@ A vector program that nobody prepared is compiled while the player drives, and t
 | `vectors` | What the setup does |
 |---|---|
 | `"boot"` | Starts the runner with `PS2_VU_PREPARE=boot`. It finds the programs in the player's own boot program, without any address. Try this first: the log says how many it found, and warns when there are none. |
-| `"drive"` | Plays this edition unseen by the routes in `[[setup.drive]]` and keeps what ran, loaded code too. Scenes it does not reach stay unprepared. |
+| `"drive"` | Plays this edition unseen by the routes in `[[setup.drive]]` and keeps what ran, loaded code too. Scenes it does not reach stay unprepared. A route can name editions of the other kinds too, with `discs`. |
 | `"own"` | Finds them its own way, for example in memory after the game has unpacked its code, and hands over a folder with `PS2_VU_PREPARE=FOLDER`. |
 | `"none"` | Nothing: the game sends no programs to the vector units. |
 
@@ -162,6 +162,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | A wrong disc image is named before the setup begins, on Windows | Working: with a package that builds `scripts/DiscImage.cs` into its start program | `tests/disc_image.ps1` |
 | Start program on Windows: a second start, a failed setup and its end are handled | Working: with a package that builds `scripts/StartProgram.cs` into its EXE | `tests/start_program.ps1` |
 | Start program on Linux and macOS: disc image, settings and folder in the desktop's own dialogs, as tar.gz, AppImage and app | Working: with a package that `scripts/start_program.py` makes | `tests/start_unix.py` |
+| Code that a game loads after its boot program is compiled by the setup | Working: with relocatable modules (SNR2, xff2); further programs need their names in the profile, and code that a game unpacks in memory needs a route | `tests/setup_later.py` |
 | Build tools for a Linux system that has none, without administrator rights | Working: with a package that `scripts/start_program.py --sdk` makes, on a PC with an Intel or AMD processor | `tests/bare_linux.py` |
 | Setup from the disc image to the finished game, with nothing but a profile; closed, it goes on where it was | Working: with a package that `scripts/start_program.py --sdk` makes | `tests/whole_setup.py` |
 <!-- end -->

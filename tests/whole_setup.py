@@ -22,7 +22,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
 import setup_kit as kit  # noqa: E402
-from exec_chain import T0, T1, T2, T3, addiu, bne, i_type, li32, lw, sw  # noqa: E402
+from exec_chain import boot_elf, T0, T1, T2, T3, addiu, bne, i_type, li32, lw, sw  # noqa: E402
 from run_ahead_elf import pixel_program  # noqa: E402
 
 WORK = ROOT / "build" / "whole setup ü [1]"
@@ -36,6 +36,7 @@ vectors = "boot"
 serial = "SLUS-00000"
 vectors = "drive"
 [setup]
+programs = ["SECOND.ELF"]
 environment = { PS2_MADE_UP = "one two"%s }
 [[setup.drive]]
 pictures = 120
@@ -76,12 +77,15 @@ def packed_program():
     return pixel_program(code, {0x100400: struct.pack(f"<{len(words)}I", *(w ^ 0x5A5A5A5A for w in words))})
 
 
-def image(name, boot, program=boot_program):
+def image(name, boot, program=boot_program, **more):
     folder = WORK / name
     folder.mkdir()
     (folder / boot).write_bytes(program())
     (folder / "FILLER.BIN").write_bytes(bytes(3 << 20))
-    subprocess.run([sys.executable, ROOT / "scripts/mkiso.py", WORK / f"{name}.iso", folder / boot, folder / "FILLER.BIN"], check=True, capture_output=True)
+    others = [folder / file.replace("_dot_", ".") for file in more]
+    for file, data in zip(others, more.values()):
+        file.write_bytes(data)
+    subprocess.run([sys.executable, ROOT / "scripts/mkiso.py", WORK / f"{name}.iso", folder / boot, folder / "FILLER.BIN", *others], check=True, capture_output=True)
     return WORK / f"{name}.iso"
 
 
@@ -243,14 +247,15 @@ def main():
     compiled = sum(int(n) for n in re.findall(r" (\d+) new vector programs compiled in ", out))  # in one library or in several, as the compiler keeps up
     check(code == 0 and "3 vector programs to prepare" in out and compiled == 3, "the finished game can still compile new vector programs", out[-3000:])
 
-    # an edition whose vector programs are packed: the setup plays it. It is a second game to compile, so one system has to be enough
+    # an edition that is a loader: it starts a second program, whose vector programs are packed. The setup translates both and plays them. It is a second game to compile, so one system has to be enough
     if sys.platform == "linux":
         there = dict(env, MADE_UP_DATA=str(WORK / "other edition"))
-        code, out = run(*setup, "--prepare", "--disc", image("packed", "SLUS_000.00", packed_program), env=there, timeout=2000)
+        code, out = run(*setup, "--prepare", "--disc", image("packed", "SLUS_000.00", boot_elf, SECOND_dot_ELF=packed_program()), env=there, timeout=2000)
         check(code == 0 and "3 vector programs ready" in out, "packed vector programs are found by playing unseen", out[-6000:])
         check(re.search(r"^progress [\d.]+ Playing the game unseen, picture \d+ of 120", out, re.M), "the bar says so", out[-3000:])
         found = list((WORK / "other edition").rglob("prepare-drive-1.log"))
-        check(bool(found), "its log is kept", "")
+        text = found[0].read_text(encoding="utf-8", errors="replace") if found else ""
+        check("as program prog_SECOND_ELF" in text and "no translated code" not in text, "the second program is started, and it was translated before", text[-3000:])
 
     program = builds[0] / "game/SLES_000.00"
     whole = program.read_bytes()

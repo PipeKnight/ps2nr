@@ -120,4 +120,4 @@ A game never goes into the folder of another one, and not into a folder inside i
 - CMake, Ninja and SDL2 for a Mac that has none, and the tools for Linux on other processors than Intel's and AMD's.
 - Nobody has looked at the dialogs on a real desktop yet. The tests use programs in their place.
 - The shared setup does not delete the build tools on Windows when it is done, as my released ports do.
-- It translates the boot program only, not code that a game loads later.
+- It translates the boot program, the relocatable modules on the disc and the programs that the profile names. Code that a game unpacks in memory is only found on a route.

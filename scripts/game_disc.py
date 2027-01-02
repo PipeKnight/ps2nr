@@ -2,6 +2,7 @@
 same for Windows. game: {"title": words, "discs": [{"serial": "SLES-00000", "programs": ["SLES_000.00"]}]}"""
 import os
 import re
+import shutil
 
 import disc as discs
 import setup_kit as kit
@@ -76,6 +77,36 @@ class Disc:
             self.image.file.close()
         except SystemExit as error:  # disc.py ends with the reason
             raise kit.WrongDisc(f"The disc image cannot be read: {error}") from None
+
+    def later(self, folder, programs):
+        """The code that the game loads after its boot program, in folder, and the translator's options for it: relocatable modules (SNR2, xff2), if the
+        boot program knows such, and the programs that the profile names. What a game unpacks in memory is not on the disc in this form."""
+        options = []
+        for name in "modules", "programs":
+            shutil.rmtree(folder / name, ignore_errors=True)  # of a setup that was closed
+        self.image, _ = open_image(self.path)
+        try:
+            if b"SNR2" in self.elf or b"xff2" in self.elf:
+                discs.modules(self.image, str(folder / "modules"))
+                if any((folder / "modules").iterdir()):
+                    options += ["--modules", folder / "modules"]
+            for name in programs:
+                entry = self.image.find(name)
+                if not entry:
+                    print(f"{name} is not on this disc", flush=True)  # another edition can have it
+                    continue
+                data = self.read(entry)
+                if data[:4] != b"\x7fELF":
+                    raise kit.WrongDisc(f"The disc image is damaged: {name} is not a program")
+                (folder / "programs").mkdir(parents=True, exist_ok=True)
+                (folder / "programs" / entry[0].split("/")[-1].upper()).write_bytes(data)
+            if (folder / "programs").is_dir():
+                options += ["--programs", folder / "programs"]
+        except SystemExit as error:  # disc.py ends with the reason
+            raise kit.WrongDisc(f"The disc image cannot be read: {error}") from None
+        finally:
+            self.image.file.close()
+        return options
 
     def read(self, entry):
         self.image.file.seek(entry[2] * 2048)

@@ -59,7 +59,7 @@ def shared_setup(folder):
             archive.writestr("engine-1/CMakeLists.txt", "")
         return "--sdk", folder / name
 
-    ready = SMALL + 'vectors = "boot"\n[setup]\nenvironment = { PS2_A = "1" }\n'
+    ready = SMALL + 'vectors = "boot"\n[setup]\nenvironment = { PS2_A = "1" }\nprograms = ["DATA/MAIN.ELF"]\n'
     sdk, text = engine("sdk.zip", "made-up"), SMALL.replace('serial', 'vectors = "drive"\nserial')
     out = folder / "shared"
     done = make(folder, ready, *sdk, "--out", out, own=())
@@ -67,7 +67,7 @@ def shared_setup(folder):
     with zipfile.ZipFile(out / "support.zip") as archive:
         names, about = archive.namelist(), json.loads(archive.read("game.json"))
     check(names == ["engine.zip", "game.json", "portable.ps1", *(f"tools/{n}" for n in sorted(start_program.SETUP))], "has the whole setup", str(names))
-    check(about["discs"] == [{"serial": "SLES-00000", "programs": ["SLES_000.00"], "vectors": "boot", "drive": []}] and about["environment"] == {"PS2_A": "1"} and about["version"] == "1.2.3-dev", "and knows the game", str(about))
+    check(about["discs"] == [{"serial": "SLES-00000", "programs": ["SLES_000.00"], "vectors": "boot", "drive": [], "later": ["DATA/MAIN.ELF"]}] and about["environment"] == {"PS2_A": "1"} and about["version"] == "1.2.3-dev", "and knows the game", str(about))
     refused("an engine for another game", "is for other", make(folder, ready, *engine("other.zip", "other"), own=()))
     (folder / "plain.zip").write_bytes(b"no zip")
     refused("an engine that is none", "start program: ", make(folder, ready, "--sdk", folder / "plain.zip", own=()))
@@ -82,6 +82,14 @@ def shared_setup(folder):
             check(False, f"refused in a route: {wrong}")
         except ValueError as error:
             check("is no press such as" in str(error), f"refused in a route: {wrong}", str(error))
+    for wrong in ('"cdrom0:MAIN.ELF"', '"../MAIN.ELF"', '"A/MAIN.ELF", "B/main.elf"', "5"):
+        try:
+            parse(text + f"\n[setup]\nprograms = [{wrong}]\n", "made-up")
+            check(False, f"refused as programs: {wrong}")
+        except ValueError as error:
+            check("programs holds files" in str(error) or "same file name" in str(error), f"refused as programs: {wrong}", str(error))
+    named = parse(text.replace('"drive"', '"boot"', 1) + route + 'discs = ["SLES-00000"]\n', "made-up")
+    check(named["setup"]["drive"][0]["discs"] == ["SLES-00000"], "an edition of another kind can have a route when it is named")
     try:
         parse(text.replace('"drive"', '"boot"', 1) + route, "made-up")
         check(False, "refused: a route without an edition that takes it")

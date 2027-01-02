@@ -39,11 +39,14 @@ stays in profiles/GAME.diff. An almost empty profile is enough:
     [setup]                          # optional, for the setup that every game shares (scripts/desktop.py):
     environment = { PS2_PAD_PEDAL_RANGE = "22-97,22-97" }   # switches of the engine that this game needs
 
-    [[setup.drive]]                  # for editions with vectors = "drive": what the setup plays unseen. Several tables are played one after another
+    programs = ["MAIN.ELF"]          #   optional: programs on the disc that the boot program starts (LoadExecPS2), so that they are translated as well
+
+    [[setup.drive]]                  # for editions with vectors = "drive", and others that are named: what the setup plays unseen. Code that the game
+                                     # unpacks in memory is found this way too. Several tables are played one after another
     pictures = 15000                 #   how long
     presses = ["1150:cross:12", "9000:lx:255:40"]   # PICTURE:BUTTON:PICTURES, or PICTURE:STICK:VALUE:PICTURES, as ps2run --press and --axis take them
     clock = 17000                    #   optional: the console's clock at the start (ps2run --rtc). Record the route with the same one
-    discs = ["SLES-00000"]           #   optional: only for these editions
+    discs = ["SLES-00000"]           #   optional: for these editions, instead of all with vectors = "drive"
 
     [[start.setting]]                # optional: a setting of this game's own setup, beside those that every game has
     name = "controls"
@@ -62,7 +65,7 @@ ACHIEVEMENTS = {"id": int, "names": list}
 DISC = {"serial": str, "boot": str, "also": list, "vectors": str, "tested": list}
 VECTORS = ("boot", "drive", "own", "none")
 START = {"title": str, "folder": str, "card": str, "variable": str, "id": str, "images": list, "note": str, "space": list, "setting": list}
-SETUP = {"environment": dict, "drive": list}
+SETUP = {"environment": dict, "drive": list, "programs": list}
 DRIVE = {"pictures": int, "presses": list, "clock": int, "discs": list}
 BUTTON = "(?:select|l3|r3|start|up|right|down|left|l2|r2|l1|r1|triangle|circle|cross|square|lup|ldown|lleft|lright)"
 PRESS = re.compile(rf"(?:p[1-4]:)?(\d+):{BUTTON}(?:\+{BUTTON})*:\d+|(\d+):[rl][xy]:(?:\d|\d\d|1\d\d|2[0-4]\d|25[0-5]):\d+")
@@ -158,10 +161,17 @@ def setup_of(raw, discs, where):
             if not form or int(form[1] or form[2]) >= pictures:
                 raise ProfileError(f"{here}: {press!r} is no press such as 1150:cross:12 or 9000:lx:255:40 before picture {pictures}")
         mine = drive.get("discs", known)
-        if not mine or not all(serial in known for serial in mine):
-            raise ProfileError(f"{here}: it has to be for discs of this profile with vectors = \"drive\"")
+        if not mine or not all(serial in [d["serial"] for d in discs] for serial in mine):
+            raise ProfileError(f"{here}: discs has to name editions of this profile. Without it the route is for those with vectors = \"drive\"")
         drives.append({"pictures": pictures, "presses": presses, "clock": drive.get("clock", 17000), "discs": mine})
-    return {"environment": environment, "drive": drives}
+    programs = table.get("programs", [])
+    for name in programs:
+        if not isinstance(name, str) or not re.fullmatch(r"(?:[A-Za-z0-9_]{1,31}/)*[A-Za-z0-9_]+\.?[A-Za-z0-9_]*", name):
+            raise ProfileError(f"{where}, [setup]: programs holds files on the disc such as \"DATA/MAIN.ELF\", not {name!r}")
+    last = [name.split("/")[-1].upper() for name in programs]
+    if len(set(last)) != len(last):
+        raise ProfileError(f"{where}, [setup]: two programs have the same file name, and the engine knows them by that alone")
+    return {"environment": environment, "drive": drives, "programs": programs}
 
 
 def parse(text, name):

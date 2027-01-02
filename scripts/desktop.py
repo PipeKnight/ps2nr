@@ -33,7 +33,7 @@ RUNNER = "build/ps2run" + EXE
 # Never without -ffp-contract=off: joined operations round in another way than the console does.
 FLAGS = {"sse2": "-ffp-contract=off", "sse4.1": "-msse4.1 -ffp-contract=off", "avx2": "-mavx2 -ffp-contract=off"}
 # What only the compiler needed, in the folder of a build. The runner, its libraries and the compiled vector programs stay.
-COMPILED = ("src", "generated", "build/CMakeFiles", "build/CMakeCache.txt", "build/cmake_install.cmake", "build/build.ninja", "build/.ninja_deps", "build/.ninja_log",
+COMPILED = ("src", "generated", "later", "build/CMakeFiles", "build/CMakeCache.txt", "build/cmake_install.cmake", "build/build.ninja", "build/.ninja_deps", "build/.ninja_log",
             "build/eerecomp", "build/eerecomp.exe", "build/libps2game.a", "build/libps2runtime.a")
 
 
@@ -75,7 +75,7 @@ def build_folder(base, disc, cpu):
     # without the lines that name the compiler's own folder: moved together with it, a finished build stays valid
     key.update(b"\n".join(line.strip() for line in said.splitlines() if not line.startswith((b"InstalledDir:", b"Configuration file:"))))
     key.update(f"{cpu} {os.environ.get('CXXFLAGS', '')}".encode())
-    for file in ("engine.zip", "game.json", "entries.txt", "tools/desktop.py", "tools/libraries.py"):
+    for file in ("engine.zip", "game.json", "entries.txt", "tools/desktop.py", "tools/game_disc.py", "tools/libraries.py"):
         if (ROOT / file).is_file():
             key.update(f"{file} {kit.digest(ROOT / file)}\n".encode())
     return base / key.hexdigest()[:20], compiler
@@ -124,11 +124,11 @@ def steps(command, show, env=None):
         raise subprocess.CalledProcessError(part.returncode, command)
 
 
-def translate(build, elf):
-    """The boot program as C++. Files that did not change keep their time, so that Ninja does not compile them again."""
+def translate(build, elf, later):
+    """The boot program as C++, and the code that it loads later. Files that did not change keep their time, so that Ninja does not compile them again."""
     fresh, generated = build / "generated.new", build / "generated"
     shutil.rmtree(fresh, ignore_errors=True)
-    command = [build / ("build/eerecomp" + EXE), elf, "--out", fresh]
+    command = [build / ("build/eerecomp" + EXE), elf, *later, "--out", fresh]
     if (ROOT / "entries.txt").is_file():  # places in the program where code begins that the translator does not find by itself
         command += ["--entries", ROOT / "entries.txt"]
     steps(command, lambda *_: None)
@@ -168,7 +168,7 @@ def compile_game(build, base, disc, compiler, cpu, o, bar):
         steps([*configure, f"-DPS2_GENERATED={(build / 'generated').as_posix() if there else ''}"], lambda *_: None, env)
     steps([*make, "eerecomp"], lambda done, text: bar(0.10 + 0.06 * done, f"Building the translator, {text}"), env)
     bar(0.16, "Translating the game")
-    translate(build, elf)
+    translate(build, elf, disc.later(build / "later", disc.edition["later"]))
     bar(0.18, "Compiling the game")
     steps([*configure, f"-DPS2_GENERATED={(build / 'generated').as_posix()}"], lambda *_: None, env)
     steps([*make, "ps2run"], lambda done, text: bar(0.18 + 0.57 * done, f"Compiling the game, {text}"), env)
@@ -391,12 +391,14 @@ def prepare(o, game, bar):
     compile_game(build, base, disc, compiler, cpu, o, bar)
     command = command_of(build, disc, image)
     bar(0.75, "Starting the game once, unseen")
-    if disc.edition["vectors"] in ("boot", "drive"):
+    boot, routes = disc.edition["vectors"] == "boot", disc.edition["drive"]
+    if boot or routes:
+        share = 0.3 if boot and routes else 0.0  # of the bar from 0.75 to 0.95, for the vector programs of the boot program
         try:
-            if disc.edition["vectors"] == "boot":
-                prepare_vectors(game, build, command, compiler, o.jobs, bar)
-            else:
-                prepare_drive(game, build, command, compiler, o.jobs, disc.edition["drive"], bar)
+            if boot:
+                prepare_vectors(game, build, command, compiler, o.jobs, (lambda part, text: bar(0.75 + share * (part - 0.75), text)) if routes else bar)
+            if routes:
+                prepare_drive(game, build, command, compiler, o.jobs, routes, lambda part, text: bar(0.95 - (1 - share) * (0.95 - part), text))
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             if not starts(game, build, command, compiler):
                 raise

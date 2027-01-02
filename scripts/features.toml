@@ -325,6 +325,13 @@ test = "tests/start_unix.py"
 with = "a package that `scripts/start_program.py` makes"
 
 [[feature]]
+id = "setup.later-code"
+name = "Code that a game loads after its boot program is compiled by the setup"
+found = ["scripts/game_disc.py", "def later("]
+test = "tests/setup_later.py"
+with = "relocatable modules (SNR2, xff2); further programs need their names in the profile, and code that a game unpacks in memory needs a route"
+
+[[feature]]
 id = "setup.tools-linux"
 name = "Build tools for a Linux system that has none, without administrator rights"
 found = ["scripts/linux_tools.py", "def provide("]
