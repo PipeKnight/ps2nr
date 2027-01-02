@@ -58,6 +58,15 @@ Two pieces that the games have already worked out belong here, in this order:
 | 2 · Pilot | WRC 3 and WRC 4 | Wave 1 has worked, and the parts of Milestone 3 that players notice are done: settings in F1 and `keys.ini`, sound and saves |
 | 3 · The others | By families: Tokyo Xtreme Racer with Kaido, then TOCA, then the rest | The pilot has been out for one to two weeks without serious complaints |
 
+Four profiles have changed on purpose since they were made: joining two fields (`PS2_FIELD_LINES`, `PS2_FIELD_MOTION`) is now shared code, and with `PS2_FIELD_LINES=1` their window presents through WebGPU. Before one of these games moves, its recorded pictures have to be compared again with its present version, and window pictures as well, because `--frames-dir` holds single fields:
+
+| Game | What changed in its profile | To compare before the move |
+|---|---|---|
+| Battle Gear 3 | its own copy of the rule gave way to the shared one | recorded race and window pictures with `PS2_FIELD_LINES=1` and `PS2_FIELD_MOTION=2`: running digits, bridge, signs |
+| Wangan Midnight | the same | recorded race and window pictures with `PS2_FIELD_MOTION=1`: dashboard and lettering over a moving picture |
+| Kaido Battle 2 | the same | recorded race and window pictures with the settings of its released version |
+| Enthusia | an older form without the protection of lettering; the shared one has it | recorded race, window pictures, and the whole picture (`PS2_FULL_PICTURE`) with and without the two settings |
+
 Milestones 4 to 7 are not waited for. Games get them later as ordinary updates. Until its wave begins, no game repository is changed for the move.
 
 **Every game has to meet these conditions:**
