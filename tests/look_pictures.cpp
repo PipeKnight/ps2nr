@@ -1,9 +1,11 @@
 // What the picture looks make of a picture of a game: a PPM file as the game draws it, enlarged to a window by the present passes (blit.wgsl, fsr1.wgsl) and
 // written as PPM files to look at. With a second picture of the same moment at a higher resolution it also says how close each look comes to that one.
+//   ps2lookpictures time <blit.wgsl> <fsr1.wgsl> <width>x<height of the game's picture> <width>x<height of the window>   what each look costs on this graphics chip
 //   ps2lookpictures <blit.wgsl> <fsr1.wgsl> <picture.ppm> <width>x<height> <output prefix> [<the same moment at a higher resolution.ppm>]
 // The distance is the mean squared error of the brightness, as PSNR in dB (more is closer): of the whole picture, and of its edges alone, where looks differ.
 #include "present_pass.hpp"
 
+#include <chrono>
 #include <cmath>
 
 namespace {
@@ -60,9 +62,93 @@ void closeness(const Pixels &a, const Pixels &truth, std::uint32_t w, std::uint3
     whole = db(all, std::size_t{w - 2} * (h - 2)), edges = db(edge, n);
 }
 
+struct Look { const char *name; std::uint32_t options; };
+constexpr Look kLooks[] = {{"crisp", 0}, {"soft", 2}, {"sharp", 4}, {"sharp_edges", 5}, {"fsr1-strong", 6}, {"fsr1-medium", 6 | 1u << 16}, {"fsr1-light", 6 | 2u << 16}, {"fsr1-off", 6 | 3u << 16}};
+
+// The time of one look in milliseconds: the same passes 12 times in one go, less 2 times, so that what happens once does not count; the best of five.
+double cost(WGPURenderPipeline blit, WGPURenderPipeline easu, WGPURenderPipeline rcas, const Pixels &fields, const Size &s, std::uint32_t options) {
+    const bool fsr = (options & 7u) == 6u;
+    WGPUBuffer px = buffer(fields.size() * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst), par = buffer(32, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst);
+    wgpuQueueWriteBuffer(g_queue, px, 0, fields.data(), fields.size() * 4);
+    const std::uint32_t words[8] = {s.w, s.h, 0, s.w * s.h, 0, s.out_w, s.out_h, options};
+    wgpuQueueWriteBuffer(g_queue, par, 0, words, sizeof words);
+    WGPUTexture to[2];
+    WGPUTextureView view[2];
+    for (int i = 0; i < 2; ++i) {
+        WGPUTextureDescriptor d = WGPU_TEXTURE_DESCRIPTOR_INIT;
+        d.size = {s.out_w, s.out_h, 1}, d.format = WGPUTextureFormat_BGRA8Unorm, d.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
+        to[i] = wgpuDeviceCreateTexture(g_device, &d), view[i] = wgpuTextureCreateView(to[i], nullptr);
+    }
+    const auto bind = [&](WGPURenderPipeline p, bool texture) {
+        WGPUBindGroupEntry be[2] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT};
+        if (texture) be[0].binding = 2, be[0].textureView = view[0];
+        else be[0].binding = 0, be[0].buffer = px, be[0].size = fields.size() * 4;
+        be[1].binding = 1, be[1].buffer = par, be[1].size = 32;
+        WGPUBindGroupLayout layout = wgpuRenderPipelineGetBindGroupLayout(p, 0);
+        WGPUBindGroupDescriptor d = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+        d.layout = layout, d.entryCount = 2, d.entries = be;
+        WGPUBindGroup group = wgpuDeviceCreateBindGroup(g_device, &d);
+        wgpuBindGroupLayoutRelease(layout);
+        return group;
+    };
+    WGPUBindGroup first = bind(fsr ? easu : blit, false), second = fsr ? bind(rcas, true) : nullptr;
+    const auto run = [&](int times) {
+        WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
+        const auto pass = [&](WGPURenderPipeline p, WGPUBindGroup group, WGPUTextureView target) {
+            WGPURenderPassColorAttachment att = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+            att.view = target, att.loadOp = WGPULoadOp_Clear, att.storeOp = WGPUStoreOp_Store;
+            WGPURenderPassDescriptor rd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+            rd.colorAttachmentCount = 1, rd.colorAttachments = &att;
+            WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
+            wgpuRenderPassEncoderSetPipeline(rp, p), wgpuRenderPassEncoderSetBindGroup(rp, 0, group, 0, nullptr);
+            wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0), wgpuRenderPassEncoderEnd(rp), wgpuRenderPassEncoderRelease(rp);
+        };
+        for (int i = 0; i < times; ++i) {
+            pass(fsr ? easu : blit, first, view[fsr ? 0 : 1]);
+            if (fsr) pass(rcas, second, view[1]);
+        }
+        WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
+        const auto began = std::chrono::steady_clock::now();
+        wgpuQueueSubmit(g_queue, 1, &cmd);
+        wgpuDevicePoll(g_device, true, nullptr);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+        wgpuCommandBufferRelease(cmd), wgpuCommandEncoderRelease(enc);
+        return ms;
+    };
+    run(1);
+    double few = 1e9, many = 1e9;
+    for (int i = 0; i < 5; ++i) few = std::min(few, run(2)), many = std::min(many, run(12));
+    wgpuBindGroupRelease(first), wgpuBufferRelease(px), wgpuBufferRelease(par);
+    if (second) wgpuBindGroupRelease(second);
+    for (int i = 0; i < 2; ++i) wgpuTextureViewRelease(view[i]), wgpuTextureRelease(to[i]);
+    return (many - few) / 10;
+}
+
+int times(char **argv) {
+    Size s{};
+    if (std::sscanf(argv[2], "%ux%u", &s.w, &s.h) != 2 || std::sscanf(argv[3], "%ux%u", &s.out_w, &s.out_h) != 2 || !s.w || !s.h || !s.out_w || !s.out_h || std::max({s.w, s.h, s.out_w, s.out_h}) > 8192)
+        return std::printf("sizes as 640x448 1920x1080\n"), 2;
+    if (!open_device()) return std::printf("no graphics chip\n"), 2;
+    WGPURenderPipeline blit = pipeline(argv[0]), easu = pipeline(argv[1], "easu"), rcas = pipeline(argv[1], "rcas");
+    if (!blit || !easu || !rcas) return std::printf("a shader was refused\n"), 1;
+    Pixels fields;
+    paint(fields, s.w, s.h, 1), paint(fields, s.w, s.h, 1);
+    std::printf("%ux%u in a window of %ux%u\n", s.w, s.h, s.out_w, s.out_h);
+    double sharp = 0;
+    for (const Look &look : kLooks) {
+        const double ms = cost(blit, easu, rcas, fields, s, look.options);
+        if (look.options == 4) sharp = ms;
+        std::printf("%-12s %8.3f ms", look.name, ms);
+        if (sharp > 0) std::printf("   %.2f times Sharp", ms / sharp);
+        std::printf("\n");
+    }
+    return g_errors ? 1 : 0;
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
+    if (argc == 6 && std::string(argv[1]) == "time") return times(argv + 2);
     Size s{};
     if (argc < 6 || std::sscanf(argv[4], "%ux%u", &s.out_w, &s.out_h) != 2 || !s.out_w || !s.out_h || s.out_w > 8192 || s.out_h > 8192)
         return std::printf("usage: ps2lookpictures <blit.wgsl> <fsr1.wgsl> <picture.ppm> <width>x<height> <output prefix> [<higher resolution.ppm>]\n"), 2;
@@ -80,8 +166,7 @@ int main(int argc, char **argv) {
     }
     s.w = small.w, s.h = small.h;
     const Pixels fields = both(small.pixels);
-    struct Look { const char *name; std::uint32_t options; };
-    for (const Look &look : {Look{"crisp", 0}, Look{"soft", 2}, Look{"sharp", 4}, Look{"sharp_edges", 5}, Look{"fsr1-strong", 6}, Look{"fsr1-medium", 6 | 1u << 16}, Look{"fsr1-light", 6 | 2u << 16}, Look{"fsr1-off", 6 | 3u << 16}}) {
+    for (const Look &look : kLooks) {
         Pixels shown;
         if ((look.options & 7u) == 6u) {
             const Pixels enlarged = turned(draw(easu, fields, s, 0, look.options));
