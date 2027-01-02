@@ -30,7 +30,7 @@ def main():
     failed = 0
     with tempfile.TemporaryDirectory(prefix='present-message-', ignore_cleanup_errors=True) as temp:
         folder = Path(temp)
-        for what, more in (('without the helpers', {'PS2_TILE_THREAD': '0', 'PS2_GPU_SUBMIT_THREAD': '0'}), ('with both', BOTH),
+        for what, more in (('without the helpers, VSync off', {'PS2_TILE_THREAD': '0', 'PS2_GPU_SUBMIT_THREAD': '0', 'PS2_PRESENT_MODE': 'immediate'}), ('with both', BOTH),
                            ('with both, each job up to 3 ms late', dict(BOTH, PS2_TEST_SUBMIT_DELAY='3000')), ('with both, enlarged by FSR 1', dict(BOTH, PS2_LOOK='fsr1'))):
             env = {k: v for k, v in os.environ.items() if not k.startswith(('PS2_', 'SDL_'))}
             env.update(SDL_AUDIODRIVER='dummy', PS2_PAD_NO_HARDWARE='1', PS2_KEYS=str(folder / 'keys.ini'), PS2_EE_LIVE='0', PS2_VU_LIVE='0', PS2_GPU_BACKEND='dx12',
@@ -47,6 +47,7 @@ def main():
             answers = max(map(int, re.findall(r'the window answered the submit thread, (\d+)', said)), default=0)
             good = (code == 0 and ' on Direct3D 12' in said and f'stopped after {FRAMES} frames' in said and handed >= SHOWN
                     and bool(re.search(r'^\[video\] FSR 1: \d+x\d+ to \d+x\d+', said, re.M)) == ('PS2_LOOK' in more) and '[gpu] error' not in said
+                    and ('PS2_PRESENT_MODE' not in more or 'presenting with Immediate' in said and 'offer it: ignored' not in said)
                     and (answers >= SHOWN if more['PS2_GPU_SUBMIT_THREAD'] == '1' else answers == 0))
             failed += not good
             print('ok  ' if good else 'FAIL', f'{what}: exit code {code}, {handed} hand-overs, at least {answers} answers, {time.monotonic() - began:.0f} s',
