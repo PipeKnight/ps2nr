@@ -146,6 +146,14 @@ public static class GameFolderTest {
         Write(Path.Combine(renamed, "About this folder.txt"), "Other Game Recomp\r\n\r\nmore");
         Check(folder.Find(true) == null, "but the title of another game does");
         Directory.Delete(renamed, true);
+        string older = Path.Combine(home, "older", Name);
+        Write(Path.Combine(older, "old card.ps2"), "saves");
+        Write(Path.Combine(older, "keys.ini"), "");
+        folder.Remember(older);
+        Check(folder.Find(true) == older, "a folder of a version that wrote no text yet is known by its name");
+        Write(Path.Combine(older, "About this folder.txt"), "Other Game Recomp\r\n\r\nmore");
+        Check(folder.Find(true) == null, "but the title counts before the name");
+        Directory.Delete(Path.GetDirectoryName(older), true);
 
         // The suggestion, with the temporary files somewhere else for a moment
         string temporary = Environment.GetEnvironmentVariable("TMP");

@@ -90,19 +90,17 @@ class GameFolder:
     def ours(self, folder):
         if not folder.is_dir() or (folder / UNFINISHED).exists() or (folder / LEFT).exists() or self.others(folder):
             return False
-        if not (folder / self.card).exists() and title_in(folder) is None and any(folder.glob("*.ps2")):  # another game's: files of the same names, but its own memory card
-            return False
         return any((folder / mark).exists() for mark in (self.card, "cache", "keys.ini", "disc.txt"))
 
     def others(self, folder):
         """Whether this is the folder of another game of this kind: its text names another one, or it has no such text and only other memory cards beside
-        what every such game leaves. Loose memory cards alone, as an emulator keeps them, are no such folder."""
+        what every such game leaves. Versions that wrote no text yet are known by the folder's name, if it is the usual one. Loose memory cards alone, as an emulator keeps them, are no such folder."""
         if not folder.is_dir() or (folder / UNFINISHED).exists() or (folder / self.card).exists():
             return False
         whose = title_in(folder)
         if whose is not None:
             return whose != self.title
-        return any(folder.glob("*.ps2")) and any((folder / mark).exists() for mark in ("keys.ini", "disc.txt", "cache"))
+        return folder.name.lower() != self.name.lower() and any(folder.glob("*.ps2")) and any((folder / mark).exists() for mark in ("keys.ini", "disc.txt", "cache"))
 
     def foreign(self, folder):
         """Why a folder that is or lies in the one of another game cannot be used, or None. Moved or deleted together with it, this game's files would be gone."""

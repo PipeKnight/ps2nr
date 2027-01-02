@@ -344,7 +344,14 @@ def first_half(temp, package, right, wrong):
     for title, own in ("", False), ("Made-up Game Recomp\n\nmore", True), ("Other Recomp\n\nmore", False):
         (renamed / "About this folder.txt").write_text(title)
         check(program.folder.ours(renamed) == own and (program.folder.foreign(renamed) is None) == own, f"a folder with a renamed memory card and the title {title[:18].strip()!r}: {'its own' if own else 'not its own'}")
-    shutil.rmtree(renamed)
+    older = temp / "older" / program.folder.name  # a version that wrote no text yet: then the folder's usual name does
+    older.parent.mkdir()
+    renamed.rename(older)
+    (older / "About this folder.txt").unlink()
+    check(program.folder.ours(older) and program.folder.foreign(older) is None, "a folder without the text is known by its name")
+    (older / "About this folder.txt").write_text("Other Recomp\n\nmore")
+    check(not program.folder.ours(older) and program.folder.foreign(older) is not None, "but the title counts before the name")
+    shutil.rmtree(older.parent)
 
     # the lines of keys.ini, in the cases where the older line and the newer one disagree
     listed = "setting\tpicture_format\tPicture\ndefault\t4:3\nolder\twidescreen\ton\t16:9\nchoice\t4:3\tPlain\nchoice\t16:9\tWide\n"
