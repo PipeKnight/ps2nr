@@ -15,6 +15,9 @@ inline void observe(std::uint32_t width, std::uint32_t height, std::uint32_t sca
     current.store(value, std::memory_order_relaxed);
 }
 
+// The lines of the picture at 1x, 0 before the first one
+inline int lines() { return static_cast<int>(current.load(std::memory_order_relaxed) & 65535); }
+
 inline std::string read() {
     const auto value = current.load(std::memory_order_relaxed);
     if (!value) return {};

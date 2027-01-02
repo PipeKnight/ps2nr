@@ -85,7 +85,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -886,6 +911,7 @@
+@@ -890,6 +915,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -93,7 +93,7 @@
      return t;
  }
  
-@@ -910,8 +936,8 @@
+@@ -914,8 +940,8 @@
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
          "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
@@ -104,7 +104,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -981,6 +1007,26 @@
+@@ -985,6 +1011,26 @@
      return true;
  }
  
@@ -339,7 +339,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -2483,6 +2490,12 @@
+@@ -2491,6 +2498,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {

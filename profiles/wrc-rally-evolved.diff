@@ -150,7 +150,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1354,6 +1361,9 @@
+@@ -1362,6 +1369,9 @@
      if (g_menu.is_open()) {
          g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
          quickmenu::Values v;
@@ -160,7 +160,7 @@
          v.display = display_shown();
          v.feel = analog_feel::now;
          v.look = keymap::look_name(g_look);
-@@ -1799,6 +1809,15 @@
+@@ -1807,6 +1817,15 @@
          g_note_wanted = true;
          ps2::quick_request(ps2::QuickKey::renderer);
          return;
@@ -176,7 +176,7 @@
      case Command::look: cycle_look(step); break;
      case Command::scale: {
          const int current = g_menu_scale ? g_menu_scale : static_cast<int>(ps2::video_scale());
-@@ -2483,17 +2502,25 @@
+@@ -2491,17 +2510,25 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -207,7 +207,7 @@
      SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
      SDL_RenderClear(g_renderer);
      SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
-@@ -2597,7 +2624,33 @@
+@@ -2605,7 +2632,33 @@
      }
  }
  
@@ -241,7 +241,7 @@
      // The first blocking readback can land after five frames. Keep the first
      // samples queued until that present returns, then resume normal pacing.
      // Always release before the queue can reach the clock pacing ceiling.
-@@ -3165,17 +3218,29 @@
+@@ -3188,17 +3241,29 @@
  // (exit code CFFFFFFF, no crash line in the log). So the work runs on a helper thread (with the emulation's big stack)
  // while this thread lets SDL take the window's messages. SDL_PumpEvents only queues the events: a close request waits in the queue for
  // run_window, which handles it as usual.
@@ -272,7 +272,7 @@
  }
  
  // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
-@@ -3263,8 +3328,6 @@
+@@ -3286,8 +3351,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -281,7 +281,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3532,8 +3595,8 @@
+@@ -3555,8 +3618,8 @@
      // (while_window_answers). The live resolution switch, the same kind of work, gets the same through while_busy (system.hpp). wgpu's
      // device, queue and pipelines may be made on any thread; the surface is made and set up below (attach_gpu), on this thread as before.
      // Only on Windows: the other systems keep their path as it was.
@@ -292,7 +292,7 @@
  #else
      ps2::init_graphics();
  #endif
-@@ -3566,6 +3629,9 @@
+@@ -3589,6 +3652,9 @@
          // Windows marks the window "not responding" and ends the program when it is clicked (ee_live.cpp, while_pumping).
          ps2::g_options.keep_alive = [] { poll(); };
          const int result = emulate();
@@ -302,7 +302,7 @@
          ps2::gs::close_backend();  // before its window and the libraries under it go, as in the branch with threads below
          finish_audio();
  #ifdef __APPLE__
-@@ -3643,6 +3709,9 @@
+@@ -3666,6 +3732,9 @@
          if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
      }
      emulation.join();
@@ -1226,7 +1226,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -8974,6 +9305,7 @@
+@@ -8979,6 +9310,7 @@
          g_hitch_now = HitchWork{};
      }
      log.picture();
@@ -1234,7 +1234,7 @@
      return true;
  }
  
-@@ -9290,6 +9622,8 @@
+@@ -9295,6 +9627,8 @@
  
  void suspend() {
      if (g_mode == Mode::off) return;
@@ -2958,7 +2958,7 @@
          if (name == "look") {
              const std::string v = squash(value);
              int found = -1;
-@@ -886,6 +918,7 @@
+@@ -890,6 +922,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -2966,7 +2966,7 @@
      return t;
  }
  
-@@ -910,8 +943,8 @@
+@@ -914,8 +947,8 @@
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
          "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
@@ -2977,7 +2977,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -981,6 +1014,26 @@
+@@ -985,6 +1018,26 @@
      return true;
  }
  

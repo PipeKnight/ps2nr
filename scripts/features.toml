@@ -120,7 +120,7 @@ test = "ps2displaysettingstest"
 
 [[feature]]
 id = "display.sync"
-name = "VSync in F1, changed while the game runs"
+name = "VSync in F1, changed while the game runs: off, on, or strict for a system that still tears"
 found = ["host/quickmenu.cpp", "Command::vsync"]
 test = "ps2displaysettingstest"
 
@@ -178,6 +178,12 @@ id = "speed.auto-quality"
 name = "Resolution falls once when the graphics card is too slow"
 found = ["host/auto_scale.hpp", "AutoScale"]
 test = "ps2stretchtest"
+
+[[feature]]
+id = "speed.hint"
+name = "One hint for each game when a smaller resolution would do; it changes nothing"
+found = ["host/slow_hint.hpp", "struct Hint"]
+test = "ps2slowhinttest"
 
 [[feature]]
 id = "speed.auto-recover"

@@ -104,7 +104,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -886,6 +911,7 @@
+@@ -890,6 +915,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -112,7 +112,7 @@
      return t;
  }
  
-@@ -909,9 +935,9 @@
+@@ -913,9 +939,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -125,7 +125,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -981,6 +1007,26 @@
+@@ -985,6 +1011,26 @@
      return true;
  }
  
@@ -549,7 +549,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -2483,17 +2490,25 @@
+@@ -2491,17 +2498,25 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -580,7 +580,7 @@
      SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
      SDL_RenderClear(g_renderer);
      SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
-@@ -3165,17 +3180,29 @@
+@@ -3188,17 +3203,29 @@
  // (exit code CFFFFFFF, no crash line in the log). So the work runs on a helper thread (with the emulation's big stack)
  // while this thread lets SDL take the window's messages. SDL_PumpEvents only queues the events: a close request waits in the queue for
  // run_window, which handles it as usual.
@@ -611,7 +611,7 @@
  }
  
  // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
-@@ -3263,8 +3290,6 @@
+@@ -3286,8 +3313,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -620,7 +620,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3532,8 +3557,8 @@
+@@ -3555,8 +3580,8 @@
      // (while_window_answers). The live resolution switch, the same kind of work, gets the same through while_busy (system.hpp). wgpu's
      // device, queue and pipelines may be made on any thread; the surface is made and set up below (attach_gpu), on this thread as before.
      // Only on Windows: the other systems keep their path as it was.
@@ -631,7 +631,7 @@
  #else
      ps2::init_graphics();
  #endif
-@@ -3566,6 +3591,9 @@
+@@ -3589,6 +3614,9 @@
          // Windows marks the window "not responding" and ends the program when it is clicked (ee_live.cpp, while_pumping).
          ps2::g_options.keep_alive = [] { poll(); };
          const int result = emulate();
@@ -641,7 +641,7 @@
          ps2::gs::close_backend();  // before its window and the libraries under it go, as in the branch with threads below
          finish_audio();
  #ifdef __APPLE__
-@@ -3643,6 +3671,9 @@
+@@ -3666,6 +3694,9 @@
          if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
      }
      emulation.join();
@@ -1851,7 +1851,7 @@
          dst += kPrimWords;
          ++shapes;
          if (writes.depth) {
-@@ -8974,6 +9330,7 @@
+@@ -8979,6 +9335,7 @@
          g_hitch_now = HitchWork{};
      }
      log.picture();
@@ -1859,7 +1859,7 @@
      return true;
  }
  
-@@ -9290,6 +9647,8 @@
+@@ -9295,6 +9652,8 @@
  
  void suspend() {
      if (g_mode == Mode::off) return;

@@ -32,6 +32,14 @@ int main() {
     check(present_mode("", v).empty() && present_mode("fifo", v) == "fifo", "without a line the program chooses, a word from outside is handed on");
     check(read("vsync", "off", v, problem) && v.vsync == 0 && tears(present_mode("", v)) && present_mode("mailbox", v) == "mailbox", "off, and what comes from outside counts first");
     check(read("vsync", "on", v, problem) && present_mode("", v) == "vsync" && !tears("vsync"), "on is the program's own mode that does not tear");
+    Values strict;
+    check(read("vsync", "strict", strict, problem) && strict.vsync == kVsyncStrict && present_mode("", strict) == "strict" && !tears("strict") && present_mode("immediate", strict) == "immediate" && problem.empty(), "strict");
+    check(next_vsync(kVsyncOff, 1, true, true) == kVsyncOn && next_vsync(kVsyncOn, 1, true, true) == kVsyncStrict && next_vsync(kVsyncStrict, 1, true, true) == kVsyncOff && next_vsync(kVsyncOff, -1, true, true) == kVsyncStrict, "three choices");
+    check(next_vsync(kVsyncOn, 1, true, false) == kVsyncOff && next_vsync(kVsyncOff, 1, true, false) == kVsyncOn && next_vsync(kVsyncOn, 1, false, true) == kVsyncStrict && next_vsync(kVsyncStrict, 1, false, true) == kVsyncOn, "two, where the system has no more");
+    check(next_vsync(kVsyncOn, 1, false, false) == kVsyncOn && vsync_state(false, kVsyncOn, false) == State::unavailable && vsync_state(false, kVsyncOn, false, true) == State::live && vsync_state(false, kVsyncOff, false) == State::live, "one only: nothing to choose");
+    check(strict.resolution_hint && read("resolutionhint", "off", strict, problem) && !strict.resolution_hint && read("resolutionhint", "on", strict, problem) && strict.resolution_hint && problem.empty(), "the hint about the resolution: may come until the file says off");
+    check(read("resolutionhint", "maybe", strict, problem) && problem == "resolution_hint is on or off, ignored" && read("vsync", "maybe", strict, problem) && problem == "vsync is off, on or strict, ignored" && strict.vsync == kVsyncStrict, "and their complaints");
+    problem.clear();
     check(read("showspeed", "1", v, problem) && v.show_speed && read("windowsize", "800x600", v, problem) && v.window == Size{800, 600} && problem.empty(), "speed and size");
     check(!v.less_lag && picture_queue(v.less_lag) == 2 && read("lesslag", "on", v, problem) && v.less_lag && picture_queue(true) == 0 && problem.empty(), "less lag: off at first, then no picture waits");
     for (const char *name : {"vsync", "lesslag", "showspeed", "windowsize"}) {
@@ -77,9 +85,14 @@ int main() {
     s2.window_state = State::unavailable;
     check(vsync_line(s2) == "VSync: on" && window_line(s2) == "Window size: 960x720" && std::string(vsync_help(s2)) == "This system offers nothing else.", "lines that cannot, with the reason");
     s2.vsync_state = vsync_state(true, false, true);
-    s2.vsync = false;
+    s2.vsync = kVsyncOff;
     s2.window_state = s2.lag_state = State::locked;
     check(vsync_line(s2) == "VSync: off" && lag_line(s2) == "Less input lag: off" && std::string(lag_help(s2)) == "Set at the start, outside this menu.", "locked lines");
+    Shown three;
+    three.strict_offered = true;
+    check(std::string(vsync_help(three)) == "Little delay. If it still tears: strict.", "on, with strict beside it");
+    three.vsync = kVsyncStrict;
+    check(vsync_line(three) == "VSync:  < strict >" && std::string(vsync_help(three)).size() <= kPageChars, "strict");
     for (const State state : {State::live, State::locked, State::unavailable}) {
         s2.vsync_state = s2.lag_state = s2.window_state = state;
         for (const std::string &l : {vsync_line(s2), lag_line(s2), speed_line(s2), window_line(s2), std::string(vsync_help(s2)), std::string(lag_help(s2)), std::string(speed_help()), std::string(window_help(s2))})

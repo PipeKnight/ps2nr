@@ -62,7 +62,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -2482,7 +2489,18 @@
+@@ -2490,7 +2497,18 @@
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
  }
  
@@ -81,7 +81,7 @@
      if (w != g_tex_w || h != g_tex_h) {
          if (g_texture) SDL_DestroyTexture(g_texture);
          g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
-@@ -2494,11 +2512,22 @@
+@@ -2502,11 +2520,22 @@
      int logical_w = 0, logical_h = 0;
      SDL_RenderGetLogicalSize(g_renderer, &logical_w, &logical_h);
      if (logical_w != static_cast<int>(w) || logical_h != shaped) SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), shaped);
@@ -104,7 +104,7 @@
  }
  
  void present() {
-@@ -2507,7 +2536,14 @@
+@@ -2515,7 +2544,14 @@
          return;
      }
      std::uint32_t w = 0, h = 0;
@@ -1145,7 +1145,7 @@
  std::string input_name(int input) {
      switch (input) {
      case kMouseLeft: return "Left Mouse";
-@@ -886,6 +910,7 @@
+@@ -890,6 +914,7 @@
          "# dpleft, dpright, axis:lefttrigger+, axis:righttrigger+, or none.\n"
          "# input_mode = keyboard_mouse\n"
          "# pad_cross = a\n";
@@ -1153,7 +1153,7 @@
      return t;
  }
  
-@@ -909,9 +934,9 @@
+@@ -913,9 +938,9 @@
  
  const char *action_label(int action) {
      static const char *const labels[kChangeableCount] = {
@@ -1166,7 +1166,7 @@
      return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
  }
  
-@@ -981,6 +1006,26 @@
+@@ -985,6 +1010,26 @@
      return true;
  }
  

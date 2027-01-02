@@ -36,7 +36,7 @@ Two numbers go into every report: how many features work without an adapter, and
 
 **Status.** Step 1 works: `python scripts/export_backend.py GAME FULL_COMMIT OUTPUT.zip --profile GAME.toml` exports the engine from such a file, and `scripts/game_profile.py` checks it. Steps 3 and 4 have begun: every export carries its capability report, each line says which test proves it, and a line without a test says why. The runner does not yet look at the computer it runs on, so "with a graphics card" is a condition and no finding. Step 2 works for the disc itself: `ps2run --check-disc IMAGE` answers in one line, with the exit code 0 or 1 for a setup, and a start from the image writes the same sentence into the log. It names the disc and refuses nothing by itself. It compares the names, the version and the length, and does not read the whole image, so a damaged file inside is not found. That an untried edition gets no hooks by address still rests on the code of each game. Step 7 works for the first adapter, the wide camera: `ps2widecameratest` shows memory without a known camera to every game and checks that nothing is written and the picture stays 4:3. Step 5 is not automated yet and follows with the shared settings (Milestone 3). Step 6 has its first half: [tests/whole_setup.py](../tests/whole_setup.py) takes a made-up game from a profile of a few lines to a finished game on three systems, in a folder with spaces, brackets and an umlaut. It closes the setup in the middle of the compiler, goes on, and starts it twice at once. The Windows program in front of it is tested by itself, not yet together with the whole build, and the setup is closed at one place, not at every step. Step 8 has not been run.
 
-**What a new game still has to bring.** This is the distance to the goal. Everything that is not in this table comes from the engine: menu, settings, controllers, sound, memory cards, quick saves, setup and start program. Of the 54 features in the list at the end of this page, 46 work without an adapter, 5 need one and 3 do not exist yet.
+**What a new game still has to bring.** This is the distance to the goal. Everything that is not in this table comes from the engine: menu, settings, controllers, sound, memory cards, quick saves, setup and start program. Of the 55 features in the list at the end of this page, 47 work without an adapter, 5 need one and 3 do not exist yet.
 
 | What | How much work | When it is needed |
 |---|---|---|
@@ -129,7 +129,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | The whole picture where a game shrinks it to half the lines (PS2_FULL_PICTURE) | Working | `ps2fullpicturetest` |
 | Sharp 2D pictures, hidden picture border | Working | no test: only tried by hand |
 | Window size in F1 | Working | `ps2displaysettingstest` |
-| VSync in F1, changed while the game runs | Working | `ps2displaysettingstest` |
+| VSync in F1, changed while the game runs: off, on, or strict for a system that still tears | Working | `ps2displaysettingstest` |
 | Less input lag in F1: no picture waits to be drawn | Working | `ps2displaysettingstest` |
 | Pictures a second on the screen, switched in F1 | Working | `ps2displaysettingstest` |
 | A game's own rows on the page Display settings (kGameRows) | Working | `ps2quickmenuinputtest` |
@@ -139,6 +139,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | The films before the title can be skipped: F1 and the start window, off at first | Needs a game adapter: where they begin, and what the game does behind them |  |
 | More pictures than the game draws | Needs a game adapter: which of its values can be drawn between two steps |  |
 | Resolution falls once when the graphics card is too slow | Working | `ps2stretchtest` |
+| One hint for each game when a smaller resolution would do; it changes nothing | Working | `ps2slowhinttest` |
 | Resolution comes back when the card has time again | Unavailable: the engine lowers it once and leaves it there |  |
 | New vector programs are compiled while the game runs and kept | Working: with the compiler that setup installs | `ps2vulivetest` |
 | All vector programs prepared before the first start, for every edition | Working: with a boot program that holds them unpacked; otherwise the setup needs its own way | `ps2vupreparetest` |

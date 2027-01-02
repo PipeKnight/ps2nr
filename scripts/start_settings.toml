@@ -39,7 +39,7 @@ line = "vsync"
 label = "VSync"
 found = ["host/window.cpp", "g_keys.display.vsync"]
 unset = "Automatic"
-choices = [["on", "On: no tearing"], ["off", "Off: less delay, but the picture may tear"]]
+choices = [["on", "On: no tearing"], ["strict", "Strict: if it still tears; some more delay"], ["off", "Off: less delay, but the picture may tear"]]
 
 [[setting]]
 line = "less_lag"

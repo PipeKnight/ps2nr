@@ -66,12 +66,26 @@ inline int next_format(int now, int step, bool camera) {
     return (now + (step < 0 ? count - 1 : 1)) % count;
 }
 
+// VSync. Off: shown at once, it may tear. On: no tearing and little delay, in the mode that the start chose (Mailbox where the system has it).
+// Strict: every picture waits its turn (Fifo), for a system that tears all the same. In keys.ini: off, on and strict.
+enum Vsync { kVsyncOff, kVsyncOn, kVsyncStrict };
+inline constexpr const char *kVsyncWords[] = {"off", "on", "strict"};
+// The next one (step 1) or the one before (-1) among those that the system has, round at the ends. On is always there.
+inline int next_vsync(int now, int step, bool off_offered, bool strict_offered) {
+    for (int i = 0; i < 3; ++i) {
+        now = (now + (step < 0 ? 2 : 1)) % 3;
+        if (now == kVsyncOn || (now == kVsyncOff ? off_offered : strict_offered)) break;
+    }
+    return now;
+}
+
 // What keys.ini says. The start values are the program's own choice.
 struct Values {
     int hz = 0;               // 50 or 60 pictures a second in a game that can do both, 0 no line
-    int vsync = -1;           // 1 on, 0 off, -1 no line
-    int fullscreen = -1;      // the same
+    int vsync = -1;           // one of Vsync, -1 no line
+    int fullscreen = -1;      // 1 on, 0 off, -1 no line
     bool less_lag = false, show_speed = false, skip_intro = false;
+    bool resolution_hint = true;  // the one hint about a smaller resolution (slow_hint.hpp) may still come
     Size window;              // 0x0: no line
 };
 
@@ -88,26 +102,28 @@ inline bool read(const std::string &name, const std::string &value, Values &v, s
         else problem = "hz is 50 or 60, ignored";
         return true;
     }
-    if (name != "vsync" && name != "fullscreen" && name != "lesslag" && name != "showspeed" && name != "skipintro") return false;
-    if (name == "vsync" && value == "auto") {
-        v.vsync = -1;
+    if (name != "vsync" && name != "fullscreen" && name != "lesslag" && name != "showspeed" && name != "skipintro" && name != "resolutionhint") return false;
+    if (name == "vsync" && (value == "auto" || value == "strict")) {
+        v.vsync = value == "auto" ? -1 : kVsyncStrict;
         return true;
     }
     const bool on = value == "on" || value == "1", off = value == "off" || value == "0";
-    if (!on && !off) problem = (name == "vsync" ? "vsync" : name == "fullscreen" ? "fullscreen" : name == "lesslag" ? "less_lag" : name == "skipintro" ? "skip_intro" : "show_speed") + std::string(" is on or off, ignored");
+    if (!on && !off) problem = name == "vsync" ? "vsync is off, on or strict, ignored" : (name == "fullscreen" ? "fullscreen" : name == "lesslag" ? "less_lag" : name == "skipintro" ? "skip_intro" : name == "resolutionhint" ? "resolution_hint" : "show_speed") + std::string(" is on or off, ignored");
     else if (name == "vsync") v.vsync = on;
     else if (name == "fullscreen") v.fullscreen = on;
     else if (name == "lesslag") v.less_lag = on;
     else if (name == "skipintro") v.skip_intro = on;
+    else if (name == "resolutionhint") v.resolution_hint = on;
     else v.show_speed = on;
     return true;
 }
 
 inline const char *word(bool on) { return on ? "on" : "off"; }
 
-// PS2_PRESENT_MODE for the start, "" for the program's own choice. "vsync" is the mode that the program itself takes among those that do not tear.
+// PS2_PRESENT_MODE for the start, "" for the program's own choice. "vsync" is the mode that the program itself takes among those that do not tear,
+// "strict" is Fifo, and the menu can still go back to "on".
 inline std::string present_mode(const std::string &from_outside, const Values &v) {
-    return !from_outside.empty() || v.vsync < 0 ? from_outside : v.vsync ? "vsync" : "immediate";
+    return !from_outside.empty() || v.vsync < 0 ? from_outside : v.vsync == kVsyncStrict ? "strict" : v.vsync ? "vsync" : "immediate";
 }
 inline bool tears(const std::string &present_mode) { return present_mode == "immediate"; }
 
@@ -126,21 +142,22 @@ inline int picture_queue(bool less_lag) { return less_lag ? kShortQueue : kUsual
 // The lines of the "Display settings" page and the help below them, each at most kPageChars letters
 enum class State { live, locked, unavailable };  // locked: set from outside for this run
 struct Shown {
-    bool vsync = true, less_lag = false, show_speed = false, skip_intro = false;
+    int vsync = kVsyncOn;
+    bool strict_offered = false, less_lag = false, show_speed = false, skip_intro = false;
     Size window;
     State vsync_state = State::live, lag_state = State::live, window_state = State::live, rate_state = State::live, intro_state = State::live;
     bool sixty_now = false, sixty_next = false;
 };
 constexpr int kPageChars = 48;
 
-inline State vsync_state(bool from_outside, bool on, bool off_offered) {
-    return from_outside ? State::locked : on && !off_offered ? State::unavailable : State::live;
+inline State vsync_state(bool from_outside, int now, bool off_offered, bool strict_offered = false) {
+    return from_outside ? State::locked : next_vsync(now, 1, off_offered, strict_offered) == now ? State::unavailable : State::live;
 }
 
 inline std::string line(const char *name, const std::string &value, State state) {
     return std::string(name) + (state == State::live ? ":  < " + value + " >" : ": " + value);
 }
-inline std::string vsync_line(const Shown &s) { return line("VSync", word(s.vsync), s.vsync_state); }
+inline std::string vsync_line(const Shown &s) { return line("VSync", kVsyncWords[s.vsync], s.vsync_state); }
 inline std::string lag_line(const Shown &s) { return line("Less input lag", word(s.less_lag), s.lag_state); }
 inline std::string speed_line(const Shown &s) { return line("Show speed", word(s.show_speed), State::live); }
 // real: the game itself draws a 16:9 picture then (its patch or its own option), so nothing is stretched
@@ -155,7 +172,7 @@ inline std::string intro_line(const Shown &s) { return line("Skip the intro film
 inline const char *help(State state, const char *live, const char *unavailable = "") {
     return state == State::live ? live : state == State::locked ? "Set at the start, outside this menu." : unavailable;
 }
-inline const char *vsync_help(const Shown &s) { return help(s.vsync_state, "Off: less delay, but the picture may tear.", "This system offers nothing else."); }
+inline const char *vsync_help(const Shown &s) { return help(s.vsync_state, s.vsync == kVsyncStrict ? "Every picture waits its turn: some more delay." : s.vsync && s.strict_offered ? "Little delay. If it still tears: strict." : "Off: less delay, but the picture may tear.", "This system offers nothing else."); }
 inline const char *lag_help(const Shown &s) { return help(s.lag_state, "Less input lag; can cost speed on slow PCs."); }
 inline const char *speed_help() { return "Pictures a second in the corner: now / full."; }
 inline const char *rate_help(const Shown &s) { return help(s.rate_state, s.sixty_now != s.sixty_next ? "From the next start on." : "50 as on the disc. A change needs a new start."); }

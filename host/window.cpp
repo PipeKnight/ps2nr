@@ -260,9 +260,9 @@ void use_picture_format(int format) {
 bool wide_window() { return ps2::wide::enabled() || ps2::widescreen_wanted() || ps2::wide::game_wide.load(std::memory_order_relaxed); }
 
 int g_menu_retries = 0;  // the first picture of a new swap chain can fail: ask again
-bool set_vsync(bool on);
+bool set_vsync(int kind);
 Uint32 g_note_until = 0;
-slowhint::Watch g_slow_watch;  // the classic renderer is too slow for the resolution (show_speed looks once a second, the window's thread)
+slowhint::Watch g_slow_watch;  // a smaller resolution would do better (show_speed looks once a second, the window's thread)
 std::string g_slow_text;       // its line, waiting for show_notice
 bool g_overlay_on = false;  // g_menu_picture is laid over the game's picture (the menu, or the note)
 std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the menu is open (the game's frames stand still)
@@ -891,7 +891,7 @@ void load_keys() {
     ps2::set_deinterlace_mode(config.deinterlace);
     if (!g_look_forced && config.look >= 0) g_look = config.look;
     g_keys.look = g_look;
-    if ((g_gpu_present || g_renderer) && !g_vsync_locked && g_keys.display.vsync >= 0) set_vsync(g_keys.display.vsync == 1);  // the file was changed while the game runs
+    if ((g_gpu_present || g_renderer) && !g_vsync_locked && g_keys.display.vsync >= 0) set_vsync(g_keys.display.vsync);  // the file was changed while the game runs
     if (!g_lag_locked) ps2::set_picture_queue(display_settings::picture_queue(g_keys.display.less_lag));
     apply_video_options();
     remember_keys_time();
@@ -1262,9 +1262,9 @@ void show_panel(const quickmenu::Picture *p) {
 
 int g_sdl_vsync = -1;  // -1: not asked yet
 
-bool vsync_now() {
+int vsync_now() {  // one of display_settings::Vsync
 #ifdef PS2_GPU
-    if (g_gpu_present) return ps2::gs::gpu::vsync_on();
+    if (g_gpu_present) return ps2::gs::gpu::vsync_now();
 #endif
     if (SDL_RendererInfo info{}; g_sdl_vsync < 0 && g_renderer && SDL_GetRendererInfo(g_renderer, &info) == 0) g_sdl_vsync = (info.flags & SDL_RENDERER_PRESENTVSYNC) != 0;
     return g_sdl_vsync > 0;
@@ -1278,18 +1278,25 @@ bool vsync_off_offered() {
     return SDL_VERSION_ATLEAST(2, 0, 18) && g_renderer;
 }
 
+bool vsync_strict_offered() {
+#ifdef PS2_GPU
+    if (g_gpu_present && !ps2::gs::backend()) return ps2::gs::gpu::vsync_strict_offered();
+#endif
+    return false;  // SDL knows on and off only
+}
+
 // At once, in both ways of showing a picture. False when this system does not offer it.
-bool set_vsync(bool on) {
+bool set_vsync(int kind) {
     if (ps2::gs::backend()) return false;  // it presents by itself
-    if (vsync_now() == on) return true;
+    if (vsync_now() == kind) return true;
 #ifdef PS2_GPU
     if (g_gpu_present) {
         g_menu_retries = 3;
-        return ps2::gs::gpu::set_vsync(on);
+        return ps2::gs::gpu::set_vsync(kind);
     }
 #endif
 #if SDL_VERSION_ATLEAST(2, 0, 18)
-    if (g_renderer && SDL_RenderSetVSync(g_renderer, on ? 1 : 0) == 0) {
+    if (const bool on = kind != display_settings::kVsyncOff; g_renderer && SDL_RenderSetVSync(g_renderer, on ? 1 : 0) == 0) {
         g_sdl_vsync = on;
         std::fprintf(stderr, "[window] SDL vsync %s from now on\n", on ? "on" : "off");
         return true;
@@ -1306,7 +1313,8 @@ void save_display(const char *key, const char *name, const std::string &value) {
 display_settings::Shown display_shown() {
     display_settings::Shown s;
     s.vsync = vsync_now();
-    s.vsync_state = display_settings::vsync_state(g_vsync_locked, s.vsync, vsync_off_offered());
+    s.strict_offered = vsync_strict_offered();
+    s.vsync_state = display_settings::vsync_state(g_vsync_locked, s.vsync, vsync_off_offered(), s.strict_offered);
     s.show_speed = g_keys.display.show_speed;
     s.less_lag = ps2::picture_queue() < display_settings::kUsualQueue;
     s.sixty_now = g_sixty_now, s.sixty_next = g_sixty_next;
@@ -1984,10 +1992,10 @@ void menu_command(quickmenu::Command c, int step) {
 #endif
         break;
     case Command::vsync: {
-        const bool on = !vsync_now();
-        if (display_shown().vsync_state != display_settings::State::live || !set_vsync(on)) break;
-        g_keys.display.vsync = on;
-        save_display("vsync", "vsync", display_settings::word(on));
+        const int kind = display_settings::next_vsync(vsync_now(), step, vsync_off_offered(), vsync_strict_offered());
+        if (display_shown().vsync_state != display_settings::State::live || !set_vsync(kind)) break;
+        g_keys.display.vsync = kind;
+        save_display("vsync", "vsync", display_settings::kVsyncWords[kind]);
         break;
     }
     case Command::display_page: case Command::feel_page: break;  // (the menu has switched to it)
@@ -2698,11 +2706,16 @@ double resident_mb() {
 #endif
 }
 
-// Once a second: is the classic renderer too slow for the chosen resolution? Then a line over the picture says so (slow motion looks like
-// a bug), once per resolution. PS2_SLOW_HINT=0 turns it off.
+// Once a second: is the classic renderer too slow for the chosen resolution (slow motion looks like a bug), or has its picture more lines than
+// the window? Then a line over the picture names a smaller step, once for this game: keys.ini remembers it (resolution_hint). Nothing is
+// changed. PS2_SLOW_HINT=0 turns it off.
 void watch_slow(double seconds, double frames, double card_wait) {
     static const bool off = ps2::os::env("PS2_SLOW_HINT") == "0";
-    if (off || !g_gpu_present) return;
+    static std::uint64_t interpreted_before = 0;
+    static int compiling_seconds = 0;
+    const std::uint64_t interpreted = ps2::vu1_interpreted_calls(), calls = interpreted - interpreted_before;
+    interpreted_before = interpreted;
+    if (off || !g_gpu_present || !g_keys.display.resolution_hint) return;
     slowhint::Sample s;
     s.seconds = seconds;
     s.frames = frames;
@@ -2711,14 +2724,24 @@ void watch_slow(double seconds, double frames, double card_wait) {
     s.scale = g_scale_now;
     s.classic = !g_other_renderer;
     s.may_show = !no_limit() && !g_menu.is_open() && !(SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN));
+    s.compiling = static_cast<double>(calls) >= 200 * frames && compiling_seconds < 60 && ++compiling_seconds;  // as in auto_scale.hpp; without a compiler this ends after a minute
+    if (!g_scale_locked) {  // a resolution set from outside is meant that way (measurements, tests)
+        int width = 0, height = 0;
+        SDL_GetWindowSizeInPixels(g_window, &width, &height);
+        s.lines = ps2::render_extent::lines();
+        s.shown = slowhint::shown_lines(width, height);
+    }
     SDL_DisplayMode mode;
     if (const int display = SDL_GetWindowDisplayIndex(g_window); display >= 0 && SDL_GetCurrentDisplayMode(display, &mode) == 0) s.screen_hz = mode.refresh_rate;
     static const bool log = std::getenv("PS2_PRESENT_LOG") != nullptr;
     if (log) std::fprintf(stderr, "[waits] %.1f frames/s at %dx; the drawing thread waited for the graphics card %.0f%% of the time\n", frames / seconds, s.scale, card_wait / seconds * 100.0);
-    if (!g_slow_watch.second(s)) return;
-    std::fprintf(stderr, "[window] the classic renderer is slow at %dx: %.1f of %.1f frames a second, %.0f%% of the time waiting for the graphics card\n", s.scale,
-                 frames / seconds, s.full_rate, card_wait / seconds * 100.0);
-    g_slow_text = slowhint::text(s.scale, ps2::gs::offered_backend() != nullptr);
+    const slowhint::Hint hint = g_slow_watch.second(s);
+    if (!hint.step) return;
+    std::fprintf(stderr, "[window] hint: %s at %dx, try %dx: %.1f of %.1f frames a second, %.0f%% of the time waiting for the graphics card, %d lines for %d of the window\n",
+                 hint.slow ? "slow" : "more lines than needed", s.scale, hint.step, frames / seconds, s.full_rate, card_wait / seconds * 100.0, s.lines * s.scale, s.shown);
+    g_slow_text = slowhint::text(s.scale, hint, ps2::gs::offered_backend() != nullptr);
+    g_keys.display.resolution_hint = false;
+    save_display("resolutionhint", "resolution_hint", "off");
 }
 
 void show_speed() {

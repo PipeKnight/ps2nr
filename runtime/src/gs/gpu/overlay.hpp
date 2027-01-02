@@ -16,10 +16,11 @@ bool present_again();
 
 // VSync, for the same thread. On: no tearing, in the mode the start chose (Mailbox where the surface offers it, else Fifo; a mode asked for by
 // name stays). Off: it is shown at once
-// and may tear (Immediate). A change makes a new swap chain; show the last picture again after it. set_vsync is false when the surface does not
+// and may tear (Immediate). Strict: Fifo, where the start chose another mode for On. A change makes a new swap chain; show the last picture again after it. set_vsync is false when the surface does not
 // offer what was asked for, and then nothing changes.
-bool vsync_on();
+int vsync_now();  // 0 off, 1 on, 2 strict
 bool vsync_off_offered();
-bool set_vsync(bool on);
+bool vsync_strict_offered();
+bool set_vsync(int kind);
 
 }  // namespace ps2::gs::gpu

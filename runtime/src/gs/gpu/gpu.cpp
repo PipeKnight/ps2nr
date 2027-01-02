@@ -8252,13 +8252,15 @@ void configure_surface() {
 
 const char *present_mode_name(WGPUPresentMode mode);
 
-bool vsync_on() { return g_present_mode != WGPUPresentMode_Immediate; }
 bool vsync_off_offered() { return g_immediate_offered; }
+bool vsync_strict_offered() { return g_vsync_mode != WGPUPresentMode_Fifo; }  // else On is as strict already; every surface has Fifo
+int vsync_now() { return g_present_mode == WGPUPresentMode_Immediate ? 0 : g_present_mode == WGPUPresentMode_Fifo && vsync_strict_offered() ? 2 : 1; }
 
-bool set_vsync(bool on) {
-    if (!g_surface || (!on && !g_immediate_offered)) return false;
-    if (vsync_on() == on) return true;
-    g_present_mode = on ? g_vsync_mode : WGPUPresentMode_Immediate;
+bool set_vsync(int kind) {
+    if (!g_surface || (!kind && !g_immediate_offered)) return false;
+    const WGPUPresentMode wanted = !kind ? WGPUPresentMode_Immediate : kind == 2 ? WGPUPresentMode_Fifo : g_vsync_mode;
+    if (g_present_mode == wanted) return true;
+    g_present_mode = wanted;
     configure_surface();
     std::fprintf(stderr, "[gpu] presenting with %s from now on\n", present_mode_name(g_present_mode));
     return true;
@@ -8340,18 +8342,21 @@ bool attach_surface(const SurfaceTarget &target) {
     }
     // PS2_PRESENT_MODE=fifo, relaxed, mailbox or immediate asks for one mode (when the surface offers it); PS2_FRAME_LATENCY=1..8 sets how many
     // pictures the swap chain keeps in flight. Both are for experiments (docs/speed.md); the log line below says what is used.
-    // PS2_PRESENT_MODE=vsync (the 'vsync = on' line of keys.ini) is the mode of our own choice that does not tear.
+    // PS2_PRESENT_MODE=vsync (the 'vsync = on' line of keys.ini) is the mode of our own choice that does not tear; 'strict'
+    // (vsync = strict) is Fifo, and F1 can go back to that mode.
     if (std::string want = os::env("PS2_PRESENT_MODE"); want == "vsync") {
         g_present_mode = g_vsync_mode;
+    } else if (want == "strict") {
+        g_present_mode = WGPUPresentMode_Fifo;
     } else if (!want.empty()) {
         for (char &c : want) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         const WGPUPresentMode asked = want == "fifo" ? WGPUPresentMode_Fifo : want == "relaxed" ? WGPUPresentMode_FifoRelaxed : want == "mailbox" ? WGPUPresentMode_Mailbox : want == "immediate" ? WGPUPresentMode_Immediate : WGPUPresentMode_Undefined;
         bool offered = false;
         for (std::size_t i = 0; i < caps.presentModeCount; ++i) offered |= caps.presentModes[i] == asked;
         if (offered) g_present_mode = asked;
+        if (offered && asked != WGPUPresentMode_Immediate) g_vsync_mode = asked;  // asked for by name: off and on again comes back to it
         else std::fprintf(stderr, "[gpu] PS2_PRESENT_MODE=%s is not fifo, relaxed, mailbox or immediate, or this surface does not offer it: ignored\n", want.c_str());
     }
-    if (vsync_on()) g_vsync_mode = g_present_mode;  // asked for by name: off and on again comes back to it
     if (const int latency = std::atoi(os::env("PS2_FRAME_LATENCY").c_str()); latency >= 1 && latency <= 8) g_frame_latency = static_cast<std::uint32_t>(latency);
     {
         std::string offers;
