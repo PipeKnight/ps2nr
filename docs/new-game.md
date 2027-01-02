@@ -36,7 +36,7 @@ Two numbers go into every report: how many features work without an adapter, and
 
 **Status.** Step 1 works: `python scripts/export_backend.py GAME FULL_COMMIT OUTPUT.zip --profile GAME.toml` exports the engine from such a file, and `scripts/game_profile.py` checks it. Steps 3 and 4 have begun: every export carries its capability report, each line says which test proves it, and a line without a test says why. The runner does not yet look at the computer it runs on, so "with a graphics card" is a condition and no finding. Step 2 works for the disc itself: `ps2run --check-disc IMAGE` answers in one line, with the exit code 0 or 1 for a setup, and a start from the image writes the same sentence into the log. It names the disc and refuses nothing by itself. It compares the names, the version and the length, and does not read the whole image, so a damaged file inside is not found. That an untried edition gets no hooks by address still rests on the code of each game. Step 7 works for the first adapter, the wide camera: `ps2widecameratest` shows memory without a known camera to every game and checks that nothing is written and the picture stays 4:3. Step 5 is not automated yet and follows with the shared settings (Milestone 3). Step 6 has its first half: [tests/whole_setup.py](../tests/whole_setup.py) takes a made-up game from a profile of a few lines to a finished game on three systems, in a folder with spaces, brackets and an umlaut. It closes the setup in the middle of the compiler, goes on, and starts it twice at once. The Windows program in front of it is tested by itself, not yet together with the whole build, and the setup is closed at one place, not at every step. Step 8 has not been run.
 
-**What a new game still has to bring.** This is the distance to the goal. Everything that is not in this table comes from the engine: menu, settings, controllers, sound, memory cards, quick saves, setup and start program. Of the 57 features in the list at the end of this page, 49 work without an adapter, 5 need one and 3 do not exist yet.
+**What a new game still has to bring.** This is the distance to the goal. Everything that is not in this table comes from the engine: menu, settings, controllers, sound, memory cards, quick saves, setup and start program. Of the 58 features in the list at the end of this page, 50 work without an adapter, 5 need one and 3 do not exist yet.
 
 | What | How much work | When it is needed |
 |---|---|---|
@@ -123,6 +123,7 @@ This is the report for a racing game without a profile. A test keeps this table 
 | Accelerator and brake on the triggers, face buttons stay free (racing games) | Working | `ps2padtest` |
 | Trigger travel matched to the game (racing games) | Needs a game adapter: the pressure at which its pedals begin and end |  |
 | Window and full screen | Working | `tests/full_screen.py` |
+| No pointer over the game; the screen stays awake, and may sleep while the window is minimized | Working | `tests/pointer_and_sleep.py` |
 | Higher internal resolution | Working: with a graphics card | `tests/scale_cover.py` |
 | Picture look: crisp, soft or sharp | Working: with a graphics card | `ps2blitlookstest` |
 | Interlaced pictures without double edges where something moves | Working: with a graphics card | `ps2fieldwindowtest` |

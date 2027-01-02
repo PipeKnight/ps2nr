@@ -133,7 +133,7 @@
  
  #include <algorithm>
  #include <cmath>
-@@ -511,6 +511,116 @@
+@@ -513,6 +513,116 @@
      return g_failed ? 1 : 0;
  }
  
@@ -250,7 +250,7 @@
  SDL_Joystick *plug_unknown(int axes, int buttons, int hats, std::initializer_list<int> triggers, SDL_JoystickType type);
  void unplug_unknown(SDL_Joystick *j);
  
-@@ -569,12 +679,12 @@
+@@ -571,12 +681,12 @@
      unplug(0), plug(0), pump();
      check(on(0), "a break shorter than one picture is not shown to the game");
      drives(0, 0), out(0), later();
@@ -268,7 +268,7 @@
      out(0);
      check(on(0), "player 1 used the keyboard last: a controller that goes to sleep does not empty the port");
      in(0), drives(0, 0);
-@@ -720,6 +830,83 @@
+@@ -722,6 +832,83 @@
      unplug_unknown(phantom);
  }
  
@@ -352,7 +352,7 @@
  // The list of layouts (PS2_PAD_LIST): every 8BitDo entry for Windows on a virtual pad with that product number, each button, hat and axis it
  // names pressed alone. Virtual pads have a connection of their own, so this takes the way of an entry for another connection.
  int test_list(const std::string &path) {
-@@ -802,21 +989,6 @@
+@@ -804,21 +991,6 @@
      return g_failed ? 1 : 0;
  }
  
@@ -371,12 +371,12 @@
 -    check(shown(1000, false, 0, 0).first == 0, "PS2_START_HINT=0 leaves it out");
 -}
 -
- int main() {
-     std::setvbuf(stdout, nullptr, _IONBF, 0);
-     SDL_SetMainReady();
-@@ -832,6 +1004,18 @@
-     ps2::iop::sio2::reset();
+ // What a game reads from a controller of each kind, for the same movements: a DualSense has to be read like any other.
+ std::vector<std::vector<std::uint8_t>> movements(bool dualsense) {
+     g_as_dualsense = dualsense;
+@@ -888,6 +1060,18 @@
      if (wheel::enabled()) return test_wheel();
+     if (argc > 1 && !std::strcmp(argv[1], "watch")) return watch();
      pump();
 +    if (const char *spec = SDL_getenv("PS2_PAD_PEDAL_STICK")) {
 +        // moves the stick only in the trigger layout, and not with a value that the window code has to refuse
@@ -393,7 +393,7 @@
  
      std::printf("port 1 with no controller (the keyboard drives it)\n");
      {
-@@ -840,6 +1024,34 @@
+@@ -896,6 +1080,34 @@
          check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
      }
  
@@ -428,7 +428,7 @@
      std::printf("controller A plugged in\n");
      plug(0);
      pump();
-@@ -1094,11 +1306,11 @@
+@@ -1150,11 +1362,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
  
@@ -443,7 +443,7 @@
  
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -1115,15 +1327,15 @@
+@@ -1171,15 +1383,15 @@
  
          keys_page(0);
          press({kRight, kGuide});
@@ -463,22 +463,23 @@
  
          // two controllers of the same model
          unplug(0);
-@@ -1285,6 +1497,7 @@
+@@ -1341,6 +1553,7 @@
          test_unknown_pads(profile.empty() || profile == "classic");
      }
      test_ports();
 +    test_key_layout();
      test_start_hint();
+     test_dualsense();
      std::printf("pad test: %d checks, %d failed\n", g_checks, g_failed);
-     SDL_Quit();
 --- a/host/window.cpp
 +++ b/host/window.cpp
-@@ -85,14 +85,14 @@
+@@ -85,15 +85,15 @@
  #include <thread>
  #include <vector>
  
 -#include "keymap.hpp"
  #include "full_screen.hpp"
+ #include "screen_awake.hpp"
 +#include "keymap.hpp"
 +#include "pad_guess.hpp"
 +#include "pad_ports.hpp"
@@ -491,7 +492,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -883,6 +883,13 @@
+@@ -884,6 +884,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -505,7 +506,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1048,6 +1055,60 @@
+@@ -1049,6 +1056,60 @@
      }
  }
  
@@ -566,7 +567,7 @@
  void poll_port(int port) {
      static const bool triggers = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
      const bool racing = triggers || (port == 0 && wheel::enabled());
-@@ -1063,7 +1124,7 @@
+@@ -1064,7 +1125,7 @@
          ps2::set_pad_connected(port, now);
          if (port == 0) std::fprintf(stderr, "[pad] frame %llu: port 1 is %s\n", static_cast<unsigned long long>(ps2::frames_run()), now ? "plugged in" : "empty");
      }
@@ -575,7 +576,7 @@
      std::uint8_t l2 = 0xFF, r2 = 0xFF;
      std::uint8_t lx = 0x80, ly = 0x80, rx = 0x80, ry = 0x80;
      const bool use_kb = (port == 0 && g_keys.input_mode == keymap::InputMode::KeyboardMouse);
-@@ -1078,7 +1139,7 @@
+@@ -1079,7 +1140,7 @@
          select_combo[port] = false;
      } else {
          const auto keyboard = pressed;
@@ -584,7 +585,7 @@
          static const struct {
              int action;
              std::uint16_t mask;
-@@ -1127,11 +1188,13 @@
+@@ -1128,11 +1189,13 @@
          std::uint8_t l2_p = 0xFF, r2_p = 0xFF;
          if (!(pressed & brake) && pad_bind_pressed(pad, g_keys.pad_inputs[keymap::L2], &l2_p)) {
              pressed |= brake;
@@ -600,7 +601,7 @@
          }
          const bool pad_steers = lx == 0x80;  // no key steers
          stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
-@@ -1139,7 +1202,12 @@
+@@ -1140,7 +1203,12 @@
          stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
      if (port == 0 && (keyboard_active || active())) pad_ports::in_use = !keyboard_active;
@@ -614,7 +615,7 @@
      // In the background the system sends nothing new, but the last stick and trigger would stay as they were: the game would go on with them.
      // (A test script goes on without the window in front.)
      const bool unfocused = g_background && g_script.empty();
-@@ -1153,6 +1221,7 @@
+@@ -1154,6 +1222,7 @@
          rumble(port);  // while the game waits its rumble is not sent again, so it stops after 200 ms
      }
      if (port == 0) wheel_force::poll(g_window, g_menu.is_open() || g_block_input[port], pressed, lx, r2, l2);
@@ -622,7 +623,7 @@
      static std::uint64_t last[4] = {~0ull, ~0ull, ~0ull, ~0ull};
      const std::uint64_t state = pressed | (static_cast<std::uint64_t>(rx) << 16) | (static_cast<std::uint64_t>(ry) << 24) | (static_cast<std::uint64_t>(lx) << 32) |
                                  (static_cast<std::uint64_t>(ly) << 40) | (static_cast<std::uint64_t>(l2) << 48) | (static_cast<std::uint64_t>(r2) << 56);
-@@ -2508,6 +2577,12 @@
+@@ -2510,6 +2579,12 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {

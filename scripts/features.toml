@@ -81,6 +81,12 @@ found = ["host/quickmenu.cpp", "Command::fullscreen"]
 test = "tests/full_screen.py"
 
 [[feature]]
+id = "display.awake"
+name = "No pointer over the game; the screen stays awake, and may sleep while the window is minimized"
+found = ["host/window.cpp", "screen_awake::follow"]
+test = "tests/pointer_and_sleep.py"
+
+[[feature]]
 id = "display.resolution"
 name = "Higher internal resolution"
 found = ["host/quickmenu.cpp", "Command::scale"]

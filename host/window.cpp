@@ -87,6 +87,7 @@
 
 #include "keymap.hpp"
 #include "full_screen.hpp"
+#include "screen_awake.hpp"
 #include "auto_scale.hpp"
 #include "mic.hpp"
 #include "quickmenu.hpp"
@@ -2388,6 +2389,7 @@ void poll() {
     while (timed_poll_event(e)) {
         window_stage("handling a window event");
         const EventTimer event_timer{e.type};
+        if (e.type == SDL_WINDOWEVENT) screen_awake::follow(g_window);
         if (qa_width && e.type == SDL_WINDOWEVENT) {
             if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED) {
                 int w = 0, h = 0;

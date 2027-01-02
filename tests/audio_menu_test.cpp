@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <random>
@@ -372,7 +373,7 @@ void pictures(const std::string &folder) {
 
 // ---- the window's own code. Commands: key:<SDL key name>, held:<the same, as a key that repeats>, pad:<SDL button name>, bar:<percent> (press on the volume's
 // bar), drag:<percent>, up, row:<n> (click it), removed, added (the device that plays, SDL's events), away (another window comes to the front), front (ours
-// again), wait:<ms>, wheel (plug a virtual wheel in: 3 axes, 4 buttons), axis:<n>:<value>, button:<n>:<0 or 1>
+// again), focus (says whether the window has it), minimize, restore, hold:<name> (until a file of that name is there), wait:<ms>, wheel (plug a virtual wheel in: 3 axes, 4 buttons), axis:<n>:<value>, button:<n>:<0 or 1>
 
 void push(SDL_Event e) {
     SDL_PushEvent(&e);
@@ -445,6 +446,18 @@ int window(int count, char **commands, bool full) {
             e.caxis.axis = SDL_CONTROLLER_AXIS_LEFTY;
             e.caxis.value = static_cast<Sint16>(std::atoi(what.c_str()));
             push(e);
+        } else if (c == "focus") {
+            poll_input();
+            std::fprintf(stderr, "focus %s\n", SDL_GetWindowFlags(SDL_GetWindowFromID(1)) & SDL_WINDOW_INPUT_FOCUS ? "yes" : "no");
+        } else if (c == "minimize" || c == "restore") {
+            (c == "minimize" ? SDL_MinimizeWindow : SDL_RestoreWindow)(SDL_GetWindowFromID(1));
+            poll_input();
+        } else if (c.starts_with("hold:")) {
+            while (!std::filesystem::exists(what)) {
+                poll_input();
+                SDL_Delay(5);
+            }
+            continue;
         } else if (c == "size") {
             int w = 0, h = 0;
             SDL_GetWindowSize(SDL_GetWindowFromID(1), &w, &h);

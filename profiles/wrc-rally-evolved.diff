@@ -120,13 +120,14 @@
  
  #ifdef _WIN32
  #define NOMINMAX
-@@ -86,13 +86,13 @@
+@@ -86,14 +86,14 @@
  #include <vector>
  
  #include "keymap.hpp"
 +#include "pad_guess.hpp"
 +#include "pad_ports.hpp"
  #include "full_screen.hpp"
+ #include "screen_awake.hpp"
  #include "auto_scale.hpp"
  #include "mic.hpp"
  #include "quickmenu.hpp"
@@ -136,7 +137,7 @@
  #include "start_hint.hpp"
  #include "ps2/card_wait.hpp"
  #include "ps2/crash.hpp"
-@@ -883,6 +883,13 @@
+@@ -884,6 +884,13 @@
      }
      keymap::Config config = keymap::defaults();
      std::vector<std::string> problems;
@@ -150,7 +151,7 @@
      if (have) keymap::parse(text, config, problems);
      // The app or the start window may write the player's choices before the game's first start: then the file becomes the full one with them.
      if (have && text.starts_with(keymap::kAppMark)) {
-@@ -1370,6 +1377,9 @@
+@@ -1371,6 +1378,9 @@
      if (g_menu.is_open()) {
          g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
          quickmenu::Values v;
@@ -160,7 +161,7 @@
          v.display = display_shown();
          v.feel = analog_feel::now;
          v.look = keymap::look_name(g_look);
-@@ -1816,6 +1826,15 @@
+@@ -1817,6 +1827,15 @@
          g_note_wanted = true;
          ps2::quick_request(ps2::QuickKey::renderer);
          return;
@@ -176,7 +177,7 @@
      case Command::look: cycle_look(step); break;
      case Command::scale: {
          const int current = g_menu_scale ? g_menu_scale : static_cast<int>(ps2::video_scale());
-@@ -2508,17 +2527,25 @@
+@@ -2510,17 +2529,25 @@
  }
  
  void show_pixels(const std::uint32_t *rgba, std::uint32_t w, std::uint32_t h) {
@@ -207,7 +208,7 @@
      SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
      SDL_RenderClear(g_renderer);
      SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
-@@ -2622,7 +2649,33 @@
+@@ -2624,7 +2651,33 @@
      }
  }
  
@@ -241,7 +242,7 @@
      // The first blocking readback can land after five frames. Keep the first
      // samples queued until that present returns, then resume normal pacing.
      // Always release before the queue can reach the clock pacing ceiling.
-@@ -3205,17 +3258,29 @@
+@@ -3207,17 +3260,29 @@
  // (exit code CFFFFFFF, no crash line in the log). So the work runs on a helper thread (with the emulation's big stack)
  // while this thread lets SDL take the window's messages. SDL_PumpEvents only queues the events: a close request waits in the queue for
  // run_window, which handles it as usual.
@@ -272,7 +273,7 @@
  }
  
  // Something the player has to know before there is a window. A launcher that shows its own text for the exit code sets PS2_MESSAGE_BOX=0.
-@@ -3303,8 +3368,6 @@
+@@ -3305,8 +3370,6 @@
          ps2::os::set_env("PS2_PACE", g_keys.pace);
          ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
      }
@@ -281,7 +282,7 @@
      const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
      g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
      g_auto_scale.enabled = ps2::os::env("PS2_AUTO_SCALE") == "1";
-@@ -3572,8 +3635,8 @@
+@@ -3574,8 +3637,8 @@
      // (while_window_answers). The live resolution switch, the same kind of work, gets the same through while_busy (system.hpp). wgpu's
      // device, queue and pipelines may be made on any thread; the surface is made and set up below (attach_gpu), on this thread as before.
      // Only on Windows: the other systems keep their path as it was.
@@ -292,7 +293,7 @@
  #else
      ps2::init_graphics();
  #endif
-@@ -3606,6 +3669,9 @@
+@@ -3608,6 +3671,9 @@
          // Windows marks the window "not responding" and ends the program when it is clicked (ee_live.cpp, while_pumping).
          ps2::g_options.keep_alive = [] { poll(); };
          const int result = emulate();
@@ -302,7 +303,7 @@
          ps2::gs::close_backend();  // before its window and the libraries under it go, as in the branch with threads below
          finish_audio();
  #ifdef __APPLE__
-@@ -3683,6 +3749,9 @@
+@@ -3685,6 +3751,9 @@
          if (idle) waits().idle.store(waits().idle.load() + WaitLog::ms(t1));
      }
      emulation.join();
@@ -2254,7 +2255,7 @@
  
  #include <algorithm>
  #include <cmath>
-@@ -569,12 +572,12 @@
+@@ -571,12 +574,12 @@
      unplug(0), plug(0), pump();
      check(on(0), "a break shorter than one picture is not shown to the game");
      drives(0, 0), out(0), later();
@@ -2272,7 +2273,7 @@
      out(0);
      check(on(0), "player 1 used the keyboard last: a controller that goes to sleep does not empty the port");
      in(0), drives(0, 0);
-@@ -802,6 +805,7 @@
+@@ -804,6 +807,7 @@
      return g_failed ? 1 : 0;
  }
  
@@ -2280,7 +2281,7 @@
  void test_start_hint() {
      const auto shown = [](int pictures, bool wanted, int menu_at, int other_until) {
          start_hint::Hint hint;
-@@ -817,6 +821,145 @@
+@@ -819,6 +823,145 @@
      check(shown(1000, false, 0, 0).first == 0, "PS2_START_HINT=0 leaves it out");
  }
  
@@ -2423,10 +2424,10 @@
 +    check(!read("fast_opening = perhaps\n", 1), "another word is reported and changes nothing");
 +}
 +
- int main() {
-     std::setvbuf(stdout, nullptr, _IONBF, 0);
-     SDL_SetMainReady();
-@@ -1094,11 +1237,11 @@
+ // What a game reads from a controller of each kind, for the same movements: a DualSense has to be read like any other.
+ std::vector<std::vector<std::uint8_t>> movements(bool dualsense) {
+     g_as_dualsense = dualsense;
+@@ -1150,11 +1293,11 @@
          };
          constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15;
  
@@ -2441,7 +2442,7 @@
  
          keys_page(1 + keymap::Cross);
          press({kRight, kA, kX, kGuide});
-@@ -1115,15 +1258,15 @@
+@@ -1171,15 +1314,15 @@
  
          keys_page(0);
          press({kRight, kGuide});
@@ -2461,7 +2462,7 @@
  
          // two controllers of the same model
          unplug(0);
-@@ -1285,7 +1428,10 @@
+@@ -1341,7 +1484,10 @@
          test_unknown_pads(profile.empty() || profile == "classic");
      }
      test_ports();
@@ -2469,9 +2470,9 @@
 +    test_key_layout();
      test_start_hint();
 +    test_rest_programs();
+     test_dualsense();
      std::printf("pad test: %d checks, %d failed\n", g_checks, g_failed);
      SDL_Quit();
-     return g_failed ? 1 : 0;
 --- a/host/quickmenu.hpp
 +++ b/host/quickmenu.hpp
 @@ -16,7 +16,7 @@

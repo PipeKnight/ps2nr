@@ -125,6 +125,16 @@ jobs:
           sudo apt-get install -y ninja-build libsdl2-dev ccache ${{ matrix.lavapipe && 'mesa-vulkan-drivers' || '' }} ${{ matrix.xserver && 'xvfb openbox' || '' }}
           clang++ --version | head -n 1
 
+      - name: A place for a made-up controller (Linux)   # tests/dualsense.py
+        if: matrix.xserver
+        run: |
+          for module in uhid hid-playstation; do
+            sudo modprobe $module || { sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe $module; } || echo "::warning::no kernel module $module"
+          done
+          echo 'KERNEL=="hidraw*|event*|js*", MODE="0666"' | sudo tee /etc/udev/rules.d/99-made-up-controller.rules
+          sudo udevadm control --reload
+          [ ! -e /dev/uhid ] || sudo chmod 666 /dev/uhid
+
       - name: Install tools (macOS)
         if: runner.os == 'macOS'
         run: |

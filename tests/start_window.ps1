@@ -4,9 +4,11 @@ $ErrorActionPreference = 'Stop'
 $test = @'
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
@@ -33,6 +35,20 @@ public static class StartWindowTest {
         window.Add(Known);
         window.Load(Path.Combine(folder, "start.txt"), Path.Combine(folder, "keys.ini"));
         return window;
+    }
+
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint state);
+
+    // Does Windows list this program among those that keep the screen awake? null: only an administrator may ask.
+    static bool? KeepsAwake() {
+        var question = new ProcessStartInfo("powercfg.exe", "/requests") {UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true};
+        using (Process asked = Process.Start(question)) {
+            string text = asked.StandardOutput.ReadToEnd();
+            asked.WaitForExit();
+            int from = text.IndexOf("DISPLAY:"), to = text.IndexOf("SYSTEM:");
+            if (asked.ExitCode != 0 || from < 0 || to < from) return null;
+            return text.Substring(from, to - from).IndexOf(Path.GetFileName(Process.GetCurrentProcess().MainModule.FileName), StringComparison.OrdinalIgnoreCase) >= 0;
+        }
     }
 
     static T Get<T>(Form form, string name) where T : Control { return (T)form.Controls.Find(name, true).Single(); }
@@ -69,6 +85,14 @@ public static class StartWindowTest {
         bool started = Show(window, ref image, form => {
             Check(Chosen(form, "fullscreen") == "Window" && Chosen(form, "picture_format") == "As the game shows it" && Chosen(form, "scale") == "The game's own choice" && Chosen(form, "vsync") == "Automatic",
                   "nothing chosen yet: what the game does then");
+            bool? awake = KeepsAwake();
+            if (awake == null) Console.WriteLine("note: no administrator, so nothing is known about the screen's sleep");
+            else {
+                Check(awake == false, "the screen may sleep while the start window waits");
+                SetThreadExecutionState(0x80000002);  // held on purpose
+                Check(KeepsAwake() == true, "and this test would see it");
+                SetThreadExecutionState(0x80000000);
+            }
             Choose(form, "scale", "2x");
             Choose(form, "controls", "Steering");
             var start = Get<Button>(form, "start");

@@ -297,6 +297,8 @@ host  tests/second_start.py {bin}/ps2run
 host  tests/start_settings.py {bin}/ps2audiomenutest
 host  tests/crash_report.py {bin}/ps2run
 host  @linux @may-skip tests/full_screen.py {bin}/ps2fullscreentest {bin}/ps2audiomenutest
+host  @not-macos @may-skip @alone @seconds=300 tests/pointer_and_sleep.py {bin}/ps2audiomenutest
+host  @linux @may-skip @alone tests/dualsense.py {bin}/ps2padtest
 
 # --- pictures
 card  ps2mipmaptest

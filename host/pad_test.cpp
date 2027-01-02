@@ -104,6 +104,7 @@ struct Virtual {
     int rumbles = 0;
 };
 Virtual g_virtual[4];
+bool g_as_dualsense = false;  // plug() says the numbers of Sony's DualSense on a cable
 
 int SDLCALL on_rumble(void *user, Uint16 low, Uint16 high) {
     Virtual &v = *static_cast<Virtual *>(user);
@@ -123,6 +124,7 @@ void plug(int n, const char *name = nullptr) {  // two with the same name are th
     desc.nbuttons = SDL_CONTROLLER_BUTTON_DPAD_RIGHT + 1;
     desc.name = name ? name : n == 0 ? "pad test controller A" : n == 1 ? "pad test controller B" : n == 2 ? "pad test controller C" : "pad test controller D";
     desc.userdata = &g_virtual[n];
+    if (g_as_dualsense) desc.vendor_id = 0x054C, desc.product_id = 0x0CE6;
     desc.Rumble = on_rumble;
     const int device = SDL_JoystickAttachVirtualEx(&desc);
     g_virtual[n].joystick = device >= 0 ? SDL_JoystickOpen(device) : nullptr;
@@ -817,7 +819,60 @@ void test_start_hint() {
     check(shown(1000, false, 0, 0).first == 0, "PS2_START_HINT=0 leaves it out");
 }
 
-int main() {
+// What a game reads from a controller of each kind, for the same movements: a DualSense has to be read like any other.
+std::vector<std::vector<std::uint8_t>> movements(bool dualsense) {
+    g_as_dualsense = dualsense;
+    plug(0, dualsense ? "DualSense Wireless Controller" : "a plain controller");
+    g_as_dualsense = false;
+    pump();
+    set_up_pad(0);
+    if (dualsense) check(SDL_GameControllerTypeForIndex(SDL_NumJoysticks() - 1) == SDL_CONTROLLER_TYPE_PS5, "SDL knows it as a DualSense");
+    std::vector<std::vector<std::uint8_t>> read{poll_state(0)};
+    for (const int value : {-32768, -16384, 16384, 32767, 0}) axis(0, SDL_CONTROLLER_AXIS_LEFTX, value), read.push_back(poll_state(0));
+    for (const SDL_GameControllerAxis side : {SDL_CONTROLLER_AXIS_TRIGGERLEFT, SDL_CONTROLLER_AXIS_TRIGGERRIGHT})
+        for (const int value : {8192, 16384, 32767, 0}) trigger(0, side, value), read.push_back(poll_state(0));
+    for (const Expect &k : kButtons)
+        for (const bool down : {true, false}) button(0, k.sdl, down), read.push_back(poll_state(0));
+    unplug(0);
+    pump();
+    return read;
+}
+
+void test_dualsense() {
+    std::printf("a DualSense (SDL's virtual controller with its numbers)\n");
+    const auto plain = movements(false), sony = movements(true);
+    std::size_t kinds = 0;
+    for (std::size_t i = 1; i < plain.size(); ++i) kinds += plain[i] != plain[0];
+    check(kinds >= std::size(kButtons) + 6, "%zu of %zu movements are seen by the game", kinds, plain.size() - 1);
+    check(plain == sony, "steering, triggers and buttons reach the game as from any other controller");
+}
+
+// tests/dualsense.py: a controller from outside this program. What a game reads from port 1, whenever it changes; ends when it is stopped.
+int watch() {
+    std::vector<std::uint8_t> before;
+    for (bool found = false;; SDL_Delay(2)) {
+        pump();
+        if (!found) {
+            for (int i = 0; i < SDL_NumJoysticks() && !found; ++i) {
+                SDL_GameController *pad = SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(i));
+                if (!pad) continue;
+                const char *path = SDL_GameControllerPath(pad);
+                std::printf("controller %s %s %s\n", SDL_GameControllerGetType(pad) == SDL_CONTROLLER_TYPE_PS5 ? "DualSense" : "other", path ? path : "?", SDL_GameControllerName(pad));
+                set_up_pad(0);
+                found = true;
+            }
+            continue;
+        }
+        const auto now = poll_state(0);
+        if (now == before) continue;
+        before = now;
+        std::printf("reads %04X", buttons(now));
+        for (std::size_t i = 5; i < now.size(); ++i) std::printf(" %02X", now[i]);
+        std::printf("\n");
+    }
+}
+
+int main(int argc, char **argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_GAMECONTROLLER) != 0) {
@@ -831,6 +886,7 @@ int main() {
         std::printf("note: a real controller is connected (%s); the checks below assume it is idle\n", SDL_JoystickNameForIndex(i));
     ps2::iop::sio2::reset();
     if (wheel::enabled()) return test_wheel();
+    if (argc > 1 && !std::strcmp(argv[1], "watch")) return watch();
     pump();
 
     std::printf("port 1 with no controller (the keyboard drives it)\n");
@@ -1286,6 +1342,7 @@ int main() {
     }
     test_ports();
     test_start_hint();
+    test_dualsense();
     std::printf("pad test: %d checks, %d failed\n", g_checks, g_failed);
     SDL_Quit();
     return g_failed ? 1 : 0;
