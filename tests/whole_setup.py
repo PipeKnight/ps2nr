@@ -22,6 +22,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
 import setup_kit as kit  # noqa: E402
+from exec_chain import T0, T1, T2, T3, addiu, bne, i_type, li32, lw, sw  # noqa: E402
 from run_ahead_elf import pixel_program  # noqa: E402
 
 WORK = ROOT / "build" / "whole setup ü [1]"
@@ -31,8 +32,14 @@ title = "Made-up Game"
 [[disc]]
 serial = "SLES-00000"
 vectors = "boot"
+[[disc]]
+serial = "SLUS-00000"
+vectors = "drive"
 [setup]
 environment = { PS2_MADE_UP = "one two"%s }
+[[setup.drive]]
+pictures = 120
+presses = ["10:cross:5", "20:lx:255:40"]
 """ % (', PS2_SDL_RENDERER = "1"' if sys.platform == "darwin" else "")  # a Mac without a screen: SDL's dummy driver has no Metal window
 failed = 0
 
@@ -43,20 +50,36 @@ def check(ok, what, more=""):
     print("ok  " if ok else "FAIL", what, "" if ok else f"\n{more}", flush=True)
 
 
+def vector_programs(*numbers):
+    """Small programs for vector unit 1: XTOP vi1; IADDIU vi6, vi0, number; the end; the pair that still runs"""
+    return b"".join(struct.pack("<8I", 0x800106BC, 0x2FF, 0x10060000 | n, 0x2FF, 0x8000033C, 0x400002FF, 0x8000033C, 0x2FF) for n in numbers)
+
+
 def boot_program():
-    """A program that draws a changing picture for ever, and behind it three small programs for vector unit 1, in the form in which games upload them."""
-    code = b""
-    for number in (11, 12, 13):  # XTOP vi1; IADDIU vi6, vi0, number; the end; the pair that still runs
-        code += struct.pack("<8I", 0x800106BC, 0x2FF, 0x10060000 | number, 0x2FF, 0x8000033C, 0x400002FF, 0x8000033C, 0x2FF)
+    """A program that draws a changing picture for ever, and behind it three vector programs, in the form in which games upload them."""
+    code = vector_programs(11, 12, 13)
     program = pixel_program()
     program += bytes(-len(program) % 8 + 4)
     return program + struct.pack("<I", 0x4A000000 | len(code) // 8 << 16) + code + bytes(64)
 
 
-def image(name, boot):
+def packed_program():
+    """The same picture, but the vector programs are packed: the program unpacks them, sends them to vector unit 1 and starts all three. Only playing finds them."""
+    packet = struct.pack("<4I", 0, 0, 0, 0x4A000000 | 12 << 16) + vector_programs(21, 22, 23) + struct.pack("<4I", *(0x14000000 | at for at in (0, 4, 8)), 0)  # MPG, three MSCAL
+    words = struct.unpack(f"<{len(packet) // 4}I", packet)
+    xor = T3 << 21 | T1 << 16 | T3 << 11 | 0x26
+    code = [*li32(T0, 0x100400), *li32(T1, 0x5A5A5A5A), addiu(T2, 0, len(words)),
+            lw(T3, 0, T0), xor, sw(T3, 0x400, T0), addiu(T0, T0, 4), addiu(T2, T2, -1), bne(T2, 0, -6), 0,
+            *li32(T0, 0x100800), *li32(T1, 0x10005000)]
+    for at in range(0, len(packet), 16):
+        code += [i_type(0x1E, T0, T3, at), i_type(0x1F, T1, T3, 0)]  # LQ, SQ to the FIFO of VIF1
+    return pixel_program(code, {0x100400: struct.pack(f"<{len(words)}I", *(w ^ 0x5A5A5A5A for w in words))})
+
+
+def image(name, boot, program=boot_program):
     folder = WORK / name
     folder.mkdir()
-    (folder / boot).write_bytes(boot_program())
+    (folder / boot).write_bytes(program())
     (folder / "FILLER.BIN").write_bytes(bytes(3 << 20))
     subprocess.run([sys.executable, ROOT / "scripts/mkiso.py", WORK / f"{name}.iso", folder / boot, folder / "FILLER.BIN"], check=True, capture_output=True)
     return WORK / f"{name}.iso"
@@ -142,7 +165,7 @@ def main():
     code, out = run(*setup, "--inspect-disc", "--disc", raw(disc), env=env)
     check(code == 0 and out.strip() == "SLES-00000", "the same disc with raw sectors", out)
     code, out = run(*setup, "--prepare", "--disc", other, env=env)
-    check(code == 1 and re.search(r"^wrong-input game .*SLES_111\.11; expected is SLES-00000$", out, re.M), "another game's disc", out)
+    check(code == 1 and re.search(r"^wrong-input game .*SLES_111\.11; expected is SLES-00000 or SLUS-00000$", out, re.M), "another game's disc", out)
     cut = WORK / "cut.iso"
     cut.write_bytes(disc.read_bytes()[:-(2 << 20)])
     code, out = run(*setup, "--prepare", "--disc", cut, env=env)
@@ -219,6 +242,15 @@ def main():
     code, out = run(runner, builds[0] / "game/SLES_000.00", "--disc", disc, "--frames", "1", "--no-record", "--game-dir", WORK / "new programs", "--quick-dir", WORK / "new programs", env=live, timeout=600)
     compiled = sum(int(n) for n in re.findall(r" (\d+) new vector programs compiled in ", out))  # in one library or in several, as the compiler keeps up
     check(code == 0 and "3 vector programs to prepare" in out and compiled == 3, "the finished game can still compile new vector programs", out[-3000:])
+
+    # an edition whose vector programs are packed: the setup plays it. It is a second game to compile, so one system has to be enough
+    if sys.platform == "linux":
+        there = dict(env, MADE_UP_DATA=str(WORK / "other edition"))
+        code, out = run(*setup, "--prepare", "--disc", image("packed", "SLUS_000.00", packed_program), env=there, timeout=2000)
+        check(code == 0 and "3 vector programs ready" in out, "packed vector programs are found by playing unseen", out[-6000:])
+        check(re.search(r"^progress [\d.]+ Playing the game unseen, picture \d+ of 120", out, re.M), "the bar says so", out[-3000:])
+        found = list((WORK / "other edition").rglob("prepare-drive-1.log"))
+        check(bool(found), "its log is kept", "")
 
     program = builds[0] / "game/SLES_000.00"
     whole = program.read_bytes()

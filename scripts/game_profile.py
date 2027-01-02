@@ -39,6 +39,12 @@ stays in profiles/GAME.diff. An almost empty profile is enough:
     [setup]                          # optional, for the setup that every game shares (scripts/desktop.py):
     environment = { PS2_PAD_PEDAL_RANGE = "22-97,22-97" }   # switches of the engine that this game needs
 
+    [[setup.drive]]                  # for editions with vectors = "drive": what the setup plays unseen. Several tables are played one after another
+    pictures = 15000                 #   how long
+    presses = ["1150:cross:12", "9000:lx:255:40"]   # PICTURE:BUTTON:PICTURES, or PICTURE:STICK:VALUE:PICTURES, as ps2run --press and --axis take them
+    clock = 17000                    #   optional: the console's clock at the start (ps2run --rtc). Record the route with the same one
+    discs = ["SLES-00000"]           #   optional: only for these editions
+
     [[start.setting]]                # optional: a setting of this game's own setup, beside those that every game has
     name = "controls"
     label = "Controls"
@@ -56,7 +62,10 @@ ACHIEVEMENTS = {"id": int, "names": list}
 DISC = {"serial": str, "boot": str, "also": list, "vectors": str, "tested": list}
 VECTORS = ("boot", "drive", "own", "none")
 START = {"title": str, "folder": str, "card": str, "variable": str, "id": str, "images": list, "note": str, "space": list, "setting": list}
-SETUP = {"environment": dict}
+SETUP = {"environment": dict, "drive": list}
+DRIVE = {"pictures": int, "presses": list, "clock": int, "discs": list}
+BUTTON = "(?:select|l3|r3|start|up|right|down|left|l2|r2|l1|r1|triangle|circle|cross|square|lup|ldown|lleft|lright)"
+PRESS = re.compile(rf"(?:p[1-4]:)?(\d+):{BUTTON}(?:\+{BUTTON})*:\d+|(\d+):[rl][xy]:(?:\d|\d\d|1\d\d|2[0-4]\d|25[0-5]):\d+")
 SETTING = {"name": str, "label": str, "choices": list}
 IMAGES = ("iso", "bin", "mdf", "img")
 
@@ -127,7 +136,7 @@ def start_of(raw, game, title, where):
     return got
 
 
-def setup_of(raw, where):
+def setup_of(raw, discs, where):
     """What the shared setup gives to the engine"""
     table = raw.get("setup", {})
     fields(f"{where}, [setup]", table, SETUP)
@@ -135,7 +144,24 @@ def setup_of(raw, where):
     for name, value in environment.items():
         if not re.fullmatch(r"PS2_[A-Z0-9_]+", name) or not isinstance(value, str) or not value or not value.isprintable():
             raise ProfileError(f"{where}, [setup]: environment holds switches of the engine such as PS2_LATE_DEPTH_AGE = \"1\", not {name} = {value!r}")
-    return {"environment": environment}
+    drives = []
+    for at, drive in enumerate(table.get("drive", []), 1):
+        here = f"{where}, drive {at}"
+        if not isinstance(drive, dict):
+            raise ProfileError(f"{here}: has to be a [[setup.drive]] table")
+        fields(here, drive, DRIVE)
+        pictures, presses, known = drive.get("pictures", 0), drive.get("presses", []), [d["serial"] for d in discs if d["vectors"] == "drive"]
+        if pictures < 2 or drive.get("clock", 0) < 0:
+            raise ProfileError(f"{here}: pictures says how long the game is played, and clock is no negative number")
+        for press in presses:
+            form = PRESS.fullmatch(press) if isinstance(press, str) else None
+            if not form or int(form[1] or form[2]) >= pictures:
+                raise ProfileError(f"{here}: {press!r} is no press such as 1150:cross:12 or 9000:lx:255:40 before picture {pictures}")
+        mine = drive.get("discs", known)
+        if not mine or not all(serial in known for serial in mine):
+            raise ProfileError(f"{here}: it has to be for discs of this profile with vectors = \"drive\"")
+        drives.append({"pictures": pictures, "presses": presses, "clock": drive.get("clock", 17000), "discs": mine})
+    return {"environment": environment, "drive": drives}
 
 
 def parse(text, name):
@@ -196,7 +222,7 @@ def parse(text, name):
             seen[what] = at
         discs.append({"serial": serial, "boot": boot, "also": also, "vectors": vectors, "tested": tested})
     return {"game": game, "title": raw["title"], "genre": genre, "achievement_id": mine.get("id", 0), "achievement_names": names, "discs": discs,
-            "start": start_of(raw, game, raw["title"], where), "setup": setup_of(raw, where)}
+            "start": start_of(raw, game, raw["title"], where), "setup": setup_of(raw, discs, where)}
 
 
 def unprepared(profile):

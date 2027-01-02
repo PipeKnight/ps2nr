@@ -139,12 +139,15 @@ def shared_setup(profile, version, sdk, own):
         game = archive.read(mark).decode("ascii", "replace").split("\n")[0] if mark else "no exported engine"
     if game != profile["game"]:
         raise KitError(f"{sdk}: is for {game}, not for {profile['game']}")
-    wrong = [d["serial"] for d in profile["discs"] if d["vectors"] not in ("boot", "none")]
+    def drives(serial):
+        return [{k: v for k, v in drive.items() if k != "discs"} for drive in profile["setup"]["drive"] if serial in drive["discs"]]
+
+    wrong = [d["serial"] for d in profile["discs"] if d["vectors"] not in ("boot", "none") and not drives(d["serial"])]
     if wrong and not own:
-        raise KitError(f"{profile['game']}.toml: the shared setup prepares vector programs with vectors = \"boot\" only, so {', '.join(wrong)} needs a tools/desktop.py of its own")
+        raise KitError(f"{profile['game']}.toml: the shared setup cannot prepare the vector programs of {', '.join(wrong)}. It needs a route ([[setup.drive]], scripts/game_profile.py) or a tools/desktop.py of its own")
     about = {"game": profile["game"], "title": profile["title"], "version": version, "variable": profile["start"]["variable"], "card": profile["start"]["card"],
              "environment": profile["setup"]["environment"],
-             "discs": [{"serial": d["serial"], "programs": [d["boot"], *d["also"]], "vectors": d["vectors"]} for d in profile["discs"]]}
+             "discs": [{"serial": d["serial"], "programs": [d["boot"], *d["also"]], "vectors": d["vectors"], "drive": drives(d["serial"])} for d in profile["discs"]]}
     parts = {f"tools/{name}": text_of(SCRIPTS / name).encode("utf-8") for name in SETUP}
     parts["game.json"] = (json.dumps(about, indent=2) + "\n").encode("ascii")
     parts["engine.zip"] = sdk.read_bytes()

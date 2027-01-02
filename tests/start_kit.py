@@ -66,11 +66,26 @@ def shared_setup(folder):
     with zipfile.ZipFile(out / "support.zip") as archive:
         names, about = archive.namelist(), json.loads(archive.read("game.json"))
     check(names == ["engine.zip", "game.json", "portable.ps1", *(f"tools/{n}" for n in sorted(start_program.SETUP))], "has the whole setup", str(names))
-    check(about["discs"] == [{"serial": "SLES-00000", "programs": ["SLES_000.00"], "vectors": "boot"}] and about["environment"] == {"PS2_A": "1"} and about["version"] == "1.2.3-dev", "and knows the game", str(about))
+    check(about["discs"] == [{"serial": "SLES-00000", "programs": ["SLES_000.00"], "vectors": "boot", "drive": []}] and about["environment"] == {"PS2_A": "1"} and about["version"] == "1.2.3-dev", "and knows the game", str(about))
     refused("an engine for another game", "is for other", make(folder, ready, *engine("other.zip", "other"), own=()))
     (folder / "plain.zip").write_bytes(b"no zip")
     refused("an engine that is none", "start program: ", make(folder, ready, "--sdk", folder / "plain.zip", own=()))
-    refused("vector programs that the shared setup cannot prepare", "needs a tools/desktop.py of its own", make(folder, text, *sdk, own=()))
+    refused("vector programs that the shared setup cannot prepare", "or a tools/desktop.py of its own", make(folder, text, *sdk, own=()))
+    route = '\n[[setup.drive]]\npictures = 900\npresses = ["10:cross:5"]\n'
+    done = make(folder, text + route, *sdk, "--out", out, own=())
+    with zipfile.ZipFile(out / "support.zip") as archive:
+        check(done[0] == 0 and json.loads(archive.read("game.json"))["discs"][0]["drive"] == [{"pictures": 900, "presses": ["10:cross:5"], "clock": 17000}], "but with a route it can", done[1])
+    for wrong in ('"900:cross:5"', '"10:crss:5"', '"10:lx:256:5"', "10"):
+        try:
+            parse(text + route.replace('"10:cross:5"', wrong), "made-up")
+            check(False, f"refused in a route: {wrong}")
+        except ValueError as error:
+            check("is no press such as" in str(error), f"refused in a route: {wrong}", str(error))
+    try:
+        parse(text.replace('"drive"', '"boot"', 1) + route, "made-up")
+        check(False, "refused: a route without an edition that takes it")
+    except ValueError as error:
+        check("with vectors" in str(error), "refused: a route without an edition that takes it", str(error))
     done = make(folder, text, *sdk, "--out", out)
     with zipfile.ZipFile(out / "support.zip") as archive:
         check(done[0] == 0 and archive.read("tools/desktop.py") == b"# made up\n" and "tools/setup_kit.py" in archive.namelist(), "a game's own setup takes the place of the shared one", done[1])

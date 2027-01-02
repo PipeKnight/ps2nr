@@ -44,8 +44,9 @@ Two numbers go into every report: how many features work without an adapter, and
 | A picture for the program's icon | One file for each system: .ico, .png, .icns | For a package |
 | A trial with the original disc, by somebody who plays it | The largest part for most games | Always. No test here can take its place |
 | `entries.txt`: code that the translator does not find in the boot program | `scripts/port.sh` collects it while it plays | Often. Without it this code is translated while the game runs, which can stutter |
-| A way of its own to the vector programs (`vectors = "drive"` or `"own"`), and with it a `tools/desktop.py` of its own | A route through the game, or a finder | When the game packs them. Of the 23 boot programs I looked at, 5 |
-| Code that the game loads later, as modules, second programs or parts that replace each other | `scripts/port.sh` translates it, the shared setup does not yet | Some games. Until then it is translated while the game runs |
+| A route through the game (`vectors = "drive"` and `[[setup.drive]]`) | The button presses from the start to a race or a fight, as lines of the profile | When the game packs its vector programs. Of the 23 boot programs I looked at, 5 |
+| A finder of its own (`vectors = "own"`), and with it a `tools/desktop.py` of its own | Code for this game | When a route does not reach enough |
+| Code that the game loads later, as modules, second programs or parts that replace each other | `scripts/port.sh` translates it. The shared setup keeps what it meets on a route, and nothing else yet | Some games. The rest is translated while the game runs |
 | Repairs of the engine that only this game needs | `profiles/GAME.diff` | Unknown before the trial. The profiles in ps2nr change between about 360 and 3,500 lines of the engine, and a part of that is adapters |
 | Adapters: wide camera, 60 pictures in a game made for 50, trigger travel, skipping the films, more pictures than the game draws | A few lines to some hundred each | Never to play. Each one only switches its own feature on |
 | Build tools on macOS | Apple's command line tools, CMake, Ninja and SDL2 have to be there. The setup says how to install them | For a player on a Mac. On Windows and Linux the setup fetches what is missing |
@@ -62,9 +63,11 @@ A vector program that nobody prepared is compiled while the player drives, and t
 | `vectors` | What the setup does |
 |---|---|
 | `"boot"` | Starts the runner with `PS2_VU_PREPARE=boot`. It finds the programs in the player's own boot program, without any address. Try this first: the log says how many it found, and warns when there are none. |
-| `"drive"` | Plays this edition unseen and keeps what ran. Scenes it does not reach stay unprepared. |
+| `"drive"` | Plays this edition unseen by the routes in `[[setup.drive]]` and keeps what ran, loaded code too. Scenes it does not reach stay unprepared. |
 | `"own"` | Finds them its own way, for example in memory after the game has unpacked its code, and hands over a folder with `PS2_VU_PREPARE=FOLDER`. |
 | `"none"` | Nothing: the game sends no programs to the vector units. |
+
+On a route nothing is drawn (`PS2_TEST_DRAW_EVERY`): only the programs count, and drawing with the processor takes most of the time. So it needs no graphics card on any system. In Racing Battle 2,000 pictures of a race took 70 seconds instead of 9.5 minutes, with the same inputs, the same number of cycles and the same pictures at all 33 places I compared. That was one game on one computer, without a compiler at work beside it. A game that reads its own picture back can go another way then; `environment = { PS2_TEST_DRAW_EVERY = "0" }` in `[setup]` draws everything.
 
 I compared the finder with my ports' own one on 23 boot programs, and both gave the same answer. Eighteen hold their code unpacked. WRC 3, WRC 4, WRC Rally Evolved and both editions of Tourist Trophy do not, so `"boot"` finds nothing there.
 

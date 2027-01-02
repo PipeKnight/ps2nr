@@ -10,10 +10,11 @@ import tempfile
 from exec_chain import ROOT, T0, T1, T2, T3, addiu, bash, beq, bne, elf, i_type, li32, lui, sw
 
 
-def pixel_program():
+def pixel_program(before=(), more=None):
+    """before: code that runs once at the start; more: further data, {address: bytes}"""
     # Set up display circuit 1 at VRAM offset zero, eight pixels by eight.
     t4 = 12
-    code = [*li32(T0, 0x100200), lui(t4, 0x1200), *li32(T3, 0x10006000),
+    code = [*before, *li32(T0, 0x100200), lui(t4, 0x1200), *li32(T3, 0x10006000),
             addiu(T2, 0, 1), sw(T2, 0, t4), addiu(T2, 0, 512), sw(T2, 0x70, t4),
             i_type(0x37, T0, T2, 112), i_type(0x3F, t4, T2, 0x80), addiu(T2, 0, 0)]
     # Count down, then change the first pixel via a host-to-local GIF packet.
@@ -26,7 +27,7 @@ def pixel_program():
     code += [beq(0, 0, loop - len(code) - 1), 0]
     data = [(4 | (1 << 60), 14), (1 << 48, 0x50), (0, 0x51), ((1 << 32) | 4, 0x52),
             (0, 0x53), ((1 << 59) | 0x8001, 0), (0, 0), ((7 << 32) | (7 << 44), 0)]
-    return elf(code, {0x100200: b''.join(struct.pack('<QQ', a, b) for a, b in data)})
+    return elf(code, {0x100200: b''.join(struct.pack('<QQ', a, b) for a, b in data), **(more or {})})
 
 
 def verify(runner, program, directory):

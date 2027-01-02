@@ -194,7 +194,12 @@ def environment(game, build, compiler, api="auto"):
 def unseen(build, command, env, name, more=(), look=lambda log: None, quiet=3600):
     """Runs the game without a window and returns its log. It sees an empty memory card, never the player's."""
     log = build / f"{name}.log"
+    more = list(more)
     with tempfile.TemporaryDirectory(dir=build, prefix="unseen-", ignore_cleanup_errors=True) as temp, log.open("wb") as stream:
+        if "--frames-dir" in more:
+            at = more.index("--frames-dir") + 1
+            more[at] = str(Path(temp) / more[at])
+            Path(more[at]).mkdir()
         with together.started([*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", str(Path(temp) / "misses.txt"), "--memcard", str(Path(temp) / "card.ps2"), *more],
                               env=env, stdout=stream, stderr=subprocess.STDOUT) as part:
             code = patience.wait(part, lambda: look(log), stream, quiet)
@@ -242,6 +247,59 @@ def prepare_vectors(game, build, command, compiler, jobs, bar):
     if not again or int(again[1]):
         raise RuntimeError(f"{again[1] if again else 'The'} vector programs were compiled, but the next start did not find them")
     print(f"{again[2]} vector programs ready" if int(again[2]) else "No vector programs were found in the game's program, so they are compiled while you play", flush=True)
+
+
+def prepare_drive(game, build, command, compiler, jobs, routes, bar):
+    """Plays the routes of the profile unseen. Every vector program that runs is compiled and kept, and so is the code that the game loads on the way; the
+    next start has to find them. Nothing is drawn, because only the programs count: that takes the most time, and needs no graphics card."""
+    env = environment(game, build, compiler, "software")
+    env.setdefault("PS2_TEST_DRAW_EVERY", "1000000000")
+    env.update(PS2_EE_LIVE_DRAIN="1", PS2_EE_LIVE_JOBS=str(jobs), PS2_VU_LIVE_DRAIN="1", PS2_VU_LIVE_PRIORITY="normal", PS2_VU_LIVE_JOBS=str(jobs))
+    known, total, before = {}, sum(route["pictures"] for route in routes), 0
+    (build / "vu").mkdir(exist_ok=True)
+    ready = None  # programs that are compiled; an interrupted setup left some
+    for number, route in enumerate(routes, 1):
+        reached, made, news = 0, 0, 0.0
+
+        def look(log):
+            nonlocal reached, made, news
+            for folder in build.glob("unseen-*/pictures"):
+                done = sorted((int(re.sub(r"\D", "", file.stem) or 0), file) for file in folder.glob("*.ppm"))
+                reached = max([reached, *(picture for picture, _ in done[-1:])])
+                for _, file in done[:-1]:  # the last one can still be open
+                    with contextlib.suppress(OSError):
+                        file.unlink()
+            made = max(made, made_so_far(build / "vu", log.read_text(encoding="utf-8", errors="replace"), known))
+            if time.monotonic() - news > 2:
+                news = time.monotonic()
+                bar(0.75 + 0.19 * (before + min(reached, route["pictures"])) / total, f"Playing the game unseen, picture {before + reached} of {total}" + (f", {made} vector programs" if made else ""))
+            return reached, made, len(list((build / "ee").glob("*")))
+
+        more = ["--frames", str(route["pictures"]), "--rtc", str(route["clock"]), "--frames-dir", "pictures", "--frame-every", str(max(50, route["pictures"] // 200))]
+        for press in route["presses"]:
+            more += ["--axis" if re.match(r"\d+:[rl][xy]:", press) else "--press", press]
+        name = f"prepare-drive-{number}"
+        text = unseen(build, command, env, name, more, look)
+        if f"stopped after {route['pictures']} frames" not in text:
+            raise RuntimeError(f"The game stopped early while it was prepared; see {build / name}.log")
+        if "did not finish compiling" in text or "building failed" in text:
+            raise RuntimeError(f"A vector program could not be compiled; see {build / name}.log")
+        if ready is None:
+            ready = loaded(text)
+        ready += sum(int(n) for n in re.findall(r" (\d+) new vector programs compiled in ", text))
+        before += route["pictures"]
+    bar(0.95, "Checking the vector programs")
+    text = unseen(build, command, env, "check-vectors", ("--frames", "1"))
+    if loaded(text) < ready:
+        raise RuntimeError(f"{ready} vector programs were compiled, but the next start found {loaded(text)}")
+    later = re.search(r" loaded (\d+) translated code windows from ", text)
+    print(f"{ready} vector programs ready" + (f", and {later[1]} parts of the code that the game loads later" if later else ""), flush=True)
+
+
+def loaded(text):
+    """Vector programs that a start of the game found compiled"""
+    found = re.search(r" loaded (\d+) compiled vector programs from ", text)
+    return int(found[1]) if found else 0
 
 
 def starts(game, build, command, compiler):
@@ -332,9 +390,12 @@ def prepare(o, game, bar):
     compile_game(build, base, disc, compiler, cpu, o, bar)
     command = command_of(build, disc, image)
     bar(0.75, "Starting the game once, unseen")
-    if disc.edition["vectors"] == "boot":
+    if disc.edition["vectors"] in ("boot", "drive"):
         try:
-            prepare_vectors(game, build, command, compiler, o.jobs, bar)
+            if disc.edition["vectors"] == "boot":
+                prepare_vectors(game, build, command, compiler, o.jobs, bar)
+            else:
+                prepare_drive(game, build, command, compiler, o.jobs, disc.edition["drive"], bar)
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             if not starts(game, build, command, compiler):
                 raise
