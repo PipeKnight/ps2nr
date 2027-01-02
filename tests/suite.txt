@@ -245,6 +245,7 @@ push  @seconds=900 tests/start_kit.py
 push  tests/start_unix.py
 push  @linux tests/linux_tools.py
 push  tests/texture_survey.py
+push  tests/film_survey.py
 push  ps2fieldmotiontest
 push  @windows tests/start_window.ps1
 push  @windows tests/game_folder.ps1
