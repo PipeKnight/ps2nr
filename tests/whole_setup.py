@@ -29,8 +29,8 @@ title = "Made-up Game"
 serial = "SLES-00000"
 vectors = "boot"
 [setup]
-environment = { PS2_MADE_UP = "one two" }
-"""
+environment = { PS2_MADE_UP = "one two"%s }
+""" % (', PS2_SDL_RENDERER = "1"' if sys.platform == "darwin" else "")  # a Mac without a screen: SDL's dummy driver has no Metal window
 failed = 0
 
 
@@ -74,6 +74,7 @@ def run(*command, **options):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # a log of Windows has its own code page otherwise, without most letters
     began = time.monotonic()
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
@@ -177,7 +178,8 @@ def main():
     (WORK / "new programs").mkdir()
     runner = builds[0] / ("build/ps2run" + (".exe" if os.name == "nt" else ""))
     code, out = run(runner, builds[0] / "game/SLES_000.00", "--disc", disc, "--frames", "1", "--no-record", "--game-dir", WORK / "new programs", "--quick-dir", WORK / "new programs", env=live, timeout=600)
-    check(code == 0 and "3 vector programs to prepare" in out and "3 new vector programs compiled" in out, "the finished game can still compile new vector programs", out[-3000:])
+    compiled = sum(int(n) for n in re.findall(r" (\d+) new vector programs compiled in ", out))  # in one library or in several, as the compiler keeps up
+    check(code == 0 and "3 vector programs to prepare" in out and compiled == 3, "the finished game can still compile new vector programs", out[-3000:])
 
     program = builds[0] / "game/SLES_000.00"
     whole = program.read_bytes()

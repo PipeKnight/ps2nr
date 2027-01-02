@@ -104,6 +104,22 @@ def powershell():
     return str(Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
 
 
+def reasons(lines, checks=10, more=20):
+    """The failed checks that stand far above the end of a log, each with what it said about it."""
+    out, left = [], 0
+    for line in lines:
+        if 'FAIL' in line:
+            if not checks:
+                break
+            checks, left = checks - 1, more + 1
+        elif line.startswith('ok '):
+            left = 0
+        if left:
+            out.append(line)
+            left -= 1
+    return out
+
+
 def stop(process):
     """Ends a test that ran past its limit, with the programs it started."""
     if os.name == 'nt':
@@ -223,6 +239,8 @@ def cached(build, name):
 
 
 def main():
+    for stream in sys.stdout, sys.stderr:  # a letter that the code page of Windows lacks ended the whole list, and the reason was never seen
+        stream.reconfigure(encoding='utf-8', errors='backslashreplace')
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--build', type=Path, help='a configured build folder (cmake -S . -B build/ci -G Ninja ...)')
     parser.add_argument('--tools', type=Path, default=ROOT / 'build/tools', help='the folder with eerecomp and vurecomp')
@@ -327,8 +345,7 @@ def main():
         if why:
             failed.append((test, why))
             text = log.read_text(encoding='utf-8', errors='replace').splitlines()
-            early = [line for line in text[:-40] if 'FAIL' in line]  # the reason may stand far above the end
-            print('\n'.join('     | ' + line for line in early[:10] + text[-40:]), flush=True)
+            print('\n'.join('     | ' + line for line in reasons(text[:-40]) + text[-40:]), flush=True)
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         # the ones with the longest limit first, so that none of them runs on by itself at the end

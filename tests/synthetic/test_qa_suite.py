@@ -46,6 +46,11 @@ class SuiteTests(unittest.TestCase):
         self.assertEqual(self.run_script('raise SystemExit(77)')[0], 'ended with 77')
         self.assertIn('ended with', self.run_script('import os; os.abort()')[0])
 
+    def test_a_failed_check_keeps_what_it_said(self):
+        log = ['ok   a', 'FAIL b', 'why', 'ok   c', 'noise'] + ['FAIL d'] + ['line'] * 30
+        self.assertEqual(suite.reasons(log), ['FAIL b', 'why', 'FAIL d'] + ['line'] * 20)
+        self.assertEqual(suite.reasons(['FAIL x'] * 30), ['FAIL x'] * 10)
+
     def test_a_skip_needs_leave_and_a_reason(self):
         says = 'print("SKIP: no room for 6x"); raise SystemExit(77)'
         allowed = self.run_script(says, words='@may-skip')[0]
